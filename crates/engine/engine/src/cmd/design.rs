@@ -2,6 +2,7 @@
 
 use kition_doc_doc::color::{Color, ColorBase};
 use kition_doc_doc::props::{Border, BorderStyle, Borders, CharProps, LineSpacing, Rgb};
+use kition_doc_doc::section::BordersFrom;
 use kition_doc_doc::{Watermark, styles};
 use serde_json::{Value, json};
 
@@ -253,7 +254,9 @@ fn page_borders(s: &mut Session, v: &Value) -> CmdResult {
         Some(x) => return Err(CmdError::Params(format!("page.borders: `applyTo` is one of section, document; got `{x}`"))),
     };
     for block in blocks {
-        s.doc.section_mut(block).page_borders.clone_from(&borders);
+        let section = s.doc.section_mut(block);
+        section.page_borders.clone_from(&borders);
+        section.page_borders_relative_to = BordersFrom::Page;
     }
     sel_result(s)
 }

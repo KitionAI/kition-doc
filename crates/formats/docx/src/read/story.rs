@@ -1304,7 +1304,11 @@ impl Reader<'_> {
     ) -> Vec<GraphicItem> {
         match kind {
             GraphicKind::Chart => match self.graphic_part(path) {
-                Some(space) => super::chart::chart_items(&space, chart, &self.doc.theme_colors(), w, h),
+                Some(space) => {
+                    let rels = self.pkg.rels(path);
+                    let own = rels.by_type(crate::package::rt::THEME_OVERRIDE).filter(|r| !r.external).and_then(|r| self.pkg.get(&r.target));
+                    super::chart::chart_items(&space, chart, &super::chart_colors(&self.doc, own), w, h)
+                }
                 None => Vec::new(),
             },
             GraphicKind::Diagram => self.diagram_drawing(path, data, layout, w, h),

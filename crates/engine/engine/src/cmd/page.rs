@@ -250,7 +250,17 @@ fn with_section_fields(current: &SectionProps, fields: &Value) -> Result<Section
     fn optional(path: &str, key: &str) -> bool {
         match path {
             "section" => {
-                matches!(key, "grid" | "pageNumberStart" | "lineNumbers" | "pageBorders" | "differentFirstPage" | "rightToLeft" | "textDirection")
+                matches!(
+                    key,
+                    "grid"
+                        | "pageNumberStart"
+                        | "lineNumbers"
+                        | "pageBorders"
+                        | "pageBordersRelativeTo"
+                        | "differentFirstPage"
+                        | "rightToLeft"
+                        | "textDirection"
+                )
             }
             "section.headers" | "section.footers" => matches!(key, "default" | "first" | "even"),
             "section.grid" => matches!(key, "kind" | "lineHeight" | "characterSpacing"),

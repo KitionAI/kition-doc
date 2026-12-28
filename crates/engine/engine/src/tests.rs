@@ -2857,6 +2857,31 @@ fn para_tabs_default_only_undoes() {
     assert_eq!(s.doc.settings.default_tab, 72.0, "redo sets it again");
 }
 
+/// The Font box shows the Chinese font at Chinese text also when marks (a bookmark's) stand between
+/// it and the caret.
+#[test]
+fn the_script_at_the_caret_is_the_texts_past_its_marks() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "标题"}));
+    run(&mut s, "edit.selectAll", json!({}));
+    run(&mut s, "bookmark.insert", json!({"name": "top"}));
+    let end = s.doc.para_at(&s.sel.focus).unwrap().text.len();
+    for off in [0, end] {
+        s.sel = crate::Selection::caret(Pos::body(0, off));
+        assert_eq!(run(&mut s, "format.state", json!({}))["effective"]["eastAsian"], true, "at {off}");
+    }
+}
+
+/// Page borders put on a page are measured from its edges, whatever those of the file were.
+#[test]
+fn page_borders_put_on_are_measured_from_the_page() {
+    use kition_doc_doc::section::BordersFrom;
+    let mut s = s();
+    s.doc.last_section.page_borders_relative_to = BordersFrom::Text;
+    run(&mut s, "page.borders", json!({"kind": "box"}));
+    assert_eq!(s.doc.last_section.page_borders_relative_to, BordersFrom::Page);
+}
+
 /// Exact border sides with a style, for paragraphs and page borders.
 #[test]
 fn border_sides_apply_exactly() {

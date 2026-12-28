@@ -24,6 +24,10 @@ pub enum Stroke {
     Wave,
 }
 
+/// How far a face without a bold is emboldened: the width of the stroke around its glyphs, as a
+/// share of the em. At 0.03 the thin strokes of a Song face hardly told bold from regular.
+pub const SYNTHETIC_BOLD: f64 = 0.05;
+
 /// A gradient fill of a path, its colours resolved, spread over `rect`: the box of the shape the
 /// path outlines (page coordinates), not the path's own bounds.
 #[derive(Clone, Debug)]
@@ -1385,16 +1389,20 @@ fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32, prompts: b
                 stroke: kition_doc_doc::drawing::line_rgb(stroke, &pal),
                 stroke_width: kition_doc_doc::drawing::line_width(stroke) * k,
                 effects: Box::default(),
-                gradient: None,
+                gradient: kition_doc_doc::drawing::fill_gradient(fill, &pal).map(std::sync::Arc::new),
                 dash: None,
             }),
             GraphicItem::Path { segs, fill, stroke } => {
                 let segs = page_segs(segs, |x, y| (rect.x + x * sx, rect.y + y * sy));
+                // A gradient runs across what it fills: a bar, a slice, an area.
+                let gradient = kition_doc_doc::drawing::fill_gradient(fill, &pal)
+                    .zip(path_box(&segs))
+                    .map(|(gradient, rect)| std::sync::Arc::new(PathGradient { gradient, rect }));
                 out.push(Draw::Path {
                     segs,
                     fill: kition_doc_doc::drawing::fill_rgb(fill, &pal),
                     fill_alpha: kition_doc_doc::drawing::fill_alpha(fill),
-                    gradient: None,
+                    gradient,
                     stroke: kition_doc_doc::drawing::line_rgb(stroke, &pal),
                     stroke_width: kition_doc_doc::drawing::line_width(stroke) * k,
                     stroke_alpha: 1.0,
@@ -1422,6 +1430,20 @@ fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32, prompts: b
 /// the built size is unknown (0).
 fn scale_of(len: f32, built: f32) -> f32 {
     if built.is_finite() && built > 0.0 && len.is_finite() { (len / built).max(0.0) } else { 1.0 }
+}
+
+/// The box around the points of `segs` (a curve's control points among them); `None` for none.
+fn path_box(segs: &[PathSeg]) -> Option<Rect> {
+    let points = segs.iter().flat_map(|s| match *s {
+        PathSeg::Move(x, y) | PathSeg::Line(x, y) => vec![(x, y)],
+        PathSeg::Cubic(x1, y1, x2, y2, x, y) => vec![(x1, y1), (x2, y2), (x, y)],
+        PathSeg::Close => Vec::new(),
+    });
+    let b = points.fold(None, |b: Option<[f32; 4]>, (x, y)| {
+        let [x0, y0, x1, y1] = b.unwrap_or([x, y, x, y]);
+        Some([x0.min(x), y0.min(y), x1.max(x), y1.max(y)])
+    })?;
+    Some(Rect::new(b[0], b[1], b[2] - b[0], b[3] - b[1]))
 }
 
 /// Path segments mapped to page coordinates by `map`, cleaned for the rasterizer and PDF: a segment

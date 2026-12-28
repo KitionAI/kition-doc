@@ -8,7 +8,7 @@ use kition_doc_doc::props::{
     RowProps, TabAlign, TabLeader, TabStop, TableFloat, TableLook, TableProps, TextDirection, ThemeFont, ThemeFonts, Underline, VAlign, VMerge,
     VertAlign,
 };
-use kition_doc_doc::section::{Columns, LineNumberRestart, LineNumbering, NumFormat, SectionProps, SectionStart};
+use kition_doc_doc::section::{BordersFrom, Columns, LineNumberRestart, LineNumbering, NumFormat, SectionProps, SectionStart};
 
 use crate::units::{int, measure, on_off, tw, u32_of};
 use crate::xml::El;
@@ -754,7 +754,10 @@ pub fn sectpr(ctx: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
                     _ => VAlign::Top,
                 }
             }
-            "w:pgBorders" => s.page_borders = Some(ctx.borders(k)),
+            "w:pgBorders" => {
+                s.page_borders = Some(ctx.borders(k));
+                s.page_borders_relative_to = BordersFrom::from_ooxml(k.attr("w:offsetFrom"));
+            }
             _ => {}
         }
     }

@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-font-box-after-bookmark
+feature: doc.editor.font-and-size-boxes
+intent: >-
+  With the caret at Chinese text, the Font box shows its Chinese font also when a bookmark stands
+  between them.
+layer: gate
+source:
+  kind: issue
+  from: The Font box showed the Western font at a Chinese heading with a bookmark (2026-12-27)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: the_script_at_the_caret_is_the_texts_past_its_marks
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

@@ -51,7 +51,7 @@ import { DrawTab } from './ribbon/DrawTab'
 import { LayoutTab } from './ribbon/LayoutTab'
 import { ViewTab } from './ribbon/ViewTab'
 import { createToolsStore, EngineToolsHost, toolsProxy, ToolCanvas } from './toolsStore'
-import { pagePanBounds } from './pageView'
+import { pageInView, pagePanBounds } from './pageView'
 import { focusText, keyboardLost, takeKeyboardOnOpen, textInput, useKeyboardFallback } from './focus'
 import { keyMatches, pressKey, type KeyContext } from './keys'
 import { clipOf, copySelection, pasteClip, pasteCommand, pastedClip, pasteFromClipboard, type ClipboardEditor } from './clipboard'
@@ -447,6 +447,11 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   const [zoom, setZoom] = useState(1)
   const [canvasHeight, setCanvasHeight] = useState(0)
   const lastCanvasView = useRef<KitCanvasView | null>(null)
+  // The page the status bar names: it follows the view as the person scrolls, the caret as it moves.
+  const [statusPage, setStatusPage] = useState(0)
+  useEffect(() => {
+    if (state) setStatusPage(pageInView(state.pages, state.caret, state.page, lastCanvasView.current))
+  }, [state])
   const [tab, setTab] = useState('home')
   // The comment threads' places on the pages, the one selected in the comments panel, how many
   // there are, and the selection's line for a host's Comment button (CommentMarks.tsx).
@@ -1119,7 +1124,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
         status={
           state ? (
             <>
-              <span data-testid="doc-status">{t('pageOf', { page: state.page + 1, pages: state.pages.length })}</span>
+              <span data-testid="doc-status">{t('pageOf', { page: statusPage + 1, pages: state.pages.length })}</span>
               {/* Words: "selected / total" with a selection, counted as the word count counts them. */}
               <span data-testid="doc-words">{state.selected ? t('wordsOf', { selected: state.selectedWords, count: state.words }) : t('words', { count: state.words })}</span>
             </>
@@ -1149,6 +1154,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
             lastCanvasView.current = view
             setZoom(view.zoom)
             setCanvasHeight(view.height)
+            if (state) setStatusPage(pageInView(state.pages, state.caret, state.page, view))
             if (previous && previous.height !== view.height && previous.zoom === view.zoom) canvas.current?.panTo(view.x, previous.y)
             placeInput(view)
           }}

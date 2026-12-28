@@ -8,6 +8,7 @@
  * clipboard (the engine's paste gate); this is the person's paste.
  */
 import { base64, toast } from '@kition/sdk/editor'
+import { leavesPictures } from './pastedPictures'
 
 export type Clip = { text: string; html: string; image: Blob | null }
 
@@ -143,7 +144,8 @@ export async function pasteClip(editor: ClipboardEditor, clip: Clip, mode: Paste
     await editor.run('image.insert', { data: base64(new Uint8Array(await image.arrayBuffer())) })
     return
   }
-  await editor.run(...pasteCommand(clip, 'keep'))
+  const [command, params] = pasteCommand(clip, 'keep')
+  if ((await editor.run(command, params)) !== null && params.html && leavesPictures(html)) toast('info', editor.t('pastePicturesLeft'))
 }
 
 /**

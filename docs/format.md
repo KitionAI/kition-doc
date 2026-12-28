@@ -1374,6 +1374,7 @@ A section's page setup.
 | `lineNumbers` | [`LineNumbering`](#linenumbering) |  |  |  |
 | `verticalAlign` | one of `top`, `center`, `bottom` |  | required | Where the text sits on the page, top to bottom. |
 | `pageBorders` | [`Borders`](#borders) |  |  |  |
+| `pageBordersRelativeTo` | one of `page`, `text` |  |  | What the page borders' spaces are measured from. Left out: the page's edges. |
 | `rightToLeft` | `true` |  |  | Right-to-left: the columns run from the right. |
 | `textDirection` | one of `horizontal`, `down`, `up` |  |  | Left out: horizontal. |
 | `grid` | [`DocumentGrid`](#documentgrid) |  |  |  |

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-paste-pictures-left
+feature: doc.edit.clipboard
+intent: >-
+  When the pasted text names pictures only by files of the computer, which an editor cannot read,
+  the editor knows that they were left out and says so.
+layer: gate
+source:
+  kind: issue
+  from: Pictures pasted with text were missing and nothing said so (2026-12-27)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, --test, web/src/pastedPictures.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

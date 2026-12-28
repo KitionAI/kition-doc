@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-paste-word-processor-lists
+feature: doc.edit.clipboard
+intent: >-
+  Lists pasted from a word processor, which writes them as paragraphs with a list style and the
+  marker as text, become lists with their level and kind; the marker text is not kept as words.
+layer: gate
+source:
+  kind: issue
+  from: Bullets and numbers pasted from a word processor were plain text (2026-12-27)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-formats
+      filter: a_word_processors_lists_are_lists
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

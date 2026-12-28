@@ -280,11 +280,18 @@ fn damerau(a: &[char], b: &str) -> usize {
     prev.get(m).copied().unwrap_or(9)
 }
 
-/// Words in `text`: (byte start, byte end).
+/// A character of a script written without spaces between its words (Han, kana, bopomofo), or a
+/// full-width form.
+fn unspaced(c: char) -> bool {
+    matches!(u32::from(c), 0x2E80..=0x312F | 0x31A0..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF | 0x20000..=0x3FFFF)
+}
+
+/// Words in `text`: (byte start, byte end). Text of a script without spaces is no word here.
 pub fn words(text: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut start: Option<usize> = None;
-    let is_w = |c: char| c.is_alphanumeric() || c == '\'' || c == '’' || c == '-';
+    // Chinese and Japanese have no spaces between words: a Latin word among them ends at theirs.
+    let is_w = |c: char| (c.is_alphanumeric() && !unspaced(c)) || c == '\'' || c == '’' || c == '-';
     for (i, c) in text.char_indices() {
         match (start, is_w(c)) {
             (None, true) => start = Some(i),
@@ -392,9 +399,13 @@ pub fn check_grammar(text: &str) -> Vec<Issue> {
     }
     // Sentence start capital.
     let mut after_end = true;
+    let mut from = 0;
     for (a, b) in &ws {
         let Some(w) = text.get(*a..*b) else { continue };
-        if after_end && w.chars().next().is_some_and(char::is_lowercase) && w.chars().all(char::is_alphabetic) {
+        // A word after Chinese or Japanese text is inside that text's sentence.
+        let after_end_here = after_end && !text.get(from..*a).is_some_and(|t| t.contains(unspaced));
+        from = *b;
+        if after_end_here && w.chars().next().is_some_and(char::is_lowercase) && w.chars().all(char::is_alphabetic) {
             let fixed: String = w.chars().next().map(|f| f.to_uppercase().chain(w.chars().skip(1)).collect()).unwrap_or_default();
             v.push(Issue {
                 start: *a,
@@ -461,6 +472,17 @@ mod tests {
         let v = check_spelling(t);
         let bad: Vec<&str> = v.iter().map(|i| &t[i.start..i.end]).collect();
         assert_eq!(bad, vec!["sentense", "mispelled"]);
+    }
+
+    #[test]
+    fn latin_words_among_chinese_are_checked_alone() {
+        let bad = |t: &str| check_spelling(t).iter().map(|i| t[i.start..i.end].to_string()).collect::<Vec<_>>();
+        assert!(bad("过程中按Esc取消插入，用Google搜索。").is_empty());
+        assert!(bad("カタカナwordひらがな").is_empty());
+        assert_eq!(bad("这是一个sentense的例子"), vec!["sentense"]);
+        // Nor does such a word start a sentence.
+        assert!(check_grammar("过程中按esc取消。").is_empty());
+        assert!(check_grammar("hello there").iter().any(|i| i.message.contains("Capitalize")));
     }
 
     #[test]

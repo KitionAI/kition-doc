@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-chart-own-theme
+feature: doc.drawing.objects
+intent: >-
+  A chart with a theme of its own takes its colours from it, also when it is drawn again from its
+  part and after a save; colours the chart states itself stay.
+layer: gate
+source:
+  kind: issue
+  from: A chart pasted with the formatting of its source had the colours of the document (2026-12-27)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: fixtures
+      filter: a_charts_own_theme_gives_its_accents
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

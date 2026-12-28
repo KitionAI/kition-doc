@@ -34,7 +34,7 @@ use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
 use kition_doc_doc::numbering::{Counters, Level};
 use kition_doc_doc::para::{Anchor, Float, FloatAlign, InlineObject, Wrap};
 use kition_doc_doc::props::{Border, CharProps, Rgb, TableFloat, TextDirection};
-use kition_doc_doc::section::{CharGrid, DocumentGrid, SectionProps, SectionStart};
+use kition_doc_doc::section::{BordersFrom, CharGrid, DocumentGrid, SectionProps, SectionStart};
 use kition_doc_doc::{Block, Blocks, Document, Paragraph, Path, StoryRef};
 use kition_doc_geom::{Point, Rect, Spin};
 
@@ -1430,13 +1430,27 @@ impl PageBuilder<'_> {
         let body_top = self.even_top.filter(|_| !titled && self.even_odd && self.number.is_multiple_of(2)).unwrap_or(body_top);
         let (w, h) = if self.web { (s.page_width, f32::MAX / 4.0) } else { (s.page_width, s.page_height) };
         let body = Rect::new(s.margin_left + s.gutter, body_top, s.text_width(), (s.page_height - s.margin_bottom - body_top).max(36.0));
+        // The body ends above a footer that reaches past the bottom margin, no gap.
+        let footer_top = match (std::mem::take(&mut self.section_start) && s.title_page, self.even_odd && self.number.is_multiple_of(2)) {
+            (true, _) => self.footer_tops[2],
+            (false, true) => self.footer_tops[1],
+            (false, false) => self.footer_tops[0],
+        };
+        let body_bottom = if self.web { f32::MAX / 8.0 } else { (s.page_height - s.margin_bottom).min(footer_top).max(body_top + 36.0) };
         let mut decor = Vec::new();
         if !self.web {
-            // Page borders, measured from the page edge, so they surround the
-            // header, footer and line numbers.
+            // Page borders measured from the page's edges surround the header, footer and line
+            // numbers; those measured from the text surround the body, between header and footer.
             if let Some(b) = &s.page_borders {
-                let sp = |e: &Option<Border>| e.as_ref().map(|x| x.space).unwrap_or(24.0);
-                let (x0, x1, y0, y1) = (sp(&b.left), s.page_width - sp(&b.right), sp(&b.top), s.page_height - sp(&b.bottom));
+                let sp = |e: &Option<Border>, none: f32| e.as_ref().map_or(none, |x| x.space);
+                let (x0, x1, y0, y1) = match s.page_borders_relative_to {
+                    BordersFrom::Page => {
+                        (sp(&b.left, 24.0), s.page_width - sp(&b.right, 24.0), sp(&b.top, 24.0), s.page_height - sp(&b.bottom, 24.0))
+                    }
+                    BordersFrom::Text => {
+                        (body.x - sp(&b.left, 0.0), body.right() + sp(&b.right, 0.0), body_top - sp(&b.top, 0.0), body_bottom + sp(&b.bottom, 0.0))
+                    }
+                };
                 let (from, to) = (x0 - half_width(b.left.as_ref()), x1 + half_width(b.right.as_ref()));
                 for (e, a, bb) in
                     [(&b.top, (from, y0), (to, y0)), (&b.bottom, (from, y1), (to, y1)), (&b.left, (x0, y0), (x0, y1)), (&b.right, (x1, y0), (x1, y1))]
@@ -1455,13 +1469,7 @@ impl PageBuilder<'_> {
         self.cols = s.column_boxes();
         self.top = body_top;
         self.mid_page = false;
-        // The body ends above a footer that reaches past the bottom margin, no gap.
-        let footer_top = match (std::mem::take(&mut self.section_start) && s.title_page, self.even_odd && self.number.is_multiple_of(2)) {
-            (true, _) => self.footer_tops[2],
-            (false, true) => self.footer_tops[1],
-            (false, false) => self.footer_tops[0],
-        };
-        self.bottom = if self.web { f32::MAX / 8.0 } else { (s.page_height - s.margin_bottom).min(footer_top).max(body_top + 36.0) };
+        self.bottom = body_bottom;
         if let Some((_, bottom)) = self.balance_at.filter(|(at, _)| *at + 1 == self.pages.len()) {
             self.bottom = self.bottom.min(bottom).max(body_top + 1.0);
         }

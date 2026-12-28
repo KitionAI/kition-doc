@@ -23,6 +23,16 @@
 - An equation in its linear format can be built up after a .docx is opened again.
 - A picture or shape set to float stays at its line when a .docx is opened again.
 - A turned shape and the address of an envelope stay exactly in place when a .docx is opened again.
+- A long document with a tightly wrapped photo opens. It used to run out of memory.
+- Lists pasted from a word processor stay lists.
+- Pasting tells you when pictures could not come along with the text.
+- Charts show pattern and gradient fills, outlines, and the colours of their own theme.
+- A chart with an empty title shows the automatic one.
+- Page borders measured from the text are drawn around the text.
+- Bold text in a font without a bold face is heavier.
+- The spelling check no longer marks correct English words that touch Chinese text.
+- The page number in the status bar follows the page you scroll to.
+- The Font box shows the Chinese font at a Chinese heading that has a bookmark.
 
 ## 0.2.2026122801
 

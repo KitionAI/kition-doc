@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-synthetic-bold-weight
+feature: doc.layout.font-substitution
+intent: >-
+  Bold text in a font without a bold face (most Chinese fonts) is drawn with stems wider by a
+  twentieth of its size, on the screen and in a PDF, so that it reads as bold.
+layer: gate
+source:
+  kind: issue
+  from: Bold Chinese text was hard to tell from regular text (2026-12-27)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-render
+      filter: bold_without_a_bold_face_widens_the_stems
+  - cargo-test:
+      package: kition-doc-pdf
+      filter: synthetic_bold_text_is_extracted_once
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

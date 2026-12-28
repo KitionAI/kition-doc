@@ -958,6 +958,7 @@
         "lineNumbers": { "type": "LineNumbering", "optional": true },
         "verticalAlign": { "values": ["top", "center", "bottom"], "description": "Where the text sits on the page, top to bottom." },
         "pageBorders": { "type": "Borders", "optional": true },
+        "pageBordersRelativeTo": { "values": ["page", "text"], "description": "What the page borders' spaces are measured from. Left out: the page's edges.", "optional": true },
         "rightToLeft": { "const": true, "description": "Right-to-left: the columns run from the right.", "optional": true },
         "textDirection": { "values": ["horizontal", "down", "up"], "description": "Left out: horizontal.", "optional": true },
         "grid": { "type": "DocumentGrid", "optional": true },

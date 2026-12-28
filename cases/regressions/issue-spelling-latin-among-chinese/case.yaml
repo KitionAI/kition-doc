@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-spelling-latin-among-chinese
+feature: doc.review.proofing
+intent: >-
+  A Latin word that touches Chinese text is checked on its own: the Chinese around it is no part
+  of it, and a word after Chinese text is not the start of a sentence that needs a capital.
+layer: gate
+source:
+  kind: issue
+  from: Latin words among Chinese text were marked as wrong (2026-12-27)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-proof
+      filter: latin_words_among_chinese_are_checked_alone
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

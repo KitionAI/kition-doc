@@ -604,7 +604,7 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             let px_per_pt = view.determinant().abs().sqrt();
             let darken_px = if opts.text_darkening && *alpha >= 1.0 { stem_darkening(*size as f64 * px_per_pt) } else { 0.0 };
             let darken = if darken_px > 0.0 && k * px_per_pt > 0.0 { 2.0 * darken_px / (k * px_per_pt) } else { 0.0 };
-            let outline_stroke = if *synth_bold { face.upem * 0.03 } else { 0.0 } + darken;
+            let outline_stroke = if *synth_bold { face.upem * kition_doc_layout::display::SYNTHETIC_BOLD } else { 0.0 } + darken;
             if outline_stroke > 0.0 {
                 let join = if darken > 0.0 { kurbo::Join::Round } else { kurbo::Join::Miter };
                 ctx.set_stroke(kurbo::Stroke::new(outline_stroke).with_join(join));
@@ -1006,6 +1006,25 @@ mod tests {
         assert!(dark > 30, "dark {dark}");
         assert_eq!(img.pixel(5, 5), [255, 255, 255, 255]);
         assert!(!img.to_png().is_empty());
+    }
+
+    /// Bold text in a font without a bold face has its stems wider by a twentieth of its size.
+    #[test]
+    fn bold_without_a_bold_face_widens_the_stems() {
+        use kition_doc_doc::props::CharProps;
+        let ink = |bold: bool| {
+            let mut d = Document::new();
+            let props = CharProps { font: Some("JetBrains Mono".into()), size: Some(40.0), bold: Some(bold), ..Default::default() };
+            d.body = vec![std::sync::Arc::new(kition_doc_doc::Block::Para(kition_doc_doc::Paragraph::with_text("HHHH", props)))];
+            let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+            let img = render_page(&d, &l.pages[0], 4.0, &RenderOptions { text_darkening: false, ..Default::default() });
+            let row = |y: u32| (0..img.width).map(|x| 1.0 - f64::from(img.pixel(x, y)[0]) / 255.0).sum::<f64>();
+            let rows: Vec<u32> = (0..img.height).filter(|y| row(*y) > 1.0).collect();
+            // A quarter of the way down the letters: their eight stems and nothing else.
+            row(rows[0] + (rows[rows.len() - 1] - rows[0]) / 4)
+        };
+        let wider = (ink(true) - ink(false)) / 8.0;
+        assert!((wider - 0.05 * 40.0 * 4.0).abs() < 0.5, "{wider}");
     }
 
     /// A watermark fills its box in the middle of the text area, turned or level, and what is

@@ -147,7 +147,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/lib.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/mirrored_alignment.rs]
     gap: Word 2010 percentage positions (read from their absolute fallback, not computed), and wrap polygons of turned objects (their turned bounds are used) remain incomplete; polygons keep at most 32 points.
-    cases: [regressions/issue-mirrored-float-alignment, regressions/issue-wrap-polygon, regressions/issue-fit-text-box, regressions/issue-fit-text-box-indent, regressions/issue-fit-text-box-save, regressions/issue-grid-wrap-text-band, regressions/issue-no-wrap-text-box, regressions/issue-no-wrap-text-box-save, regressions/issue-text-box-fit-height, regressions/issue-text-box-fit-height-save, regressions/issue-float-page-foot, regressions/issue-float-anchor-line-height, regressions/issue-text-box-overflow-clip, regressions/issue-9, regressions/issue-unwrapped-float-past-page, regressions/issue-float-paragraph-origin, regressions/issue-keep-next-float, regressions/issue-float-reach-up, regressions/issue-floating-table-runs-on, regressions/issue-reach-back-new-page, regressions/issue-tight-wrap-outline, regressions/issue-wrap-distances, regressions/issue-relative-width, regressions/issue-keep-apart, regressions/issue-word-beside-float, regressions/issue-text-box-direction, regressions/issue-upright-page-number]
+    cases: [regressions/issue-mirrored-float-alignment, regressions/issue-wrap-polygon, regressions/issue-fit-text-box, regressions/issue-fit-text-box-indent, regressions/issue-fit-text-box-save, regressions/issue-grid-wrap-text-band, regressions/issue-no-wrap-text-box, regressions/issue-no-wrap-text-box-save, regressions/issue-text-box-fit-height, regressions/issue-text-box-fit-height-save, regressions/issue-float-page-foot, regressions/issue-float-anchor-line-height, regressions/issue-text-box-overflow-clip, regressions/issue-9, regressions/issue-unwrapped-float-past-page, regressions/issue-float-paragraph-origin, regressions/issue-keep-next-float, regressions/issue-float-reach-up, regressions/issue-floating-table-runs-on, regressions/issue-reach-back-new-page, regressions/issue-tight-wrap-outline, regressions/issue-wrap-distances, regressions/issue-relative-width, regressions/issue-keep-apart, regressions/issue-word-beside-float, regressions/issue-text-box-direction, regressions/issue-upright-page-number, regressions/issue-wrap-outline-memory]
     since: "2026-11-17"
   - id: doc.layout.line-numbers
     title: Line numbers in text formatting, as selectable text, skipping section-break marks
@@ -184,7 +184,7 @@ features:
     status: partial
     paths: [crates/support/fonts/src/word.rs, crates/support/fonts/src/advances.rs, crates/engine/layout/src/math.rs]
     gap: Families the reference pages may lack but this machine has (Arial) and run font hints on ASCII punctuation are not yet compared; the line heights of the legacy macOS faces Helvetica, Courier and Monaco are not matched.
-    cases: [regressions/issue-missing-latin-font, regressions/issue-math-text-fallback, regressions/issue-song-font-substitute, regressions/issue-chinese-family-substitutes, regressions/issue-ming-font-substitute, regressions/issue-measured-line-heights, regressions/issue-fangsong-line-height, regressions/issue-chinese-font-names, regressions/issue-gb2312-english-names, regressions/issue-japanese-font-names, regressions/issue-symbol-fallback-song, regressions/issue-segoe-ui-symbol-substitute, regressions/issue-missing-font-quotes, regressions/issue-missing-font-latin-widths, regressions/issue-installed-localized-names, regressions/issue-last-resort-font, regressions/issue-host-fonts-in-fixtures]
+    cases: [regressions/issue-missing-latin-font, regressions/issue-math-text-fallback, regressions/issue-song-font-substitute, regressions/issue-chinese-family-substitutes, regressions/issue-ming-font-substitute, regressions/issue-measured-line-heights, regressions/issue-fangsong-line-height, regressions/issue-chinese-font-names, regressions/issue-gb2312-english-names, regressions/issue-japanese-font-names, regressions/issue-symbol-fallback-song, regressions/issue-segoe-ui-symbol-substitute, regressions/issue-missing-font-quotes, regressions/issue-missing-font-latin-widths, regressions/issue-installed-localized-names, regressions/issue-last-resort-font, regressions/issue-host-fonts-in-fixtures, regressions/issue-synthetic-bold-weight]
     since: "2026-11-17"
   - id: doc.layout.east-asian-line-height
     title: Fonts for East Asian text use the East Asian single line height
@@ -343,7 +343,7 @@ features:
     priority: P1
     status: has
     paths: [web/src/DocumentCanvas.tsx, web/src/pageView.ts, bindings/wasm/src/margin_guides.rs, bindings/wasm/src/lib.rs]
-    cases: [regressions/issue-page-view-scale, doc.editor.page-view/margin-guides, regressions/issue-page-toolbar-gap, regressions/issue-3]
+    cases: [regressions/issue-page-view-scale, doc.editor.page-view/margin-guides, regressions/issue-page-toolbar-gap, regressions/issue-3, regressions/issue-status-page-follows-view]
     since: "2026-11-17"
   - id: doc.editor.keyboard-and-zoom
     title: "The editor by hand: typing goes in at the caret from the first key after opening, and the keyboard comes back to the text when the find bar or a dialog closes; the Classic ribbon's menus show their items and a style chosen in the Styles gallery leaves no panel open; the caret going on to another page brings it into view at the same zoom, and an agent's edit or Select All leaves the view; the zoom goes 10 points a wheel notch about the pointer and 10 a button step within 10%-500%, with 200%, 100%, 75%, Page Width, One Page and a typed percentage under the status bar's percentage, and Fit shows the current page; Cmd+0 is the space before the paragraph, Cmd+= Subscript, Cmd+Shift+= Superscript and Cmd+- nothing; the find bar's Enter and Shift+Enter, Cmd+G, F3 and Cmd+Shift+G (opening the bar on the text searched for), Match Case and Whole Words; Ctrl+H Replace, Cmd+8 Show/Hide, Cmd+K Link, F5 and Ctrl+G Go To, Ctrl+A Select All, Cmd+Y Redo"
@@ -519,7 +519,7 @@ features:
     paths: [web/src/FontBox.tsx, web/src/SizeBox.tsx, web/src/fontSizes.ts, web/src/ribbon/HomeTab.tsx, web/src/dialogs/FontDialog.tsx, web/src/doc.ts, web/src/strings.ts, web/src/app.css, crates/engine/engine/src/cmd/format.rs, crates/support/fonts/src/word.rs, bindings/wasm/src/commands.json, web/tests/hand/chinese.mjs]
     target: "WPS Office"
     gap: "The kit has one Chinese face (Droid Sans Fallback, from kition-resources): a Chinese font the host does not lend is drawn in it, which the boxes say. The list rows are not drawn each in its own face, and there is no search or Recently Used. The Font box shows the Chinese font only when the text at the selection is Chinese; a selection of mixed text shows the font of its first character's script."
-    cases: [regressions/issue-chinese-fonts-and-sizes, doc.editor.font-and-size-boxes/binding-font-list, doc.editor.font-and-size-boxes/chinese-numbering]
+    cases: [regressions/issue-chinese-fonts-and-sizes, doc.editor.font-and-size-boxes/binding-font-list, doc.editor.font-and-size-boxes/chinese-numbering, regressions/issue-font-box-after-bookmark]
     since: "2026-11-28"
   - id: doc.editor.comment-input
     title: "New Comment by hand (Cmd+Alt+M, Review and Insert › Comment, the right-click menu): the comments pane opens with the new comment's box on the selection, which takes the keyboard while the selected text stays selected (typing never replaces it); Enter is a new line, Cmd+Enter or Comment adds it, Escape or Cancel drops it (an empty comment is never made), and the keyboard goes back to the text; in a host that keeps comment threads it starts the host's thread as before"
@@ -875,7 +875,7 @@ features:
     paths: [crates/engine/engine/src/cmd/edit.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/session.rs, bindings/wasm/src/lib.rs]
     target: "Word"
     gap: "In the editor Cmd+C, X and V through the system clipboard (text, HTML with its formatting, pictures), the paste options button and Keep Text Only, Cmd+Shift+C and V, the format painter once and held, and undo and redo by key and button are checked by web/tests/hand/clipboard.mjs, floating.mjs, cursors.mjs, keys.mjs and first-ten-minutes.mjs (s12, s19, s21); WebKit gives a test no clipboard, so there only copying inside the document is checked. Not yet: the Office clipboard pane by hand, Match Current Formatting gives Keep Text Only's result (its declared behaviour), Paste Special has no window of its own, and copying between real applications is for a person to confirm."
-    cases: [regressions/issue-paste-of-nothing-keeps-selection, regressions/issue-copy-without-markup, regressions/issue-host-change-in-person-undo, regressions/issue-save-without-an-answer]
+    cases: [regressions/issue-paste-of-nothing-keeps-selection, regressions/issue-copy-without-markup, regressions/issue-host-change-in-person-undo, regressions/issue-save-without-an-answer, regressions/issue-paste-word-processor-lists, regressions/issue-paste-pictures-left]
     since: "2026-11-17"
   - id: doc.edit.find-replace
     title: "Find, advanced find and replace"
@@ -1076,7 +1076,7 @@ features:
     paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/speech.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/draw.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [regressions/issue-read-aloud-off-in-browser]
+    cases: [regressions/issue-read-aloud-off-in-browser, regressions/issue-spelling-latin-among-chinese]
     since: "2026-11-17"
   - id: doc.design.page
     title: "Themes, style sets, paragraph spacing, watermark, page colour and borders"
@@ -1087,7 +1087,7 @@ features:
     paths: [crates/engine/engine/src/cmd/design.rs, crates/engine/engine/src/cmd/tools.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. A watermark another program made stays the art text of its headers, which `page.watermark` neither changes nor removes.
-    cases: [doc.design.page/save-reopen, regressions/issue-watermark-same-everywhere, regressions/issue-watermark-in-docx]
+    cases: [doc.design.page/save-reopen, regressions/issue-watermark-same-everywhere, regressions/issue-watermark-in-docx, regressions/issue-page-borders-from-text]
     since: "2026-11-17"
   - id: doc.references.notes-toc
     title: "Table of contents, footnotes, endnotes, captions and field updates"
@@ -1150,10 +1150,10 @@ features:
     priority: P1
     status: partial
     commands: [drawing.insert, drawing.delete, drawing.transform, drawing.format, drawing.text, drawing.reconnect, drawing.connect, drawing.group, drawing.ungroup, drawing.arrange, drawing.chart, drawing.ink, drawing.erase]
-    paths: [crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/cmd/ink.rs, bindings/wasm/src/files.rs]
+    paths: [crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/cmd/ink.rs, bindings/wasm/src/files.rs, crates/formats/docx/src/read/chart.rs, crates/formats/docx/src/read/chart_paint.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. A line's arrowheads are read, set and saved, but not drawn. A picture in a group loses its number when a .docx is saved, a plain rectangle with text is opened again as a text box, and a pen's pressure is not kept.
-    cases: [regressions/issue-2, regressions/issue-written-run-fonts, regressions/issue-text-box-paragraph-spacing, regressions/issue-text-box-list-line-ends, regressions/issue-text-box-lists-and-arrows, doc.drawing.objects/save-reopen, regressions/issue-picture-drawn-at-a-place, regressions/issue-erase-ink-at-a-point, regressions/issue-effects-room, regressions/issue-shape-with-text-kind]
+    cases: [regressions/issue-2, regressions/issue-written-run-fonts, regressions/issue-text-box-paragraph-spacing, regressions/issue-text-box-list-line-ends, regressions/issue-text-box-lists-and-arrows, doc.drawing.objects/save-reopen, regressions/issue-picture-drawn-at-a-place, regressions/issue-erase-ink-at-a-point, regressions/issue-effects-room, regressions/issue-shape-with-text-kind, regressions/issue-chart-fills-and-outlines, regressions/issue-chart-own-theme, regressions/issue-chart-empty-title]
     since: "2026-11-17"
   - id: doc.draw.ink-tools
     title: "Draw tab pens, highlighter and eraser"

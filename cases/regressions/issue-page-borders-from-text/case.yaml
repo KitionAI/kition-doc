@@ -1,0 +1,30 @@
+format: 1
+id: regressions/issue-page-borders-from-text
+feature: doc.design.page
+intent: >-
+  Page borders are measured from the edge of the page or from the text, as the document says (from
+  the text when it does not say), and keep that through a save; borders put on in the editor are
+  measured from the page.
+layer: gate
+source:
+  kind: issue
+  from: Page borders measured from the text were drawn at the edge of the page (2026-12-27)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: page_borders_are_measured_from_the_page_or_the_text
+  - cargo-test:
+      package: kition-doc-docx
+      test: fixtures
+      filter: page_borders_keep_what_they_are_measured_from
+  - cargo-test:
+      package: kition-doc-engine
+      filter: page_borders_put_on_are_measured_from_the_page
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

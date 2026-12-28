@@ -465,6 +465,9 @@ pub struct SectionProps {
     pub vertical_align: VAlign,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_borders: Option<Borders>,
+    /// What the page borders' spaces are measured from (`w:pgBorders/@w:offsetFrom`).
+    #[serde(skip_serializing_if = "BordersFrom::is_page")]
+    pub page_borders_relative_to: BordersFrom,
     /// Text direction / bidi section.
     #[serde(skip)]
     pub rtl: bool,
@@ -477,6 +480,33 @@ pub struct SectionProps {
     /// Tracked change of the section's properties (`w:sectPrChange`), stored as `formatChange`.
     #[serde(rename = "formatChange", skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<crate::props::PropChange<SectionProps>>>,
+}
+
+/// What a section's page borders are measured from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BordersFrom {
+    /// The edges of the page, inwards.
+    #[default]
+    Page,
+    /// The edges of the text, outwards.
+    Text,
+}
+
+impl BordersFrom {
+    fn is_page(&self) -> bool {
+        *self == BordersFrom::Page
+    }
+    /// The word `w:offsetFrom` says it with; text is what a file that does not say means.
+    pub fn from_ooxml(v: Option<&str>) -> BordersFrom {
+        if v == Some("page") { BordersFrom::Page } else { BordersFrom::Text }
+    }
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            BordersFrom::Page => "page",
+            BordersFrom::Text => "text",
+        }
+    }
 }
 
 impl Default for SectionProps {
@@ -503,6 +533,7 @@ impl Default for SectionProps {
             line_numbers: None,
             vertical_align: VAlign::Top,
             page_borders: None,
+            page_borders_relative_to: BordersFrom::Page,
             rtl: false,
             text_direction: TextDirection::Horizontal,
             grid: None,

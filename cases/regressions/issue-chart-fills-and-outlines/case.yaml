@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-chart-fills-and-outlines
+feature: doc.drawing.objects
+intent: >-
+  A chart draws the fills its series and points state: patterns, gradients and no fill, with the
+  outline each states, in the bars and in the legend.
+layer: gate
+source:
+  kind: issue
+  from: Bars with a pattern or an outline were drawn in one flat colour (2026-12-27)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      filter: chart_paint
+  - cargo-test:
+      package: kition-doc-docx
+      filter: a_bars_outline_and_an_empty_fill_are_drawn_as_stated
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

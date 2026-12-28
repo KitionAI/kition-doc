@@ -346,6 +346,41 @@ struct El {
     page_break: bool,
     /// Li: a paragraph of this item was already emitted.
     used: bool,
+    /// The list position its style gives it (see [`MsoList`]).
+    mso_list: Option<MsoList>,
+}
+
+/// What a word processor's HTML says of a list in `mso-list`: its list paragraphs are plain
+/// paragraphs with the number or bullet written out, for programs that read nothing else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MsoList {
+    /// `mso-list:l1 level2 lfo1` on a paragraph: an item at this level (0-based).
+    Item(u8),
+    /// `mso-list:Ignore`: the item's number or bullet, written out.
+    Marker,
+}
+
+/// The `mso-list` property of a `style` attribute; none for `none`.
+fn mso_list(css: &str) -> Option<MsoList> {
+    let v =
+        css.split(';').take(64).find_map(|decl| decl.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("mso-list")).map(|(_, v)| v))?;
+    let v = v.trim().to_ascii_lowercase();
+    if v == "ignore" {
+        return Some(MsoList::Marker);
+    }
+    let level: u8 = v.split_whitespace().find_map(|w| w.strip_prefix("level"))?.parse().ok()?;
+    Some(MsoList::Item(level.clamp(1, 9) - 1))
+}
+
+/// Whether a written-out list marker is a number ("1.", "(a)", "一、"), not a bullet. A lone letter
+/// is a bullet: "o" and the letters symbol fonts draw as squares and arrows.
+fn numbers(marker: &str) -> bool {
+    let marker = marker.trim();
+    let mut chars = marker.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) => c.is_numeric() || "一二三四五六七八九十".contains(c),
+        _ => marker.chars().any(char::is_alphanumeric),
+    }
 }
 
 struct TableB {
@@ -386,6 +421,8 @@ struct Builder<'r> {
     para: Option<Para>,
     /// The current paragraph continues a list item (joins the previous paragraph).
     para_cont: bool,
+    /// The number or bullet of the list item being read, written out (see [`MsoList::Marker`]).
+    marker: String,
     meta: Meta,
     title: Option<String>,
 }
@@ -578,6 +615,7 @@ impl<'r> Builder<'r> {
             stack: Vec::new(),
             para: None,
             para_cont: false,
+            marker: String::new(),
             meta: Meta::default(),
             title: None,
         }
@@ -685,6 +723,12 @@ impl<'r> Builder<'r> {
         if t.is_empty() {
             return;
         }
+        if self.stack.iter().any(|e| e.mso_list == Some(MsoList::Marker)) {
+            if self.marker.len() < 64 {
+                self.marker.push_str(t);
+            }
+            return;
+        }
         let inside_table_only = matches!(
             self.stack.iter().rev().find(|e| matches!(e.kind, ElKind::Table | ElKind::Tr | ElKind::Cell)).map(|e| e.kind),
             Some(ElKind::Table | ElKind::Tr)
@@ -763,6 +807,17 @@ impl<'r> Builder<'r> {
     fn close(&mut self, e: &El) {
         if e.kind != ElKind::Inline {
             self.flush();
+        }
+        if e.mso_list == Some(MsoList::Marker) {
+            let marker = std::mem::take(&mut self.marker);
+            let level = self.stack.iter().rev().take_while(|e| e.kind != ElKind::Cell).find_map(|e| match e.mso_list {
+                Some(MsoList::Item(level)) => Some(level),
+                _ => None,
+            });
+            if let Some(level) = level.filter(|_| !marker.trim().is_empty()) {
+                self.start_para().list = Some(ListInfo { ordered: numbers(&marker), level });
+                self.para_cont = false;
+            }
         }
         match e.kind {
             ElKind::Cell => {
@@ -1008,6 +1063,7 @@ impl<'r> Builder<'r> {
         if kind == ElKind::Pre {
             preserve = true;
         }
+        let mso_list = attr(attrs, "style").and_then(mso_list);
         match kind {
             ElKind::Table => self.tables.push(TableB { rows: Vec::new(), row: None, bordered: declares_border(attrs, true) }),
             ElKind::Tr => {
@@ -1046,7 +1102,7 @@ impl<'r> Builder<'r> {
             }
             _ => {}
         }
-        self.stack.push(El { name: name.to_string(), kind, fmt, align, preserve, page_break, used: false });
+        self.stack.push(El { name: name.to_string(), kind, fmt, align, preserve, page_break, used: false, mso_list });
     }
 
     fn end(&mut self, name: &str) {
@@ -1533,6 +1589,41 @@ mod tests {
         assert!(matches!(&p.inlines[0], Inline::Text(t, f) if t == "red" && f.bold && f.color == Some(kition_doc_doc::Rgb(255,0,0))));
         assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "l" && f.link.as_deref() == Some("http://x"))));
         assert!(p.text().ends_with("l\nn"));
+    }
+
+    #[test]
+    fn a_word_processors_lists_are_lists() {
+        // Their items are paragraphs with the number or bullet written out.
+        let item = |list: &str, marker: &str, text: &str| {
+            format!(
+                "<p class=MsoNormal style=\"margin-left:36pt;text-indent:-18pt;mso-list:{list};\"><![if !supportLists]><span><span style='mso-list:Ignore;'>{marker}<span>&nbsp;</span></span></span><![endif]><span>{text}</span></p>"
+            )
+        };
+        let html = [
+            item("l1 level1 lfo1", "&#8226;", "bullet"),
+            item("l1 level2 lfo1", "o", "a letter as a bullet"),
+            item("l0 level1 lfo2", "1.", "first"),
+            item("l0 level2 lfo2", "(a)", "letter"),
+            item("l0 level1 lfo2", "2.", "second"),
+            item("l2 level1 lfo3", "一、", "chinese"),
+            "<p style='mso-list:none'>- not a list</p>".into(),
+        ]
+        .concat();
+        assert_eq!(
+            texts(&parse(&html)),
+            vec![
+                "NormalSome((false, 0)):bullet",
+                "NormalSome((false, 1)):a letter as a bullet",
+                "NormalSome((true, 0)):first",
+                "NormalSome((true, 1)):letter",
+                "NormalSome((true, 0)):second",
+                "NormalSome((true, 0)):chinese",
+                "NormalNone:- not a list",
+            ]
+        );
+        // As another word processor writes it: conditional comments, a numbered heading.
+        let heading = "<h2 style='mso-list:l0 level2 lfo1'><!--[if !supportLists]--><span style='mso-list:Ignore'>1.1<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp; </span></span><!--[endif]-->Scope</h2>";
+        assert_eq!(texts(&parse(heading)), vec!["Heading(2)Some((true, 1)):Scope"]);
     }
 
     #[test]

@@ -95,14 +95,13 @@ pub(crate) fn join(kdm_state: &KdmState, inline: &ObjectId, mut value: Value) ->
 /// Draws every chart of `doc` again from its part and stored chart (the KDM state stores no drawing
 /// for them).
 pub(crate) fn redraw(doc: &mut Document) {
-    let theme = doc.theme_colors();
     let mut todo = Vec::new();
     for (pos, o) in doc.shapes() {
         if let InlineObject::Graphic { w, h, graphic, .. } = o
             && graphic.chart.is_some()
         {
             let items = kition_doc_docx::chart_part(doc, graphic)
-                .map(|part| kition_doc_docx::chart_part_items(&part, graphic.chart.as_deref(), &theme, *w, *h))
+                .map(|part| kition_doc_docx::chart_part_items(doc, graphic, &part, *w, *h))
                 .unwrap_or_default();
             todo.push((pos, items, *w, *h));
         }

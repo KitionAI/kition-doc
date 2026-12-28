@@ -9,6 +9,7 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 use kition_doc_doc::graphic::{GraphicItem, PathSeg, TextAlign};
 use kition_doc_doc::props::Rgb;
 
+use super::chart_paint::{Look, Paint};
 use super::drawing_color::{fill_colour, slot};
 use crate::units::{int, measure};
 use crate::xml::El;
@@ -139,15 +140,18 @@ struct Axis {
 
 struct Series {
     name: String,
+    /// The colour of its line and markers, and of what is drawn for it (a trendline).
     color: Option<Rgb>,
+    /// How its bars, slices or area are painted.
+    look: Look,
     line_w: f32,
     /// Whether the series is drawn as a line (scatter series without one get markers).
     line: bool,
     values: Vec<Option<f64>>,
     /// Scatter x values (index + 1 when the file has none).
     xs: Vec<Option<f64>>,
-    /// Per-point colours from `c:dPt`.
-    points: Vec<Option<Rgb>>,
+    /// How single points are painted (`c:dPt`), where they are not as the series.
+    points: Vec<Option<Box<Look>>>,
     fmt: Option<String>,
     /// Format code of the scatter x values' cache.
     x_fmt: Option<String>,
@@ -297,7 +301,7 @@ impl Chart {
             vary: matches!(kind, Kind::Pie | Kind::Doughnut) && ty.child("c:varyColors").and_then(|v| v.attr("val")).is_none_or(truthy),
             n,
             cats,
-            title: title_of(chart, &series),
+            title: title_of(space, chart, &series),
             series,
             accents: (4..10).map(|i| slot(theme, i)).collect(),
             legend: legend_pos(chart),
@@ -327,29 +331,42 @@ impl Chart {
         self.series.get(j).and_then(|s| s.color).unwrap_or_else(|| self.accent(j + self.color_offset))
     }
 
-    /// Colour of point `i` of series `j`: its `c:dPt` override, else the varied accent (pie) or
-    /// the series colour.
-    fn point_colour(&self, j: usize, i: usize) -> Rgb {
-        if let Some(Some(c)) = self.series.get(j).and_then(|s| s.points.get(i)) {
-            return *c;
-        }
-        if self.vary { self.accent(i) } else { self.series_colour(j) }
+    /// How the bars or area of series `j` are painted: as it states, filled with its accent where
+    /// it states no fill.
+    fn series_paint(&self, j: usize) -> Paint {
+        let auto = Paint::flat(self.accent(j + self.color_offset));
+        self.series.get(j).map_or(auto.clone(), |s| s.look.over(&auto))
     }
 
-    fn legend_entries(&self) -> Vec<(String, Rgb)> {
+    /// How point `i` of series `j` is painted: its `c:dPt`, else the varied accent (pie) or as the
+    /// series.
+    fn point_paint(&self, j: usize, i: usize) -> Paint {
+        let Some(s) = self.series.get(j) else { return Paint::flat(self.accent(i)) };
+        let base = if self.vary { s.look.around(self.accent(i)) } else { self.series_paint(j) };
+        match s.points.get(i) {
+            Some(Some(look)) => look.over(&base),
+            _ => base,
+        }
+    }
+
+    fn legend_entries(&self) -> Vec<Entry> {
         if matches!(self.kind, Kind::Pie | Kind::Doughnut) {
             return self
                 .cats
                 .iter()
                 .enumerate()
-                .map(|(i, c)| (if c.is_empty() { (i + 1).to_string() } else { c.clone() }, self.point_colour(0, i)))
+                .map(|(i, c)| (if c.is_empty() { (i + 1).to_string() } else { c.clone() }, self.point_paint(0, i)))
                 .collect();
         }
-        let mut out: Vec<(String, Rgb)> = self
+        let mut out: Vec<Entry> = self
             .series
             .iter()
             .enumerate()
-            .map(|(j, s)| (if s.name.is_empty() { format!("Series {}", j + 1 + self.color_offset) } else { s.name.clone() }, self.series_colour(j)))
+            .map(|(j, s)| {
+                let name = if s.name.is_empty() { format!("Series {}", j + 1 + self.color_offset) } else { s.name.clone() };
+                let paint = if matches!(self.kind, Kind::Bar | Kind::Area) { self.series_paint(j) } else { Paint::flat(self.series_colour(j)) };
+                (name, paint)
+            })
             .collect();
         for o in &self.others {
             out.extend(o.legend_entries());
@@ -357,6 +374,9 @@ impl Chart {
         out
     }
 }
+
+/// A legend's entry: its text and how its square is painted.
+type Entry = (String, Paint);
 
 /// Whether a chart type's data labels show values, and where: its own `c:dLbls`, else its first
 /// series' that has them.
@@ -412,12 +432,34 @@ fn chart_axes(plot: &El, scatter: bool) -> (Axis, Axis) {
     (axis(if scatter { x_el } else { cat_el }), axis(val_el))
 }
 
-/// The chart's title. An empty `c:title` shows the series name (the automatic title of a
-/// one-series chart) unless the automatic title is deleted.
-fn title_of(chart: &El, series: &[Series]) -> Option<String> {
-    let auto_deleted = chart.child("c:autoTitleDeleted").and_then(|a| a.attr("val")).is_some_and(truthy);
-    let auto = if !auto_deleted && series.len() == 1 { series.first().map(|s| s.name.clone()).filter(|s| !s.is_empty()) } else { None };
-    chart.child("c:title").and_then(|t| title_text(t).or(auto))
+/// The chart's title. An empty `c:title` shows the automatic one unless that is deleted: the
+/// series' name in a chart of one series, else the words an empty title stands for, in the
+/// chart's language.
+fn title_of(space: &El, chart: &El, series: &[Series]) -> Option<String> {
+    let title = chart.child("c:title")?;
+    if let Some(text) = title_text(title) {
+        return Some(text);
+    }
+    if chart.child("c:autoTitleDeleted").and_then(|a| a.attr("val")).is_some_and(truthy) {
+        return None;
+    }
+    let in_all: usize = chart.child("c:plotArea").map_or(0, |plot| plot.els().map(|t| t.children("c:ser").count()).sum());
+    match series.first() {
+        Some(only) if in_all <= 1 => Some(only.name.clone()).filter(|s| !s.is_empty()),
+        _ => Some(empty_title(space.child("c:lang").and_then(|l| l.attr("val")).unwrap_or_default()).to_string()),
+    }
+}
+
+/// What an empty title of a chart in language `lang` shows.
+fn empty_title(lang: &str) -> &'static str {
+    let lang = lang.to_ascii_lowercase();
+    match lang.split('-').next().unwrap_or_default() {
+        "zh" if ["tw", "hk", "mo", "hant"].iter().any(|r| lang.split('-').any(|part| part == *r)) => "圖表標題",
+        "zh" => "图表标题",
+        "ja" => "グラフ タイトル",
+        "ko" => "차트 제목",
+        _ => "Chart Title",
+    }
 }
 
 fn legend_pos(chart: &El) -> Option<Pos> {
@@ -456,9 +498,8 @@ impl Series {
         let mut points = vec![None; values.len()];
         for dpt in ser.children("c:dPt") {
             let i = dpt.child("c:idx").and_then(|e| e.attr("val")).and_then(int).and_then(|i| usize::try_from(i).ok());
-            let c = dpt.child("c:spPr").and_then(|p| fill_colour(p, theme));
             if let Some(slot) = i.and_then(|i| points.get_mut(i)) {
-                *slot = c;
+                *slot = dpt.child("c:spPr").map(|p| Box::new(Look::read(p, theme)));
             }
         }
         let marker = ser.child("c:marker").and_then(|m| m.child("c:symbol")).and_then(|m| m.attr("val")).map(str::to_string);
@@ -484,7 +525,8 @@ impl Series {
             })
             .filter(|e| e.check().is_ok())
             .collect();
-        Series { name, color, line_w, line, values, xs, points, fmt, x_fmt, marker, smooth, trendline, error_bars }
+        let look = sp.map(|p| Look::read(p, theme)).unwrap_or_default();
+        Series { name, color, look, line_w, line, values, xs, points, fmt, x_fmt, marker, smooth, trendline, error_bars }
     }
 }
 
@@ -1076,20 +1118,10 @@ fn text_at(out: &mut Vec<GraphicItem>, cx: f32, y: f32, s: &str, size: f32) {
     text(out, Rect { x: cx - w / 2.0, y, w, h: size * LINE }, s, size, TextAlign::Center, false);
 }
 
-fn fill(out: &mut Vec<GraphicItem>, segs: Vec<PathSeg>, color: Rgb) {
-    if !segs.is_empty() {
-        out.push(GraphicItem::path(segs, Some(color), None, 0.0));
-    }
-}
-
 fn stroke(out: &mut Vec<GraphicItem>, segs: Vec<PathSeg>, color: Rgb, width: f32) {
     if !segs.is_empty() {
         out.push(GraphicItem::path(segs, None, Some(color), width));
     }
-}
-
-fn swatch(out: &mut Vec<GraphicItem>, x: f32, y: f32, color: Rgb) {
-    out.push(GraphicItem::shape([x, y, SWATCH, SWATCH], "rect", Some(color), None, 0.0));
 }
 
 fn seg(x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<PathSeg> {
@@ -1144,12 +1176,12 @@ const SWATCH: f32 = 7.0;
 const SEP: f32 = 10.0;
 
 /// Legend in the given side of `area`; returns the area left for the plot.
-fn legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], pos: Pos, area: Rect, fs: f32) -> Rect {
+fn legend(out: &mut Vec<GraphicItem>, entries: &[Entry], pos: Pos, area: Rect, fs: f32) -> Rect {
     if entries.is_empty() {
         return area;
     }
     // Entry texts are cut to a share of the chart, so a long name can't push the legend out.
-    let entries: Vec<(String, Rgb)> = entries.iter().map(|(s, c)| (clip_text(s, area.w * LEGEND_SHARE, fs), *c)).collect();
+    let entries: Vec<Entry> = entries.iter().map(|(s, c)| (clip_text(s, area.w * LEGEND_SHARE, fs), c.clone())).collect();
     match pos {
         Pos::Right | Pos::Left => side_legend(out, &entries, pos == Pos::Left, area, fs),
         Pos::Top | Pos::Bottom => row_legend(out, &entries, pos == Pos::Top, area, fs),
@@ -1158,7 +1190,7 @@ fn legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], pos: Pos, area:
 
 /// A legend in a column at the left or right of `area`, keeping only the entries that fit above
 /// its bottom; returns the area left for the plot.
-fn side_legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], left: bool, area: Rect, fs: f32) -> Rect {
+fn side_legend(out: &mut Vec<GraphicItem>, entries: &[Entry], left: bool, area: Rect, fs: f32) -> Rect {
     let lh = fs * LINE;
     let entries = entries.get(..((area.h / lh).floor().max(0.0) as usize).min(entries.len())).unwrap_or(&[]);
     if entries.is_empty() {
@@ -1171,7 +1203,7 @@ fn side_legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], left: bool
     let y0 = area.y + ((area.h - block_h) / 2.0).max(0.0);
     for (k, (s, c)) in entries.iter().enumerate() {
         let y = y0 + lh * k as f32;
-        swatch(out, x, y + (lh - SWATCH) / 2.0, *c);
+        c.swatch(out, x, y + (lh - SWATCH) / 2.0, SWATCH);
         text(out, Rect { x: x + SWATCH + GAP, y, w: tw + 2.0, h: lh }, s, fs, TextAlign::Left, false);
     }
     let used = block_w + PAD;
@@ -1185,17 +1217,17 @@ fn side_legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], left: bool
 
 /// A legend in centred rows the width of `area` above or below it (at most
 /// [`MAX_LEGEND_ROWS`], and half its height); returns the area left for the plot.
-fn row_legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], top: bool, area: Rect, fs: f32) -> Rect {
+fn row_legend(out: &mut Vec<GraphicItem>, entries: &[Entry], top: bool, area: Rect, fs: f32) -> Rect {
     let lh = fs * LINE;
     let max_rows = MAX_LEGEND_ROWS.min((area.h / 2.0 / lh).floor().max(1.0) as usize);
     let rows = legend_rows(entries, area.w, fs, max_rows);
     let y0 = if top { area.y } else { area.bottom() - lh * rows.len() as f32 };
     for (r, row) in rows.iter().enumerate() {
-        let total = row.iter().map(|(_, _, w)| SWATCH + GAP + w).sum::<f32>() + SEP * row.len().saturating_sub(1) as f32;
+        let total = row.iter().map(|(_, w)| SWATCH + GAP + w).sum::<f32>() + SEP * row.len().saturating_sub(1) as f32;
         let mut x = area.x + ((area.w - total) / 2.0).max(0.0);
         let y = y0 + lh * r as f32;
-        for (s, c, w) in row {
-            swatch(out, x, y + (lh - SWATCH) / 2.0, *c);
+        for ((s, c), w) in row {
+            c.swatch(out, x, y + (lh - SWATCH) / 2.0, SWATCH);
             text(out, Rect { x: x + SWATCH + GAP, y, w: w + 2.0, h: lh }, s, fs, TextAlign::Left, false);
             x += SWATCH + GAP + w + SEP;
         }
@@ -1211,8 +1243,8 @@ fn row_legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], top: bool, 
 
 /// Legend entries (text, colour, text width) packed into at most `max_rows` rows of `width`
 /// points; the entries past the last row are left out.
-fn legend_rows(entries: &[(String, Rgb)], width: f32, fs: f32, max_rows: usize) -> Vec<Vec<(String, Rgb, f32)>> {
-    let mut rows: Vec<Vec<(String, Rgb, f32)>> = Vec::new();
+fn legend_rows(entries: &[Entry], width: f32, fs: f32, max_rows: usize) -> Vec<Vec<(Entry, f32)>> {
+    let mut rows: Vec<Vec<(Entry, f32)>> = Vec::new();
     let mut row_w = 0.0;
     for (s, c) in entries {
         let w = text_w(s, fs);
@@ -1227,7 +1259,7 @@ fn legend_rows(entries: &[(String, Rgb)], width: f32, fs: f32, max_rows: usize) 
             break;
         }
         if let Some(row) = rows.last_mut() {
-            row.push((s.clone(), *c, w));
+            row.push(((s.clone(), c.clone()), w));
         }
     }
     rows
@@ -1562,7 +1594,7 @@ fn bars(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
             let (p0, p1) = (g.val(v0), g.val(v1));
             let (p0, p1) = (p0.min(p1), p0.max(p1));
             let segs = if g.horiz { rect_segs(p0, a, p1, a + thick) } else { rect_segs(a, p0, a + thick, p1) };
-            fill(out, segs, c.point_colour(j, i));
+            c.point_paint(j, i).draw(out, segs);
             if let Some(pos) = &c.labels {
                 bar_label(out, c, g, g.val(v0), g.val(v1), a, thick, v, s, pos.as_deref().unwrap_or("outEnd"));
             }
@@ -1805,7 +1837,7 @@ fn areas(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
             segs.push(PathSeg::Line(g.cat_x(i), g.val(*b)));
         }
         segs.push(PathSeg::Close);
-        fill(out, segs, c.series_colour(j));
+        c.series_paint(j).draw(out, segs);
         if c.stacked() {
             base = top;
         }
@@ -1880,7 +1912,7 @@ fn pie(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
             arc(&mut segs, (cx, cy, r), a, b);
         }
         segs.push(PathSeg::Close);
-        fill(out, segs, c.point_colour(0, i));
+        c.point_paint(0, i).draw(out, segs);
         if let Some(pos) = &c.labels {
             let mid = (a + b) / 2.0;
             let k = match pos.as_deref() {
@@ -2016,6 +2048,59 @@ mod tests {
         );
         let items = chart_items(&space(&plot), None, &theme(), 200.0, 150.0);
         assert_eq!(items.iter().filter(|it| matches!(it, GraphicItem::Path { fill: kition_doc_doc::drawing::Fill::Solid(_), .. })).count(), 2);
+    }
+
+    /// The first text drawn, of a chart with an empty title and `series` in language `lang`.
+    fn first_text(series: &str, lang: &str, deleted: &str) -> String {
+        let x = format!(
+            r#"<c:chartSpace {NS}><c:lang val="{lang}"/><c:chart><c:title><c:overlay val="0"/></c:title><c:autoTitleDeleted val="{deleted}"/><c:plotArea><c:barChart><c:barDir val="col"/>{series}</c:barChart></c:plotArea></c:chart></c:chartSpace>"#
+        );
+        texts(&chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), None, &theme(), 300.0, 200.0)).first().cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn an_empty_title_shows_the_automatic_one() {
+        let one = ser(0, "Sales", None, &["a"], &["1"]);
+        let two = format!("{one}{}", ser(1, "Costs", None, &["a"], &["2"]));
+        assert_eq!(first_text(&one, "en-US", "0"), "Sales");
+        assert_eq!(first_text(&two, "en-US", "0"), "Chart Title");
+        assert_eq!(first_text(&two, "zh-CN", "0"), "图表标题");
+        assert_eq!(first_text(&two, "zh-Hant-TW", "0"), "圖表標題");
+        assert!(!["Sales", "Chart Title"].contains(&first_text(&two, "en-US", "1").as_str()));
+    }
+
+    #[test]
+    fn a_bars_outline_and_an_empty_fill_are_drawn_as_stated() {
+        // A white series is told from the page by its outline, and a series with no fill is not
+        // filled with its outline's colour.
+        let outlined = |fill: &str| {
+            ser(0, "S", Some("FFFFFF"), &["a"], &["1"]).replace(
+                r#"<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>"#,
+                &format!(r#"{fill}<a:ln w="12700"><a:solidFill><a:srgbClr val="112233"/></a:solidFill></a:ln>"#),
+            )
+        };
+        let bar = |series: &str| {
+            let plot = format!(r#"<c:barChart><c:barDir val="col"/>{series}</c:barChart>"#);
+            chart_items(&space(&plot), None, &theme(), 200.0, 150.0)
+                .into_iter()
+                .find_map(|it| match it {
+                    GraphicItem::Path { fill, stroke, segs } if segs.last() == Some(&PathSeg::Close) => Some((
+                        fill,
+                        stroke.fill.as_ref().and_then(|f| match f {
+                            kition_doc_doc::drawing::Fill::Solid(c) => Some(kition_doc_doc::drawing::rgb_of(c)),
+                            _ => None,
+                        }),
+                    )),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let white = kition_doc_doc::drawing::Fill::Solid(Rgb::WHITE.into());
+        let line = Some(Rgb(0x11, 0x22, 0x33));
+        assert_eq!(bar(&outlined(r#"<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>"#)), (white, line));
+        assert_eq!(bar(&outlined("<a:noFill/>")), (kition_doc_doc::drawing::Fill::None, line));
+        // No fill stated: the series' accent.
+        assert_eq!(bar(&outlined("")), (kition_doc_doc::drawing::Fill::Solid(theme()[4].into()), line));
     }
 
     #[test]

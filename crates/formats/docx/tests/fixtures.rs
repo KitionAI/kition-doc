@@ -937,6 +937,70 @@ fn chart_round_trips_with_its_parts() {
     check_chart(&again, &ids[0]);
 }
 
+/// A chart with a theme of its own (`a:themeOverride`: pasted with the formatting of where it was
+/// made) takes its accents from it; what the chart states itself stays.
+#[test]
+fn a_charts_own_theme_gives_its_accents() {
+    use kition_doc_doc::graphic::GraphicItem;
+    let series = |idx: u32, fill: &str| chart_series(idx, "S", "1", "2", fill);
+    let xml = chart_xml(&format!(
+        r#"<c:barChart><c:barDir val="col"/>{}{}<c:axId val="1"/><c:axId val="2"/></c:barChart>"#,
+        series(0, ""),
+        series(1, r#"<c:spPr><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></c:spPr>"#)
+    ));
+    let plain = chart_docx_with(&xml);
+    // The same package, its chart related to a theme that only gives accent 1.
+    let mut parts = unzip(&plain);
+    let rels = text(&parts, "word/charts/_rels/chart1.xml.rels").replace(
+        "</Relationships>",
+        r#"<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/themeOverride" Target="../theme/themeOverride1.xml"/></Relationships>"#,
+    );
+    parts.insert("word/charts/_rels/chart1.xml.rels".into(), rels.into_bytes());
+    parts.insert(
+        "word/theme/themeOverride1.xml".into(),
+        br#"<a:themeOverride xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:clrScheme name="own"><a:accent1><a:srgbClr val="123456"/></a:accent1></a:clrScheme></a:themeOverride>"#.to_vec(),
+    );
+    let entries: Vec<(&str, &[u8])> = parts.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();
+    let own = zip(&entries);
+    let fills = |items: &[GraphicItem]| -> Vec<Rgb> {
+        items
+            .iter()
+            .filter_map(|it| match it {
+                GraphicItem::Path { fill: kition_doc_doc::drawing::Fill::Solid(c), .. } => Some(kition_doc_doc::drawing::rgb_of(c)),
+                _ => None,
+            })
+            .collect()
+    };
+    let green = Rgb(0, 0xFF, 0);
+    let first = kition_doc_doc::THEME_COLORS[4];
+    assert_eq!(fills(&the_chart(&kition_doc_docx::read(&plain).unwrap()).items), [first, first, green, green]);
+    let d = kition_doc_docx::read(&own).unwrap();
+    let g = the_chart(&d);
+    let accent = Rgb(0x12, 0x34, 0x56);
+    assert_eq!(fills(&g.items), [accent, accent, green, green]);
+    // Drawn again from its part, as after an edit, and after a save.
+    let part = kition_doc_docx::chart_part(&d, &g).unwrap();
+    assert_eq!(kition_doc_docx::chart_part_items(&d, &g, &part, g.w, g.h), g.items);
+    let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
+    assert_eq!(the_chart(&back).items, g.items);
+}
+
+/// Page borders say what they are measured from, the text when the file does not, and keep it.
+#[test]
+fn page_borders_keep_what_they_are_measured_from() {
+    use kition_doc_doc::section::BordersFrom;
+    let borders = r#"<w:top w:val="single" w:sz="4" w:space="1" w:color="FF0000"/><w:left w:val="single" w:sz="4" w:space="4" w:color="FF0000"/>"#;
+    for (from, is) in [("", BordersFrom::Text), (r#" w:offsetFrom="text""#, BordersFrom::Text), (r#" w:offsetFrom="page""#, BordersFrom::Page)] {
+        let d = read_body(&format!(r#"<w:p><w:r><w:t>x</w:t></w:r></w:p><w:sectPr><w:pgBorders{from}>{borders}</w:pgBorders></w:sectPr>"#));
+        assert_eq!(d.last_section.page_borders_relative_to, is, "{from}");
+        let mut edited = d.clone();
+        edited.last_section.margin_top += 10.0;
+        let back = kition_doc_docx::read(&kition_doc_docx::write(&edited).unwrap()).unwrap();
+        assert_eq!(back.last_section.page_borders_relative_to, is, "{from}");
+        assert_eq!(back.last_section.page_borders, d.last_section.page_borders);
+    }
+}
+
 /// A chart part with a category axis (1) and a value axis (2) around chart-type element `plot`.
 fn chart_xml(plot: &str) -> String {
     format!(

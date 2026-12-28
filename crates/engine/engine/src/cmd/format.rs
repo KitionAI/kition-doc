@@ -689,8 +689,10 @@ fn east_asian_at(s: &Session) -> bool {
     }
     let f = &s.sel.focus;
     let Some(para) = s.doc.para_at(f) else { return false };
-    let before = para.text.get(..f.off).and_then(|t| t.chars().next_back()).filter(|c| *c != kition_doc_doc::para::OBJ);
-    let after = para.text.get(f.off..).and_then(|t| t.chars().next());
+    // Marks between the caret and the text (a bookmark's, a comment's) have no script of their own.
+    let mark = |c: &char| *c == kition_doc_doc::para::OBJ;
+    let before = para.text.get(..f.off).and_then(|t| t.chars().rev().find(|c| !mark(c)));
+    let after = para.text.get(f.off..).and_then(|t| t.chars().find(|c| !mark(c)));
     before.or(after).is_some_and(cjk)
 }
 

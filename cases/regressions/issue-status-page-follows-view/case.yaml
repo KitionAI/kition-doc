@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-status-page-follows-view
+feature: doc.editor.page-view
+intent: >-
+  The page number of the status bar is that of the page in view: the caret's page while it can be
+  seen, or else the page that takes up most of the view.
+layer: gate
+source:
+  kind: issue
+  from: The page number stayed the same while the document was scrolled (2026-12-27)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, --test, web/src/pageView.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

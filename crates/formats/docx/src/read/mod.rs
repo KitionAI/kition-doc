@@ -1,6 +1,7 @@
 //! DOCX → [`Document`].
 
 mod chart;
+mod chart_paint;
 mod chart_stored;
 mod diagram;
 mod dml;
@@ -461,26 +462,41 @@ fn color_map(el: &El) -> kition_doc_doc::ColorMap {
     map
 }
 
+/// The colours of a scheme (`a:clrScheme`), set on `theme` (a slot it doesn't give stays as it was).
+fn apply_colors(cs: &El, theme: &mut kition_doc_doc::Theme) {
+    use kition_kdm::color::SchemeSlot;
+    for slot in SchemeSlot::SCHEME {
+        let Some(c) = cs.child(&format!("a:{}", kition_office_core::drawingml::scheme_slot_ooxml(slot))) else { continue };
+        if let Some(rgb) = c.child("a:srgbClr").and_then(|x| x.attr("val")).and_then(Rgb::parse) {
+            theme.colors.set(slot, kition_kdm::color::Color::rgb(rgb.into()));
+        } else if let Some(sys) = c.child("a:sysClr")
+            && let Some(last) = sys.attr("lastClr").and_then(Rgb::parse)
+        {
+            theme.colors.set(slot, kition_kdm::color::Color::system(sys.attr("val").unwrap_or("windowText"), last.into()));
+        }
+    }
+}
+
+/// The theme colours a chart is drawn with: the document's, or those of its own theme (`part`, its
+/// `a:themeOverride`: a chart pasted with the formatting of where it was made).
+fn chart_colors(doc: &Document, part: Option<&[u8]>) -> Vec<Rgb> {
+    let own = part.and_then(|b| crate::xml::parse(b).ok()).filter(|t| t.name == "a:themeOverride");
+    let Some(scheme) = own.as_ref().and_then(|t| t.child("a:clrScheme")) else { return doc.theme_colors() };
+    let mut theme = doc.theme.clone();
+    apply_colors(scheme, &mut theme);
+    kition_doc_doc::theme_colors(&theme)
+}
+
 /// What a theme part (`a:theme`) says the document's theme is: its name, colour scheme (a system
 /// colour as the value it had, kept as a system colour too) and major and minor Latin fonts, set
 /// on `theme` (what it doesn't say stays as it was).
 pub(crate) fn apply_theme(t: &El, theme: &mut kition_doc_doc::Theme) {
-    use kition_kdm::color::SchemeSlot;
     if let Some(n) = t.attr("name").filter(|n| !n.is_empty()) {
         theme.name = n.to_string();
     }
     let Some(el) = t.child("a:themeElements") else { return };
     if let Some(cs) = el.child("a:clrScheme") {
-        for slot in SchemeSlot::SCHEME {
-            let Some(c) = cs.child(&format!("a:{}", kition_office_core::drawingml::scheme_slot_ooxml(slot))) else { continue };
-            if let Some(rgb) = c.child("a:srgbClr").and_then(|x| x.attr("val")).and_then(Rgb::parse) {
-                theme.colors.set(slot, kition_kdm::color::Color::rgb(rgb.into()));
-            } else if let Some(sys) = c.child("a:sysClr")
-                && let Some(last) = sys.attr("lastClr").and_then(Rgb::parse)
-            {
-                theme.colors.set(slot, kition_kdm::color::Color::system(sys.attr("val").unwrap_or("windowText"), last.into()));
-            }
-        }
+        apply_colors(cs, theme);
     }
     if let Some(fs) = el.child("a:fontScheme") {
         let face =
@@ -1422,16 +1438,19 @@ pub fn chart_edited(doc: &kition_doc_doc::Document, g: &kition_doc_doc::graphic:
     chart.kept.xml.is_some() || chart_base(doc, g).is_some_and(|base| chart_change(g, &base).is_some())
 }
 
-/// How Kition Doc draws chart part `xml` (a `c:chartSpace`) at `w` × `h` points with the
-/// document's theme colours: the items of a chart edited or made in it, as of one read from a file.
-/// `stored`: the chart's stored chart, whose members the part does not say for it
-/// (`percentStacked`) are drawn as stored.
-pub fn chart_part_items(
-    xml: &str,
-    stored: Option<&kition_office_core::stored::Chart>,
-    theme: &[kition_doc_doc::props::Rgb],
-    w: f32,
-    h: f32,
-) -> Vec<kition_doc_doc::graphic::GraphicItem> {
-    crate::xml::parse(xml.as_bytes()).map(|space| chart::chart_items(&space, stored, theme, w, h)).unwrap_or_default()
+/// How Kition Doc draws chart `g` with part `xml` (its `c:chartSpace` as it is now) at `w` × `h`
+/// points: the items of a chart edited or made in it, as of one read from a file. The stored
+/// chart's members the part does not say for it (`percentStacked`) are drawn as stored.
+pub fn chart_part_items(doc: &Document, g: &Graphic, xml: &str, w: f32, h: f32) -> Vec<kition_doc_doc::graphic::GraphicItem> {
+    let theme = chart_colors(doc, chart_theme_part(doc, g).as_deref().map(Vec::as_slice));
+    crate::xml::parse(xml.as_bytes()).map(|space| chart::chart_items(&space, g.chart.as_deref(), &theme, w, h)).unwrap_or_default()
+}
+
+/// The kept theme part chart `g` was read with, when it has its own.
+fn chart_theme_part(doc: &Document, g: &Graphic) -> Option<Arc<Vec<u8>>> {
+    use crate::package::rt;
+    let chart = g.source.as_ref()?.refs.iter().find(|r| !r.external && r.kind == rt::CHART)?;
+    let manifest = crate::package::EmbeddedManifest::parse(doc.passthrough.get(crate::package::EMBEDDED_PARTS)?);
+    let theme = manifest.parts.get(&chart.target)?.rels.iter().find(|r| !r.external && crate::package::rel_is(&r.kind, rt::THEME_OVERRIDE))?;
+    doc.passthrough.get(&theme.target).cloned()
 }

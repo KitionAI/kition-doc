@@ -1554,6 +1554,37 @@ fn a_missing_fangsong_line_keeps_the_fangsong_line_height() {
 }
 
 #[test]
+fn page_borders_are_measured_from_the_page_or_the_text() {
+    use kition_doc_doc::props::{Border, Borders};
+    use kition_doc_doc::section::BordersFrom;
+    let boxed = |from: BordersFrom| {
+        let mut d = Document::from_text("body");
+        let border = Border { space: 4.0, ..Border::single(1.0) };
+        d.last_section.page_borders = Some(Borders::box_(border));
+        d.last_section.page_borders_relative_to = from;
+        let sect = d.last_section.clone();
+        let l = lay(&d);
+        let (mut xs, mut ys) = (Vec::new(), Vec::new());
+        for item in &l.pages[0].items {
+            if let Placed::Rule { x0, y0, x1, .. } = item {
+                if x0 == x1 {
+                    xs.push(*x0);
+                } else {
+                    ys.push(*y0);
+                }
+            }
+        }
+        (sect, xs, ys)
+    };
+    // The page is 612 x 792 with margins of 72.
+    let (s, xs, ys) = boxed(BordersFrom::Page);
+    assert_eq!((xs, ys), (vec![4.0, s.page_width - 4.0], vec![4.0, s.page_height - 4.0]));
+    let (s, xs, ys) = boxed(BordersFrom::Text);
+    assert_eq!(xs, vec![s.margin_left - 4.0, s.page_width - s.margin_right + 4.0]);
+    assert_eq!(ys, vec![s.margin_top - 4.0, s.page_height - s.margin_bottom + 4.0]);
+}
+
+#[test]
 fn line_numbers_borders_text_boxes() {
     let mut d = Document::from_text("one\ntwo\nthree");
     d.last_section.line_numbers = Some(Default::default());

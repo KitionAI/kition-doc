@@ -1444,7 +1444,7 @@ fn sectpr_body(w: &mut W, s: &SectionProps) {
             ],
         );
         if let Some(b) = &s.page_borders {
-            borders(w, "w:pgBorders", b, None, &[("w:offsetFrom", "text")]);
+            borders(w, "w:pgBorders", b, None, &[("w:offsetFrom", s.page_borders_relative_to.ooxml())]);
         }
         if let Some(l) = &s.line_numbers {
             let restart = match l.restart {

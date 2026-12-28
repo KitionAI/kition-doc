@@ -114,9 +114,8 @@ is checked only in the development host, or only by a script's input, or has no 
 ### Not possible by hand in the editor yet
 
 - **Not done:** no ruler (no tab stops, no indent markers by hand, no character units on it), no
-  navigation pane, no line and column numbers in the status bar, and the status bar's page number
-  follows the caret, not the view; clicking the page number or the word count does nothing. The
-  Ruler, Gridlines and Navigation Pane buttons are off the ribbon.
+  navigation pane, no line and column numbers in the status bar; clicking the page number or the
+  word count does nothing. The Ruler, Gridlines and Navigation Pane buttons are off the ribbon.
 - **Not planned yet:** paragraph handles, the + buttons around a table, click-and-type
   below the end of the document, an undo history list, key tips, the Office clipboard pane by hand,
   the Styles pane, dragging headings in an outline, mail merge, tables of contents, captions and

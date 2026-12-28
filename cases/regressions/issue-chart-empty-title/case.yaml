@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-chart-empty-title
+feature: doc.drawing.objects
+intent: >-
+  A chart whose title is there but has no text shows the automatic one: the name of its only
+  series, or the words for a chart title in the language of the chart.
+layer: gate
+source:
+  kind: issue
+  from: A chart with a title nobody typed showed none (2026-12-27)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      filter: an_empty_title_shows_the_automatic_one
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

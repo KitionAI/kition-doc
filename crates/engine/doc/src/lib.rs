@@ -737,7 +737,7 @@ pub fn default_theme() -> Theme {
 impl Document {
     /// The theme's twelve colours, in scheme order (dk1 lt1 dk2 lt2 accent1..6 hlink folHlink).
     pub fn theme_colors(&self) -> Vec<Rgb> {
-        SchemeSlot::SCHEME.iter().map(|slot| self.theme.colors.rgb(*slot).map_or(Rgb::BLACK, Rgb::from)).collect()
+        theme_colors(&self.theme)
     }
     /// The theme colours this document's colours resolve against (its theme and colour map).
     pub fn palette(&self) -> Palette {
@@ -757,6 +757,11 @@ impl Document {
     pub fn minor_font(&self) -> &str {
         &self.theme.fonts.minor.latin
     }
+}
+
+/// The colours of `theme` in scheme order.
+pub fn theme_colors(theme: &Theme) -> Vec<Rgb> {
+    SchemeSlot::SCHEME.iter().map(|slot| theme.colors.rgb(*slot).map_or(Rgb::BLACK, Rgb::from)).collect()
 }
 
 /// Our default theme colours.

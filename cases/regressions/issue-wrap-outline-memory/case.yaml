@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-wrap-outline-memory
+feature: doc.layout.float-position
+intent: >-
+  A picture whose wrap polygon widens from top to bottom is laid out in the memory of its lines:
+  spans too narrow for text are dropped as they appear. Each slice of the outline used to leave
+  one more of them on either side, so a photo with a wrap polygon in a long document used all the
+  memory and the document did not open.
+layer: gate
+source:
+  kind: issue
+  from: A long document with a photo wrapped tightly did not open (2026-12-27)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: an_outline_that_widens_slice_by_slice_leaves_one_span_a_side
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

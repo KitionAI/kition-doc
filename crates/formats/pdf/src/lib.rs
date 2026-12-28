@@ -1180,7 +1180,12 @@ impl Exporter<'_> {
         }
         s.set_fill(Some(fill(color, alpha)));
         s.set_stroke(if bold {
-            Some(Stroke { paint: rgb::Color::new(color.0, color.1, color.2).into(), width: size * 0.03, opacity: norm(alpha), ..Default::default() })
+            Some(Stroke {
+                paint: rgb::Color::new(color.0, color.1, color.2).into(),
+                width: size * kition_doc_layout::display::SYNTHETIC_BOLD as f32,
+                opacity: norm(alpha),
+                ..Default::default()
+            })
         } else {
             None
         });

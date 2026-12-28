@@ -8,6 +8,19 @@ export function initialPageView(page: RasterRect, width: number): RasterView {
   return { zoom, x: (page.x0 + page.x1) / 2 - width / (2 * zoom), y: page.y0 - PAGE_GAP / zoom }
 }
 
+/**
+ * The page the status bar names (0-based): the caret's while the caret is in view, else the page
+ * at the middle of the view (the nearest one, between two).
+ */
+export function pageInView(pages: RasterRect[], caret: { page: number; top: number; height: number } | null, page: number, view: { y: number; height: number; zoom: number } | null): number {
+  if (!view || !(view.zoom > 0) || !(view.height > 0) || !pages.length) return page
+  const bottom = view.y + view.height / view.zoom
+  if (caret && caret.top < bottom && caret.top + caret.height > view.y) return page
+  const middle = (view.y + bottom) / 2
+  const away = (rect: RasterRect) => Math.max(rect.y0 - middle, middle - rect.y1, 0)
+  return pages.reduce((best, rect, index) => (away(rect) < away(pages[best]) ? index : best), 0)
+}
+
 /** Short documents stay at the top instead of being centred in a tall viewport. */
 export function pagePanBounds(pages: RasterRect[], height: number, zoom: number): RasterRect | null {
   if (!pages.length) return null

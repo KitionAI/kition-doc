@@ -2610,12 +2610,14 @@ pub(crate) fn row_spans(exclusions: &[Exclusion], top: f32, h: f32, pad: f32, lo
     }
     let mut spans = vec![(lo, hi)];
     for e in &here {
+        // Spans too narrow are left out at once: an outline is many slices, and splitting what is
+        // left of a span at each of them would double the spans at every slice.
         spans = spans
             .into_iter()
-            .flat_map(|(a, b)| if e.right <= a || e.left >= b { vec![(a, b)] } else { vec![(a, e.left.min(b)), (e.right.max(a), b)] })
+            .flat_map(|(a, b)| if e.right <= a || e.left >= b { [(a, b), (b, b)] } else { [(a, e.left.min(b)), (e.right.max(a), b)] })
+            .filter(|(a, b)| b - a >= MIN_SPAN)
             .collect();
     }
-    spans.retain(|(a, b)| b - a >= MIN_SPAN);
     if spans.is_empty() {
         // Nothing wide enough: the line goes below the first object that ends (its text below an
         // outline's).
@@ -2974,4 +2976,27 @@ fn is_wide_symbol(c: char) -> bool {
 /// A CJK unified ideograph (the base block and extensions A and B).
 fn is_han(c: char) -> bool {
     matches!(u32::from(c), 0x4E00..=0x9FFF | 0x3400..=0x4DBF | 0x20000..=0x2A6DF)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_outline_that_widens_slice_by_slice_leaves_one_span_a_side() {
+        // Forty slices of an outline in one row, each wider than the last: together they leave the
+        // text two sides. (Splitting what was left of a span at every slice made 2^40 of them, and
+        // memory ran out.)
+        let outline: Vec<Exclusion> = (0..40)
+            .map(|k| {
+                let (top, grown) = (k as f32 * 0.5, k as f32);
+                Exclusion { top, bottom: top + 0.5, left: 140.0 - grown, right: 260.0 + grown, clear: Clear::Outline }
+            })
+            .collect();
+        assert_eq!(row_spans(&outline, 0.0, 20.0, 0.0, 0.0, 400.0), Ok(VecDeque::from([(0.0, 101.0), (299.0, 400.0)])));
+        // Two outlines with room between them leave three.
+        let beside = outline.iter().map(|e| Exclusion { left: e.left + 400.0, right: e.right + 400.0, ..*e });
+        let both: Vec<Exclusion> = outline.iter().copied().chain(beside).collect();
+        assert_eq!(row_spans(&both, 0.0, 20.0, 0.0, 0.0, 800.0), Ok(VecDeque::from([(0.0, 101.0), (299.0, 501.0), (699.0, 800.0)])));
+    }
 }
