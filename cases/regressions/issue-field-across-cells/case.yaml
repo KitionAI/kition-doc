@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-field-across-cells
+feature: doc.references.notes-toc
+intent: >-
+  A field that starts in one cell and ends in another keeps both markers when part of the result is deleted in one cell.
+layer: gate
+source:
+  kind: synthetic
+  from: "Kition Doc regression suite"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-doc
+      lib: true
+      filter: editing_one_cell_keeps_a_field_around_the_rest
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

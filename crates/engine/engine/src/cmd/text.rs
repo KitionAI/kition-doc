@@ -389,10 +389,9 @@ fn backspace(s: &mut Session, _: &Value) -> CmdResult {
     }
     let f = s.sel.focus.clone();
     let Some(para) = s.doc.para_at(&f) else { return sel_result(s) };
-    // Comment range markers are no characters: the one deleted is the character before them (the
-    // markers stay, so the comment's range keeps the rest).
+    // Delete the character before the markers. A field keeps its end around the text left in it.
     let mut at = f.off;
-    while at > 0 && para.object_at(para.prev_boundary(at)).is_some_and(|o| o.is_comment_marker()) {
+    while at > 0 && para.object_at(para.prev_boundary(at)).is_some_and(|o| o.is_comment_marker() || o.is_field_end()) {
         at = para.prev_boundary(at);
     }
     if at > 0 {

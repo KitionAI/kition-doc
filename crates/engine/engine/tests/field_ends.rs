@@ -139,3 +139,16 @@ fn a_field_goes_with_the_whole_of_its_result() {
     assert_eq!(s.doc.balance_field_ranges(), 1);
     assert_eq!(marked(&s), "Read  now");
 }
+
+#[test]
+fn backspace_after_a_link_deletes_its_last_character() {
+    for tracking in [false, true] {
+        let mut s = session("See [link字]");
+        run(&mut s, "change.track", json!({ "value": tracking }));
+        let end = s.doc.para(StoryRef::Body, &Path::top(0)).unwrap().len();
+        s.sel = Selection::caret(Pos::body(0, end));
+        run(&mut s, "text.backspace", json!({}));
+        run(&mut s, "change.acceptAll", json!({}));
+        assert_eq!(marked(&s), "See [link]");
+    }
+}

@@ -392,14 +392,13 @@ impl Document {
             }
             let from = if path == a.path { a.off } else { 0 };
             let to = if path == b.path { b.off } else { p.len() };
-            for off in p.object_offsets() {
-                if off >= from
-                    && off < to
-                    && let Some(o) = p
-                        .object_at(off)
-                        .filter(|o| o.is_range_end() || (o.is_field_end() && fields.iter().any(|end| end.path == path && end.off == off)))
-                {
-                    out.push((o.clone(), p.props_of_char(off).clone()));
+            let mut runs = p.run_ranges().peekable();
+            for (off, o) in p.object_offsets().into_iter().zip(&p.objects) {
+                let kept = || fields.binary_search_by(|at| (&at.path, at.off).cmp(&(&path, off))).is_ok();
+                if (from..to).contains(&off) && (o.is_range_end() || (o.is_field_end() && kept())) {
+                    while runs.next_if(|(range, _)| range.end <= off).is_some() {}
+                    let props = runs.peek().map_or(&p.mark, |(_, props)| *props);
+                    out.push((o.clone(), props.clone()));
                 }
             }
         }
@@ -412,7 +411,7 @@ impl Document {
 
     /// The ends in `a..b` of range fields with their other end outside, in document order: those a
     /// deletion of `a..b` keeps. A field with nothing of its result left goes, and so does one whose
-    /// end alone is deleted (Backspace right after it).
+    /// end alone is deleted.
     pub fn cut_field_ends(&self, a: &Pos, b: &Pos) -> Vec<Pos> {
         if a.story != b.story || a.path.parent() != b.path.parent() {
             return Vec::new();
@@ -424,7 +423,7 @@ impl Document {
         }
         let within = |at: &Pos| at >= a && at < b;
         let mut out: Vec<Pos> = self
-            .field_ranges(a.story)
+            .fields_for_edit(a, b)
             .into_iter()
             .filter_map(|field| match (within(&field.start), within(&field.end)) {
                 (false, true) => self.shows_something(&field.start, a).then_some(field.end),

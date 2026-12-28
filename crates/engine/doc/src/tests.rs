@@ -446,3 +446,43 @@ fn an_id_goes_by_the_place_in_a_story_and_not_by_what_else_there_is() {
     assert_eq!((id("One\nTwo", 0, 1), id("One", 2, 1)), (first, first));
     assert_ne!(id("One", 0, 2), first, "another note with the same words");
 }
+
+#[test]
+fn editing_one_cell_keeps_a_field_around_the_rest() {
+    for code in ["REF place", "HYPERLINK place"] {
+        let mut d = Document::new();
+        d.body.insert(0, Arc::new(Block::Table(Table::new(1, 2, 200.0))));
+        let story = StoryRef::Body;
+        let (first, second) = (Path(vec![0, 0, 0, 0]), Path(vec![0, 0, 1, 0]));
+        let c = CharProps::default();
+        let p = d.para_mut(story, &first).unwrap();
+        p.insert_text(0, "one", &c).unwrap();
+        p.insert_object(0, fs(code), &c).unwrap();
+        let p = d.para_mut(story, &second).unwrap();
+        p.insert_text(0, "two!", &c).unwrap();
+        p.insert_object(3, InlineObject::FieldEnd, &c).unwrap();
+        assert_eq!(d.balance_field_ranges(), 0);
+        let at = |off| Pos::new(story, second.clone(), off);
+        d.delete_range(&at(2), &at(7)).unwrap();
+        assert_eq!(d.para(story, &second).unwrap().plain_text(), "tw");
+        assert_eq!(d.para(story, &second).unwrap().objects, [InlineObject::FieldEnd]);
+        assert_eq!(d.balance_field_ranges(), 0);
+        assert_eq!(d.para(story, &first).unwrap().objects, [fs(code)]);
+    }
+}
+
+#[test]
+fn edits_of_local_fields_do_not_rescan_the_story() {
+    let mut d = Document::from_text(&vec!["link!"; 100].join("\n"));
+    let story = StoryRef::Body;
+    for i in 0..100 {
+        let p = d.para_mut(story, &Path::top(i)).unwrap();
+        p.insert_object(4, InlineObject::FieldEnd, &CharProps::default()).unwrap();
+        p.insert_object(0, fs("HYPERLINK place"), &CharProps::default()).unwrap();
+    }
+    fields::VISITS.set(0);
+    for i in 0..100 {
+        assert_eq!(d.cut_field_ends(&Pos::body(i, 6), &Pos::body(i, 11)), [Pos::body(i, 7)]);
+    }
+    assert_eq!(fields::VISITS.get(), 100);
+}
