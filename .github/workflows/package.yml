@@ -1,7 +1,7 @@
 name: Package
 
 # Builds this kit's package on GitHub and publishes it on npm (@kition/doc and
-# @kition/doc-<platform>, as kition-sdk's tools/kit-npm.mjs names them), with
+# @kition/doc-<platform>, as kition-base's tools/kit-npm.mjs names them), with
 # Kition's reusable workflow (KitionAI/kition, .github/workflows/kit-package.yml; docs/kits.md,
 # section 4b, there). Releasing is a maintainer's step: only a maintainer starts it, by hand
 # (gh workflow run package.yml). A version npm already holds is never published again.

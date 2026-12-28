@@ -15,4 +15,4 @@ rm -f "$web/public/engine/.gitignore" "$web/public/engine/package.json"
 # page reads them that no host keeps them for. The engine has one font compiled in and knows what the
 # others hold (crates/support/fonts/src/to_come.rs): the editor gives it the file a document's text
 # needs.
-node "${KITION_SDK_DIR:-$repo/../kition-sdk}/tools/resources.mjs" folder --kit "$repo" --out "$web/public"
+node "${KITION_BASE_DIR:-$repo/../kition-base}/tools/resources.mjs" folder --kit "$repo" --out "$web/public"

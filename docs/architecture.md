@@ -57,7 +57,7 @@ converting it.
 
 ### `.kdoc`
 
-A ZIP (kition-sdk's `kition-container`, the format `KDOC` in `crates/kdm/kdm-model/src/kdoc.rs`, MIME `application/vnd.kition.doc+zip`): a stored `mimetype` entry
+A ZIP (kition-base's `kition-container`, the format `KDOC` in `crates/kdm/kdm-model/src/kdoc.rs`, MIME `application/vnd.kition.doc+zip`): a stored `mimetype` entry
 first, then `meta.json` (`format`, `formatVersion`, `kit`, `kdm`, `schemaVersion`, `docId`) and
 `content.json`, the KDM state's KDM content (state only, no history; the same state is the same
 bytes). Pictures and kept package parts are `kition-asset:` references, never bytes, and comments
@@ -157,7 +157,7 @@ read from (the next point): the writer makes the main document, styles, numberin
 footers and the package's properties. What it does not make is kept as the file had it:
 
 - **Saved over its file**: a `.docx` opened is kept in memory (`crates/engine/engine/src/opened.rs`),
-  and a save writes what nobody changed as that file has it (kition-sdk
+  and a save writes what nobody changed as that file has it (kition-base
   `kition_office_core::original`; `crates/formats/docx/src/over.rs`). The kit writes the package
   twice, for the document as the file was read and as it is. A part that is the same in both is the
   file's, byte for byte, with its relationships; in one that changed, only what differs between the
@@ -224,7 +224,7 @@ as threads whose comments have the file's author name (`name`) and no principal 
 saved as a `.docx`, every thread is written as Word comments under its authors' names. A mention
 is written by its name; read back, its name stands for the person until the document's comments
 part (`comments.json`, a mirror for both formats) gives back the authors' and mentioned people's
-user ids by comment id (kition-sdk `reconcileComments`). The comments panel follows the one
+user ids by comment id (kition-base `reconcileComments`). The comments panel follows the one
 permission rule of the shared comment commands (KitCommon CM-C12): Doc gives it no `canEdit` or
 `canDelete` of its own.
 
@@ -302,8 +302,8 @@ lands with a test in `tests_typing.rs`.
 
 ## Shared with the other Office kits
 
-Doc, Sheet and Slide share their drawing objects (shapes and text boxes) through kition-sdk's
-`kition-office-core` crate, which each of them depends on from kition-sdk's git repository, pinned
+Doc, Sheet and Slide share their drawing objects (shapes and text boxes) through kition-base's
+`kition-office-core` crate, which each of them depends on from kition-base's git repository, pinned
 by revision in `Cargo.toml`: the preset shape outlines, the `KitDrawing 1.0` commands
 (`drawing.*`) and the gestures, with kit-editor's drawing controls in the ribbon. A kit depends on
 them and never copies them. Whatever else all three kits hold (equations, smart graphics, charts,
@@ -324,7 +324,7 @@ and in the `kition-doc` executable alike. The others are files the kit brings (`
 the kit holds one; the host lends each when a text needs it (E9c):
 
 - `to_come.rs` describes each file: the names, style, weight and characters of its faces, written by
-  kition-sdk's `catalogue` example and held to the files by `tests_to_come.rs`. From that the
+  kition-base's `catalogue` example and held to the files by `tests_to_come.rs`. From that the
   database has a *face to come* for each one, and one for each family the host says it can lend. A
   lookup finds it as it would the font itself, so the rules in `word.rs` and the layout do not know
   the difference, and it asks for nothing.

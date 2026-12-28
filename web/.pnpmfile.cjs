@@ -1,16 +1,16 @@
 // Installs the published @kition/base and @kition/tessera packages. KITION_LINK=1 links the
-// kition-sdk and kition-tessera checkouts instead (KITION_SDK / KITION_TESSERA, default
-// ../kition-sdk and ../kition-tessera) for development; do not commit the lockfile it writes.
+// kition-base and kition-tessera checkouts instead (KITION_BASE / KITION_TESSERA, default
+// ../kition-base and ../kition-tessera) for development; do not commit the lockfile it writes.
 // Both packages' `exports` point at their built `dist/`, so build them in the checkouts first
-// (`pnpm build` in kition-sdk/packages/base and in kition-tessera/packages).
+// (`pnpm build` in kition-base/packages/base and in kition-tessera/packages).
 const fs = require('node:fs')
 const path = require('node:path')
 
 const repo = path.resolve(__dirname, '..')
-const sdk = path.resolve(process.env.KITION_SDK ?? path.join(repo, '..', 'kition-sdk'))
+const base = path.resolve(process.env.KITION_BASE ?? path.join(repo, '..', 'kition-base'))
 const tessera = path.resolve(process.env.KITION_TESSERA ?? path.join(repo, '..', 'kition-tessera'))
 const local = {
-  '@kition/base': path.join(sdk, 'packages/base'),
+  '@kition/base': path.join(base, 'packages/base'),
   '@kition/tessera': path.join(tessera, 'packages'),
 }
 

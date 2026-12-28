@@ -6,7 +6,7 @@ Every non-code asset in this repository (fonts, icons, images, example documents
 
 Generated-in-code art is original and has no file to list: the sample documents (`crates/engine/engine/src/sample.rs`), the table and style previews, and theme colours (`crates/engine/engine/src/cmd/design.rs`).
 
-The English word list spelling is checked with is compiled in from kition-sdk's `kition-hyphenation`: the Moby Hyphenator II list by Grady Ward, public domain.
+The English word list spelling is checked with is compiled in from kition-base's `kition-hyphenation`: the Moby Hyphenator II list by Grady Ward, public domain.
 
 | Asset | Author | Source | License | Notes |
 |---|---|---|---|---|

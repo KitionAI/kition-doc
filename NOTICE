@@ -12,7 +12,7 @@ Third-party material
   Team and the WordCraft contributors, MIT License (below).
 - Source Sans 3: Copyright 2010-2024 Adobe, SIL Open Font License 1.1
   (below). Its regular face is compiled into the engine and the kition-doc executable.
-- English word list (compiled in from kition-sdk's kition-hyphenation): from the Moby Hyphenator II
+- English word list (compiled in from kition-base's kition-hyphenation): from the Moby Hyphenator II
   list by Grady Ward, public domain.
 
 The other fonts the editor and the kition-doc executable draw text with are not in their packages:

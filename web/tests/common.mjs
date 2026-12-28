@@ -1,5 +1,5 @@
 // KitCommon 1.0's shared editor test on the Doc kit's sample, through the development host:
-// node tests/common.mjs [chromium|webkit]. kition-sdk's `checkCommonEditor`
+// node tests/common.mjs [chromium|webkit]. kition-base's `checkCommonEditor`
 // (`@kition/base/dev-host/common-smoke`) checks what the editor frame draws for every kit: the status
 // bar, the export button and the export dialog with the manifest's formats and Cancel before
 // Export, the File menu's rows in their order, the comments button and panel, the find bar, the
