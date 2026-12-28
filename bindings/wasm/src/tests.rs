@@ -1869,7 +1869,7 @@ fn the_document_names_its_fonts_and_the_font_box_offers_the_lent_ones() {
 }
 
 /// The status bar's words with a selection, "selected / total",
-/// counted as the word count counts them: a Chinese character a word, a Western word a word.
+/// counted as the word count counts them: a Chinese character or punctuation mark a word, a Western word a word.
 #[test]
 fn the_status_bar_counts_the_selected_words_as_word_count_does() {
     let mut doc = DocDocument::create("Count.docx", 0, 0).unwrap();
@@ -1877,7 +1877,7 @@ fn the_status_bar_counts_the_selected_words_as_word_count_does() {
     let info = doc.inspect().unwrap();
     let count = doc.execute("file.wordCount", json!({})).unwrap();
     assert_eq!(info["words"], count["words"], "the status bar and Word Count agree");
-    assert_eq!(info["words"], json!(7), "six characters and one word");
+    assert_eq!(info["words"], json!(8), "six characters, the full stop and one word");
     doc.execute("select.range", json!({ "anchor": { "block": 0, "off": 0 }, "focus": { "block": 0, "off": 9 } })).unwrap();
     let info = doc.inspect().unwrap();
     let count = doc.execute("file.wordCount", json!({})).unwrap();

@@ -38,7 +38,7 @@ fn guide() -> Value {
 fn a_hosts_steps_run_as_an_agents_do() {
     let doc = check_host_steps(&guide(), document, step).unwrap();
     let words = doc.inspect().unwrap()["words"].as_u64().unwrap();
-    assert!(words >= 21, "the heading, two sentences, the table and the shape: {words}");
+    assert_eq!(words, 2 + 9 + 5 + 4, "the heading, two sentences and the table; the shape's text is not the body's");
     assert_eq!(doc.summary(), format!("1 page, {words} words"));
 }
 

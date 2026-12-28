@@ -1688,16 +1688,21 @@ fn copy_paste_text_box_makes_an_independent_copy() {
 }
 
 #[test]
-fn word_count_includes_text_boxes_by_default() {
+fn word_count_leaves_text_boxes_out_until_asked() {
     let mut s = s();
     run(&mut s, "text.insert", json!({"text": "one two "}));
     run(&mut s, "textBox.insert", json!({"text": "three four five"}));
     run(&mut s, "caret.set", json!({"pos": Pos::body(0, 0)}));
-    assert_eq!(s.word_count(), 5);
+    assert_eq!(s.word_count(), 2);
     let v = run(&mut s, "file.wordCount", json!({}));
+    assert_eq!((v["words"].as_u64(), v["includeTextBoxes"].as_bool()), (Some(2), Some(false)));
+    // Turned on: the box too, and it sticks.
+    let v = run(&mut s, "file.wordCount", json!({"includeTextBoxes": true}));
     assert_eq!((v["words"].as_u64(), v["includeTextBoxes"].as_bool()), (Some(5), Some(true)));
     assert_eq!(v["paragraphs"].as_u64(), Some(2));
-    // Turned off: body only, and it sticks.
+    assert_eq!(s.word_count(), 5);
+    assert_eq!(run(&mut s, "file.wordCount", json!({}))["words"].as_u64(), Some(5));
+    // Turned off again: body only.
     let v = run(&mut s, "file.wordCount", json!({"includeTextBoxes": false}));
     assert_eq!(v["words"].as_u64(), Some(2));
     assert_eq!(s.word_count(), 2);
@@ -1902,7 +1907,7 @@ fn word_count_with_an_object_selected_counts_the_document() {
     run(&mut s, "text.insert", json!({"text": "one two "}));
     run(&mut s, "textBox.insert", json!({"text": "three"}));
     run(&mut s, "select.range", json!({"anchor": Pos::body(0, 8), "focus": Pos::body(0, 8 + 1)}));
-    assert_eq!(run(&mut s, "file.wordCount", json!({}))["words"].as_u64(), Some(3));
+    assert_eq!(run(&mut s, "file.wordCount", json!({"includeTextBoxes": true}))["words"].as_u64(), Some(3));
     // A real text selection still counts just itself.
     run(&mut s, "select.range", json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, 3)}));
     assert_eq!(run(&mut s, "file.wordCount", json!({}))["words"].as_u64(), Some(1));

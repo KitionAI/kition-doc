@@ -3748,7 +3748,7 @@
   }
  },
  "file.wordCount": {
-  "description": "Answers the document's (or selection's) pages, words, characters, paragraphs and lines, optionally counting text boxes; each Chinese or Japanese character counts as a word.",
+  "description": "Answers the document's (or selection's) pages, words, characters, paragraphs and lines, those of text boxes, footnotes and endnotes only with `includeTextBoxes`; each East Asian character or punctuation mark counts as a word.",
   "output": {
    "additionalProperties": true,
    "properties": {

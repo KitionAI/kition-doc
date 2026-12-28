@@ -143,15 +143,15 @@ const list = [
   ['word-count', async (e) => {
     await park(e)
     await e.setup('caret.set', { pos: at([0]) })
-    assert(await e.until(async () => (await status(e)) === '15 个字'), `fifteen characters, the full stop not counted (${await status(e)})`)
+    assert(await e.until(async () => (await status(e)) === '16 个字'), `fifteen characters and the full stop (${await status(e)})`)
     await doubleClick(e, await middleOf(e, 5))
-    assert(await e.until(async () => (await status(e)) === '2/15 个字'), `selected / total (${await status(e)})`)
+    assert(await e.until(async () => (await status(e)) === '2/16 个字'), `selected / total (${await status(e)})`)
     await e.setup('caret.set', { pos: at([0]) })
     await e.kit.getByTestId('ribbon-tab-review').click()
     await e.wait(250)
     await (await e.ribbon('doc-cmd-file.wordCount')).click()
     const words = e.kit.getByTestId('doc-word-count-words')
-    assert(await e.until(async () => (await words.textContent()) === '15'), `Word Count says the same (${await words.textContent()})`)
+    assert(await e.until(async () => (await words.textContent()) === '16'), `Word Count says the same (${await words.textContent()})`)
     await e.kit.getByTestId('doc-word-count-ok').click()
     await e.kit.getByTestId('ribbon-tab-home').click()
   }],

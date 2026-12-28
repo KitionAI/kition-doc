@@ -1082,7 +1082,8 @@ impl KitDocument for DocDocument {
         // The format painter held: once, or until put down (double-clicked).
         let painter = session.painter.as_ref().map(|(_, _, sticky)| if *sticky { "sticky" } else { "once" });
         let (blocks, words) = self.listed(&session);
-        let selection = session.selected_text();
+        let fragment = session.selected_fragment();
+        let selection = fragment.plain_text();
         let selected = selection.chars().count();
         Ok(json!({
             "documentRevision": session.rev(),
@@ -1096,8 +1097,8 @@ impl KitDocument for DocDocument {
             "selected": selected,
             "findSeed": if selected <= 200 && !selection.contains('\n') { selection.as_str() } else { "" },
             // The selection's words as the status bar shows them, "selected / total":
-            // counted as `file.wordCount` counts (a Chinese character a word).
-            "selectedWords": kition_doc_engine::doc::count_words(&selection),
+            // counted as `file.wordCount` counts (a Chinese character or punctuation mark a word).
+            "selectedWords": fragment.word_count(),
             // Where the caret is (`body`, `headerFooter`, `textBox`, `note`, `comment`), and whether an equation is
             // being edited: the editor's contextual tabs follow them.
             "story": match session.sel.focus.story {

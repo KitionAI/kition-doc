@@ -17,7 +17,7 @@ export type DocInfo = {
   selected: number
   /** A short, single-line selection to seed Find. */
   findSeed: string
-  /** Words selected, counted as `file.wordCount` counts them (a Chinese character a word). */
+  /** Words selected, counted as `file.wordCount` counts them (a Chinese character or punctuation mark a word). */
   selectedWords: number
   /** Where the caret is: `body`, `headerFooter`, `textBox`, `note` or `comment`. */
   story: string

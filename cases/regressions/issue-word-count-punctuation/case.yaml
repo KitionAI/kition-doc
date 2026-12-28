@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-word-count-punctuation
+feature: doc.editor.chinese-words
+intent: >-
+  The word count is the one Chinese writing is measured by: a Chinese character or its punctuation
+  is a word, a run of other text between spaces is one (你好，世界。 is 6), and a symbol both share
+  (×, …) is a word where the file marks its run as East Asian. Text boxes, footnotes and endnotes
+  count only when asked for.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: The count left out punctuation and symbols, and took in text boxes (2026-12-27)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-doc
+      filter: word_count
+  - cargo-test:
+      package: kition-doc-engine
+      filter: word_count_leaves_text_boxes_out_until_asked
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-12-27"

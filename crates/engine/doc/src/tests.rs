@@ -12,12 +12,44 @@ fn new_document_is_valid() {
 #[test]
 fn word_count() {
     let d = Document::from_text("Hello, world!\nThis is — a test 42.\n\n");
-    assert_eq!(d.word_count(), 7);
-    assert_eq!(count_words(" -- "), 0);
-    // Each Chinese or Japanese character counts as a word, punctuation not.
-    assert_eq!(count_words("我们的会议在周二。"), 8);
-    assert_eq!(count_words("Kition是一个 word processor，好用"), 4 + 2 + 2);
-    assert_eq!(count_words("ひらがなとカタカナ"), 9);
+    assert_eq!(d.word_count(), 8);
+    let words = |text: &str| Document::from_text(text).word_count();
+    assert_eq!(words(" -- "), 1);
+    // Each Chinese or Japanese character counts as a word, and so does its punctuation.
+    assert_eq!(words("我们的会议在周二。"), 9);
+    assert_eq!(words("Kition是一个 word processor，好用"), 4 + 2 + 3);
+    assert_eq!(words("ひらがなとカタカナ"), 9);
+}
+
+/// Symbols that Chinese and Latin text share are a word each where the file marks their run as East
+/// Asian (`w:hint`), one word together where it does not; a word goes on from one run to the next,
+/// and past a bookmark's end.
+#[test]
+fn word_count_follows_the_east_asian_mark_of_a_run() {
+    let marked = CharProps { font_hint: Some("eastAsia".into()), ..CharProps::default() };
+    let count = |paragraph: Paragraph| {
+        let mut d = Document::new();
+        d.body = vec![para_block(paragraph)];
+        d.word_count()
+    };
+    assert_eq!(count(Paragraph::with_text("×××", CharProps::default())), 1);
+    assert_eq!(count(Paragraph::with_text("×××", marked.clone())), 3);
+    assert_eq!(count(Paragraph::with_text("Lease α1", marked.clone())), 2, "letters and digits stay words");
+    let mut parts = Paragraph::with_text("Hello", CharProps::default());
+    parts.insert_text(5, "……", &marked).unwrap();
+    parts.insert_text(2, "l", &CharProps { bold: Some(true), ..CharProps::default() }).unwrap();
+    assert_eq!(count(parts.clone()), 1 + 2);
+    parts.insert_object(3, InlineObject::BookmarkStart { name: "here".into() }, &CharProps::default()).unwrap();
+    assert_eq!(count(parts), 1 + 2);
+}
+
+/// The words of a copied part are counted as the document's; each cell of a table ends its word.
+#[test]
+fn word_count_of_a_selection_counts_as_the_document() {
+    let d = Document::from_text("你好，世界。\nHello, world!");
+    assert_eq!(d.word_count(), 8);
+    assert_eq!(d.copy_range(&Pos::body(0, 0), &Pos::body(0, "你好，".len())).word_count(), 3);
+    assert_eq!(d.copy_range(&Pos::body(0, 0), &Pos::body(1, "Hello, world!".len())).word_count(), 8);
 }
 
 /// A watermark's box spans the text area, whatever its text: turned, its corners are on the area's

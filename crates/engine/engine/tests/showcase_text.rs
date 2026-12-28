@@ -123,8 +123,8 @@ fn chinese_characters_are_words() {
     let mut s = session();
     run(&mut s, "text.insert", json!({"text": "第一条 租赁物：出租方将位于星河路的房屋出租给承租方。Lease 2026"}));
     let count = run(&mut s, "file.wordCount", json!({}));
-    // 第一条 (3) + 租赁物 (3) + 出租方将位于星河路的房屋出租给承租方 (18) + Lease + 2026.
-    assert_eq!(count["words"], 3 + 3 + 18 + 2, "{count}");
+    // 第一条 (3) + 租赁物 (3) + 出租方将位于星河路的房屋出租给承租方 (18) + ： and 。 + Lease + 2026.
+    assert_eq!(count["words"], 3 + 3 + 18 + 2 + 2, "{count}");
 }
 
 /// An underscore tab leader is one unbroken line (a rule over the marks), whatever the font's

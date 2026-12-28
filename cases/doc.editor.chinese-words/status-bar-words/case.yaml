@@ -2,8 +2,8 @@ format: 1
 id: doc.editor.chinese-words/status-bar-words
 feature: doc.editor.chinese-words
 intent: >-
-  The status bar shows 15 个字 for the fifteen characters (the full stop not counted), 2/15 个字 with 公园
-  selected, and Word Count says 15 too.
+  The status bar shows 16 个字 for the fifteen characters and the full stop, 2/16 个字 with 公园
+  selected, and Word Count says 16 too.
 layer: gate
 dimension: function
 source:

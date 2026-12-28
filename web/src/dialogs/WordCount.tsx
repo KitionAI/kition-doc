@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react'
-import { useKitEditor } from '@kition/sdk/editor'
+import { Checkbox, useKitEditor } from '@kition/sdk/editor'
 import { DialogShell } from './Shell'
 
 /**
  * Word Count (Review › Word Count): the pages, words, characters with and without spaces,
  * paragraphs and lines of the selection, or of the document with none (`file.wordCount`, which
- * counts a Chinese character as a word). It changes nothing; OK closes it.
+ * counts a Chinese character or punctuation mark as a word). It changes nothing in the document;
+ * whether text boxes, footnotes and endnotes count stays as it is set here, in the status bar too.
  */
-type Counts = { pages?: number; words?: number; characters?: number; charactersWithSpaces?: number; paragraphs?: number; lines?: number }
-const ROWS: Array<keyof Counts> = ['pages', 'words', 'characters', 'charactersWithSpaces', 'paragraphs', 'lines']
+type Counts = { pages?: number; words?: number; characters?: number; charactersWithSpaces?: number; paragraphs?: number; lines?: number; includeTextBoxes?: boolean }
+const ROWS = ['pages', 'words', 'characters', 'charactersWithSpaces', 'paragraphs', 'lines'] as const
 
 export function WordCount() {
-  const { query, t } = useKitEditor()
+  const { query, run, t } = useKitEditor()
   const [counts, setCounts] = useState<Counts | null>(null)
   useEffect(() => {
     let stale = false
@@ -22,6 +23,11 @@ export function WordCount() {
       stale = true
     }
   }, [query])
+  const include = async (includeTextBoxes: boolean) => {
+    // Run, not asked: the status bar's words follow.
+    if ((await run('file.wordCount', { includeTextBoxes })) == null) return
+    setCounts((await query<Counts>('file.wordCount')) ?? {})
+  }
   return (
     <DialogShell title={t('wordCountTitle')} testId="doc-word-count" onOk={() => true}>
       <table className="doc-dialog-table">
@@ -34,6 +40,7 @@ export function WordCount() {
           ))}
         </tbody>
       </table>
+      <Checkbox label={t('countTextBoxes')} checked={counts?.includeTextBoxes === true} onChange={(value) => void include(value)} testId="doc-word-count-text-boxes" />
     </DialogShell>
   )
 }

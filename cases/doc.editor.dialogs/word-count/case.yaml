@@ -1,7 +1,7 @@
 format: 1
 id: doc.editor.dialogs/word-count
 feature: doc.editor.dialogs
-intent: "Review › Word Count opens a dialog with the document's counts (before, it showed nothing)."
+intent: "Review › Word Count opens a dialog with the document's counts (before, it showed nothing), without the text boxes until its box is ticked; the status bar follows."
 layer: gate
 dimension: function
 source:

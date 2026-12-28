@@ -27,6 +27,9 @@
 - Erasing ink answers ids in the form the other drawing commands take.
 - Pasted text and documents put in forms keep their own notes, text boxes, pictures and comments.
 - If a field result in a .docx is too large to read in full, the file stays closed and the message gives the limit.
+- The word count is the one Chinese writing is measured by: Chinese punctuation is a word each, and so is a symbol such
+  as `×` that the file marks as East Asian (`你好，世界。` is 6 words, it was 4). Text boxes, footnotes and endnotes count
+  only with the new tick in Review › Word Count, or `includeTextBoxes`; the status bar follows it.
 - A cross-reference keeps the fields inside its text when saved in a .docx.
 - Page and note references keep their full text across paragraph breaks in a .docx.
 - Typing, pasting or replacing text tells you which character cannot go in a .docx and leaves the text in place.

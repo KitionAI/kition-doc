@@ -392,19 +392,13 @@ pub struct MathEdit {
 }
 
 /// Editing preferences that persist between runs (the front end saves and restores them).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Prefs {
-    /// Word Count includes text boxes, footnotes and endnotes (the default).
+    /// Word Count includes text boxes, footnotes and endnotes (off by default).
     pub count_notes: bool,
     /// Track Changes Options: what markup shows and how revisions are drawn (per user).
     pub markup: kition_doc_layout::display::MarkupOptions,
-}
-
-impl Default for Prefs {
-    fn default() -> Self {
-        Prefs { count_notes: true, markup: Default::default() }
-    }
 }
 
 /// What Copy, Cut and Copy Formatting put aside: the clipboard, the items the Clipboard pane
@@ -1718,8 +1712,13 @@ impl Session {
 
     /// Selected plain text.
     pub fn selected_text(&self) -> String {
+        self.selected_fragment().plain_text()
+    }
+
+    /// A copy of what is selected.
+    pub fn selected_fragment(&self) -> Fragment {
         let (a, b) = self.sel.ordered();
-        self.doc.copy_range(&a, &b).plain_text()
+        self.doc.copy_range(&a, &b)
     }
 }
 

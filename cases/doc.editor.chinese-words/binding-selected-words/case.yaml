@@ -1,7 +1,7 @@
 format: 1
 id: doc.editor.chinese-words/binding-selected-words
 feature: doc.editor.chinese-words
-intent: "inspect().selectedWords counts the selection as file.wordCount does (我们用Kition: 4), and the document's words agree with Word Count (7)."
+intent: "inspect().selectedWords counts the selection as file.wordCount does (我们用Kition: 4), and the document's words agree with Word Count (8, the full stop included)."
 layer: gate
 dimension: function
 source:

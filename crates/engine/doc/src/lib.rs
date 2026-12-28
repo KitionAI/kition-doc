@@ -33,6 +33,7 @@ mod stored;
 pub mod styles;
 pub mod table;
 pub mod theme;
+mod word_count;
 pub mod words;
 
 use std::collections::BTreeMap;
@@ -1161,16 +1162,6 @@ impl Document {
         id
     }
 
-    /// Count words as the status bar does (whitespace-separated tokens containing a letter or digit).
-    pub fn word_count(&self) -> usize {
-        count_words(&self.plain_text(StoryRef::Body))
-    }
-
-    /// The default count: the body plus its text boxes, footnotes and endnotes.
-    pub fn word_count_including_notes(&self) -> usize {
-        self.counted_stories().iter().map(|s| count_words(&self.plain_text(*s))).sum()
-    }
-
     /// The body, then the text boxes, footnotes and endnotes it shows (nested ones too), in
     /// document order. Headers, footers, comments and stories nothing points at aren't included.
     pub fn counted_stories(&self) -> Vec<StoryRef> {
@@ -1412,33 +1403,6 @@ impl Document {
         }
         out
     }
-}
-
-/// Words in `s`: every Chinese or Japanese character (Han ideographs and
-/// kana) is a word, and so is every run of other text between spaces and those characters that
-/// holds a letter or digit.
-pub fn count_words(s: &str) -> usize {
-    s.split(|c: char| c.is_whitespace() || c == para::OBJ)
-        .map(|token| {
-            let ideographs = token.chars().filter(|c| is_counted_ideograph(*c)).count();
-            let others = token.split(is_counted_ideograph).filter(|w| w.chars().any(char::is_alphanumeric)).count();
-            ideographs + others
-        })
-        .sum()
-}
-
-/// Characters counted one word each: CJK ideographs (with extensions and compatibility
-/// forms), hiragana and katakana.
-fn is_counted_ideograph(c: char) -> bool {
-    matches!(c as u32,
-        0x3040..=0x30FF // hiragana, katakana
-        | 0x31F0..=0x31FF // katakana phonetic extensions
-        | 0x3400..=0x4DBF // CJK extension A
-        | 0x4E00..=0x9FFF // CJK unified ideographs
-        | 0xF900..=0xFAFF // CJK compatibility ideographs
-        | 0xFF66..=0xFF9F // halfwidth katakana
-        | 0x20000..=0x3134F // CJK extensions B-G
-    ) && !matches!(c, '\u{30A0}' | '\u{30FB}')
 }
 
 fn walk(bl: &Blocks, prefix: &mut Vec<u32>, out: &mut Vec<Path>, depth: usize) {

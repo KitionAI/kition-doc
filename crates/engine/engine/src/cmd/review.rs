@@ -1132,12 +1132,12 @@ fn word_count(s: &mut Session, v: &Value) -> CmdResult {
     }
     let stories = if s.prefs.count_notes { s.doc.counted_stories() } else { vec![StoryRef::Body] };
     // A selected picture, shape or text box isn't a text selection: count the document.
-    let text = if s.sel.is_collapsed() || super::objects::object_selection(s).is_some() {
-        stories.iter().map(|st| s.doc.plain_text(*st)).collect::<Vec<_>>().join("\n")
+    let (text, words) = if s.sel.is_collapsed() || super::objects::object_selection(s).is_some() {
+        (stories.iter().map(|st| s.doc.plain_text(*st)).collect::<Vec<_>>().join("\n"), s.doc.words_of(&stories))
     } else {
-        s.selected_text()
+        let selected = s.selected_fragment();
+        (selected.plain_text(), selected.word_count())
     };
-    let words = kition_doc_doc::count_words(&text);
     let chars = text.chars().filter(|c| *c != '\n').count();
     let chars_no_spaces = text.chars().filter(|c| !c.is_whitespace()).count();
     let paragraphs = text.split('\n').filter(|l| !l.trim().is_empty()).count();
