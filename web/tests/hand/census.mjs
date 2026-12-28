@@ -61,6 +61,7 @@ async function census(e) {
 async function reset(e) {
   const view = await e.read('view.state')
   if (view?.mode !== 'print' || view?.readMode) await e.setup('view.printLayout')
+  if (view?.navPane) await e.setup('view.navigationPane', { value: false })
   if (view?.marks) await e.setup('view.marks', { value: false })
   await e.setup('change.track', { value: false })
   await census(e)
@@ -69,6 +70,13 @@ const PLACES = {
   body: (e) => e.setup('caret.set', { pos: at([0], 3) }),
   table: (e) => e.setup('caret.set', { pos: at([3, 0, 0, 0]) }),
   picture: (e) => e.setup('select.range', { anchor: at([2]), focus: at([2], 1) }),
+  // A document opens at 100%: zoomed in from there, 100% has something to show.
+  zoomed: async (e) => {
+    await PLACES.body(e)
+    if ((await e.zoom()) !== 100) return
+    await e.kit.getByTestId('doc-zoom-in').click()
+    assert(await e.until(async () => (await e.zoom()) === 110), 'zoomed in to 110%')
+  },
 }
 const TABS = [
   ['home', 'body'],
@@ -77,7 +85,7 @@ const TABS = [
   ['layout', 'body'],
   ['references', 'body'],
   ['review', 'body'],
-  ['view', 'body'],
+  ['view', 'zoomed'],
   ['tableDesign', 'table'],
   ['tableLayout', 'table'],
   ['pictureFormat', 'picture'],
