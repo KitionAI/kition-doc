@@ -358,30 +358,36 @@ impl DocDocument {
     /// How pages are drawn: as printed, or with the editor's editing look (see `editing`).
     fn render_options(&self) -> kition_doc_render::RenderOptions {
         // Show/Hide ¶ draws the formatting marks while editing (never in print).
-        let marks = self.editing && self.session.borrow().view.marks;
+        let (marks, gridlines) = self.shown_marks();
         // While a header or footer is edited the body is faded instead.
         let header_footer = self.editing && self.editing_header_footer();
         let display = kition_doc_engine::layout::display::DisplayOptions {
             dim_header: self.editing && !header_footer,
             dim_body: header_footer,
             proofing: self.editing,
-            marks,
+            marks: self.editing && marks,
+            // The edges of cells without a border show while editing (never in print).
+            gridlines: self.editing && gridlines,
             ..Default::default()
         };
         kition_doc_render::RenderOptions { display, ..Default::default() }
     }
 
-    /// After a command ran (`marks`: whether Show/Hide ¶ was on before it). The pages are drawn
-    /// again when it turned the marks on or off (they are not part of the revision). A dialog it
+    /// What the screen shows that is not in the document: the formatting marks (Show/Hide ¶) and the
+    /// table gridlines.
+    pub(crate) fn shown_marks(&self) -> (bool, bool) {
+        let session = self.session.borrow();
+        (session.view.marks, session.view.table_gridlines)
+    }
+
+    /// After a command ran (`marks`: `shown_marks` before it). The pages are drawn
+    /// again when it turned one of them on or off (they are not part of the revision). A dialog it
     /// asked for is the person's only: an agent's call, and a served session's, opens none
     /// (programmatic calls never open dialogs), so its requests are dropped; the person's wait for
     /// the next tool answer (`respond`).
-    pub(crate) fn after_run(&mut self, marks: bool) {
-        let (now, person) = {
-            let session = self.session.borrow();
-            (session.view.marks, session.undo_scope() == kition_kit::kdm::UndoScope::Person)
-        };
-        if now != marks {
+    pub(crate) fn after_run(&mut self, marks: (bool, bool)) {
+        let person = self.session.borrow().undo_scope() == kition_kit::kdm::UndoScope::Person;
+        if self.shown_marks() != marks {
             self.drawn = self.drawn.saturating_add(1);
         }
         if !person || files::served() {
@@ -974,7 +980,7 @@ impl KitDocument for DocDocument {
         let params = self.resolved(command, params);
         self.aim(command, &params)?;
         let selection = self.session.borrow().sel.clone();
-        let marks = self.session.borrow().view.marks;
+        let marks = self.shown_marks();
         let paste = self.paste_start(command, &params, None);
         let answer = self.on_clipboard_of(false, |session| session.run(command, &params)).map_err(|error| error.to_string())?;
         self.note_paste(paste);
@@ -991,7 +997,7 @@ impl KitDocument for DocDocument {
 
     /// The step's selection goes with it, as with an undo's.
     fn take_back_step(&mut self, step: u64) -> Result<bool, String> {
-        let marks = self.session.borrow().view.marks;
+        let marks = self.shown_marks();
         let taken = self.session().take_back_step(step);
         if taken {
             self.settle_preedit();
@@ -1409,7 +1415,7 @@ impl KitTools for DocDocument {
     }
 
     fn key(&mut self, key: &str, mods: ToolMods, zoom: f64) -> Result<ToolResponse, String> {
-        let marks = self.session.borrow().view.marks;
+        let marks = self.shown_marks();
         // Backspace, Delete and Enter edit the text as typing does: the area they change.
         self.damage = None;
         let plain = !mods.command && !mods.control && !mods.alt && !mods.shift;
@@ -1417,7 +1423,7 @@ impl KitTools for DocDocument {
         let answer = self.key_press(key, mods, zoom);
         self.settle_preedit();
         self.after_run(marks);
-        if let Some((before, revision)) = before.filter(|_| answer.is_ok() && self.preedit.is_none() && self.session.borrow().view.marks == marks) {
+        if let Some((before, revision)) = before.filter(|_| answer.is_ok() && self.preedit.is_none() && self.shown_marks() == marks) {
             self.typing_damage(&before, revision);
         }
         answer

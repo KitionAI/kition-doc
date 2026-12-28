@@ -247,7 +247,7 @@ impl DocDocument {
         let params = self.resolved(command, params);
         self.aim(command, &params)?;
         let selection = self.session.borrow().sel.clone();
-        let marks = self.session.borrow().view.marks;
+        let marks = self.shown_marks();
         let scope = kition_kit::kdm::UndoScope::of(origin.kind);
         let paste = self.paste_start(command, &params, Some(scope.unwrap_or(kition_kit::kdm::UndoScope::Person)));
         let answer = self.on_clipboard_of(agent, |session| session.execute_as(command, &params, origin)).map_err(engine_error)?;

@@ -656,6 +656,56 @@ fn what_the_document_has_no_place_for_stays_beside_what_changed() {
     assert!(stay(&doc, "the numbers of the pages").contains("w:fmt=\"upperRoman\""));
 }
 
+/// A chart of the newer kinds (a treemap, a waterfall: `cx:chart`), of which this kit shows the
+/// picture the file has for it, stays the chart it is when its own paragraph is written again.
+#[test]
+fn a_chart_of_a_newer_kind_stays_a_chart() {
+    let kind = "http://schemas.microsoft.com/office/drawing/2014/chartex";
+    let frame = |what: &str| {
+        format!(
+            "<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"952500\" cy=\"952500\"/><wp:docPr id=\"7\" name=\"Chart 7\"/>\
+             <wp:cNvGraphicFramePr/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">{what}</a:graphic></wp:inline></w:drawing>"
+        )
+    };
+    let chart = frame(&format!("<a:graphicData uri=\"{kind}\"><cx:chart xmlns:cx=\"{kind}\" r:id=\"tree\"/></a:graphicData>"));
+    let picture = frame(
+        "<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\
+         <pic:nvPicPr><pic:cNvPr id=\"7\" name=\"Chart 7\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"shown\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>\
+         <pic:spPr><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData>",
+    );
+    let both = format!(
+        "<mc:AlternateContent><mc:Choice xmlns:cx1=\"http://schemas.microsoft.com/office/drawing/2015/9/8/chartex\" Requires=\"cx1\">{chart}</mc:Choice>\
+         <mc:Fallback>{picture}</mc:Fallback></mc:AlternateContent>"
+    );
+    let plain = small(&format!("<w:p><w:r><w:t>Before</w:t></w:r><w:r>{both}</w:r></w:p>{}", paragraph("", "After")), &[], &[]);
+    // The chart's part and the picture's, with the relationships to them.
+    let mut files = parts(&plain);
+    let links = text(&plain, "word/_rels/document.xml.rels").replace(
+        "</Relationships>",
+        "<Relationship Id=\"tree\" Type=\"http://schemas.microsoft.com/office/2014/relationships/chartEx\" Target=\"charts/chartEx1.xml\"/>\
+         <Relationship Id=\"shown\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image1.png\"/></Relationships>",
+    );
+    let types = text(&plain, "[Content_Types].xml")
+        .replace("</Types>", "<Default Extension=\"png\" ContentType=\"image/png\"/><Override PartName=\"/word/charts/chartEx1.xml\" ContentType=\"application/vnd.ms-office.chartex+xml\"/></Types>");
+    let space = format!(
+        "{HEAD}<cx:chartSpace xmlns:cx=\"{kind}\"><cx:chart><cx:plotArea><cx:plotAreaRegion><cx:series layoutId=\"treemap\"/></cx:plotAreaRegion></cx:plotArea></cx:chart></cx:chartSpace>"
+    );
+    files.insert("word/_rels/document.xml.rels".into(), links.into_bytes());
+    files.insert("[Content_Types].xml".into(), types.into_bytes());
+    files.insert("word/charts/chartEx1.xml".into(), space.clone().into_bytes());
+    files.insert("word/media/image1.png".into(), base64::engine::general_purpose::STANDARD.decode(RED).unwrap());
+    let file = package(files.iter().map(|(name, bytes)| (name.as_str(), bytes.clone())).collect());
+    for word in ["Before", "After"] {
+        let mut doc = open(&file);
+        replace(&mut doc, word, "Other");
+        let saved = save(&doc);
+        let said = text(&saved, TEXT);
+        assert!(said.contains("Other") && said.contains(&chart), "{word}: {said}");
+        assert_eq!(text(&saved, "word/charts/chartEx1.xml"), space);
+        assert!(text(&saved, "word/_rels/document.xml.rels").contains("Id=\"tree\""));
+    }
+}
+
 /// So does what stands in a header, in a text box and around a table of contents, and an old control
 /// that has no picture: beside a change elsewhere, and beside one in the very words next to it.
 #[test]

@@ -275,11 +275,9 @@ fn lines_inside(edges: &[(Pt, Pt)], h: &Hatch) -> Vec<PathSeg> {
             .collect();
         // Along the line, which runs at a right angle to `across`.
         hits.sort_by(|p, q| (p.1 * nx - p.0 * ny).total_cmp(&(q.1 * nx - q.0 * ny)));
-        for pair in hits.chunks_exact(2) {
-            if let [p, q] = pair {
-                segs.push(PathSeg::Move(p.0, p.1));
-                segs.push(PathSeg::Line(q.0, q.1));
-            }
+        for [p, q] in hits.as_chunks::<2>().0 {
+            segs.push(PathSeg::Move(p.0, p.1));
+            segs.push(PathSeg::Line(q.0, q.1));
         }
     }
     segs
@@ -294,7 +292,9 @@ mod tests {
         [PathSeg::Move(0.0, 0.0), PathSeg::Line(30.0, 0.0), PathSeg::Line(30.0, 30.0), PathSeg::Line(0.0, 30.0), PathSeg::Close];
 
     fn look(inner: &str) -> Look {
-        let x = format!(r#"<c:spPr xmlns:c="c" xmlns:a="a">{inner}</c:spPr>"#);
+        let x = format!(
+            r#"<c:spPr xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">{inner}</c:spPr>"#
+        );
         Look::read(&crate::xml::parse(x.as_bytes()).unwrap(), &THEME_COLORS)
     }
 

@@ -2988,6 +2988,9 @@
          "pageBorders": {
           "type": "json"
          },
+         "pageBordersRelativeTo": {
+          "type": "string"
+         },
          "pageNumberFormat": {
           "type": "string"
          },
@@ -5783,6 +5786,9 @@
     },
     "pageBorders": {
      "type": "json"
+    },
+    "pageBordersRelativeTo": {
+     "type": "string"
     },
     "pageNumberFormat": {
      "type": "string"

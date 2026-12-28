@@ -2463,6 +2463,23 @@ fn live_editing_checkpoint_uses_the_named_file_format() {
     }
 }
 
+/// View Gridlines draws the pages again: the edges of cells without a border are on the pages of the
+/// editor, and are neither in the document nor on a page drawn as printed.
+#[test]
+fn table_gridlines_draw_the_pages_again() {
+    let mut doc = DocDocument::create("Table.docx", 0, 0).unwrap();
+    doc.editing = true;
+    let (drawn, stored) = (doc.revision(), doc.session.borrow().rev());
+    assert!(doc.render_options().display.gridlines, "on from the start");
+    doc.execute("table.viewGridlines", json!({ "value": false })).unwrap();
+    assert!(!doc.render_options().display.gridlines);
+    assert_ne!(doc.revision(), drawn, "the pages are drawn without them");
+    assert_eq!(doc.session.borrow().rev(), stored, "the document is as it was");
+    doc.execute("table.viewGridlines", json!({ "value": true })).unwrap();
+    doc.editing = false;
+    assert!(!doc.render_options().display.gridlines, "never as printed");
+}
+
 /// The id of the document's first body paragraph, as an agent names it.
 fn first_paragraph_id(doc: &DocDocument) -> String {
     let session = doc.session.borrow();

@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-newer-chart-kept
+feature: doc.drawing.objects
+intent: >-
+  A chart of the newer kinds (a treemap, a waterfall: `cx:chart`), which Kition Doc shows as the
+  picture the file has for it, stays the chart it is in the saved .docx, with its part, when the
+  text around it is edited.
+layer: gate
+source:
+  kind: issue
+  from: A saved document had pictures in the place of its newer charts (2026-12-27)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: unchanged_parts
+      filter: a_chart_of_a_newer_kind_stays_a_chart
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-table-gridlines
+feature: doc.tables.edit
+intent: >-
+  While a document is edited, the edges of table cells without a border show as light dashed lines,
+  an edge of two cells once and none inside merged cells; a border takes their place. View
+  Gridlines turns them off and on and draws the pages again. They are never on a printed page.
+layer: gate
+source:
+  kind: issue
+  from: A table without borders could not be told from text while editing (2026-12-27)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: gridlines
+  - cargo-test:
+      package: kition-doc-kit
+      filter: table_gridlines_draw_the_pages_again
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

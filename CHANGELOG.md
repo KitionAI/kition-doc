@@ -33,6 +33,8 @@
 - The spelling check no longer marks correct English words that touch Chinese text.
 - The page number in the status bar follows the page you scroll to.
 - The Font box shows the Chinese font at a Chinese heading that has a bookmark.
+- The edges of table cells without a border show as light dashed lines while you edit. They are not printed.
+- Notices such as Saved appear above the status bar and no longer cover the ribbon.
 
 ## 0.2.2026122801
 

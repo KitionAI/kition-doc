@@ -15,6 +15,7 @@ mod eq_field;
 pub mod fields;
 mod fit_text;
 mod fonts_needed;
+pub mod gridlines;
 pub mod hit;
 mod inline_groups;
 pub mod kinsoku;

@@ -203,6 +203,8 @@ pub struct DisplayOptions {
     /// Draw the spelling and grammar squiggles the layout found (the editor's screen only,
     /// never in print).
     pub proofing: bool,
+    /// Show the edges of table cells without a border (the editor's screen only, never in print).
+    pub gridlines: bool,
     /// How tracked changes and comments are marked when `markup` is on (Track Changes Options).
     pub revisions: MarkupOptions,
     /// The comment ranges that run across paragraphs (found by [`page_display`] for the page it
@@ -250,6 +252,7 @@ impl Default for DisplayOptions {
             placeholders: false,
             hide_ink: false,
             proofing: false,
+            gridlines: false,
             revisions: MarkupOptions::default(),
             comment_spans: Default::default(),
         }
@@ -410,6 +413,11 @@ pub fn page_display(doc: &Document, page: &Page, opts: &DisplayOptions) -> Vec<D
     placed(doc, &page.header, opts, ha, &mut out);
     placed(doc, &page.footer, opts, ha, &mut out);
     placed(doc, &page.items, opts, ba, &mut out);
+    if opts.gridlines {
+        for (items, alpha) in [(&page.header, ha), (&page.footer, ha), (&page.items, ba)] {
+            crate::gridlines::draw(doc, items, alpha, &mut out);
+        }
+    }
     if opts.markup && (opts.revisions.insertions_deletions || opts.revisions.formatting) && opts.revisions.changed_lines != ChangeBar::None {
         change_bars(doc, page, &opts.revisions, ba, &mut out);
     }

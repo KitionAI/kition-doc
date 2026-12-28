@@ -686,6 +686,7 @@ fn section_sample(member: &str) -> Value {
         "lineNumbers" => json!({ "countBy": 5 }),
         "verticalAlign" => json!("center"),
         "pageBorders" => json!({ "top": border() }),
+        "pageBordersRelativeTo" => json!("text"),
         "textDirection" => json!("down"),
         "grid" => json!({}),
         other => panic!("no sample for the section's {other}"),

@@ -9,6 +9,9 @@ import { CATALOGS } from './strings'
 import manifest from '../../kit.json'
 import { registerFileMenuIcons } from './commandIcons'
 
+// Notices (Saved, a refusal) show above the status bar: at the top they covered the ribbon.
+toast.configure({ placement: 'bottom', offset: 40 })
+
 const root = createRoot(document.getElementById('root')!)
 
 // Opened outside a host, the page says where it belongs instead of waiting forever.
