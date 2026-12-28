@@ -658,7 +658,7 @@ impl Writer<'_> {
                 w.empty("wp:cNvGraphicFramePr", &[]);
                 w.open("a:graphic", &[]);
                 w.open("a:graphicData", &[("uri", "http://schemas.openxmlformats.org/drawingml/2006/picture")]);
-                self.pic(w, o, file.as_deref(), (0.0, 0.0), &props.sdt, rels);
+                self.pic(w, o, "0", file.as_deref(), (0.0, 0.0), &props.sdt, rels);
                 w.close("a:graphicData");
                 w.close("a:graphic");
                 rel_size(w, float);
@@ -732,9 +732,9 @@ impl Writer<'_> {
                 for c in children.iter().take(kition_doc_doc::para::MAX_GROUP_CHILDREN) {
                     let at = (c.x, c.y);
                     match &c.obj {
-                        InlineObject::Image { media, .. } => {
+                        InlineObject::Image { media, uid, .. } => {
                             let file = self.media_files.get(media).cloned();
-                            self.pic(w, &c.obj, file.as_deref(), at, &props.sdt, rels);
+                            self.pic(w, &c.obj, &uid.to_string(), file.as_deref(), at, &props.sdt, rels);
                         }
                         InlineObject::Shape { uid, .. } => {
                             // A member keeps its id (DR2), as a shape on its own does.
@@ -976,12 +976,13 @@ impl Writer<'_> {
         run(w, &|w| w.empty("w:fldChar", &[("w:fldCharType", "separate")]));
     }
 
-    /// A picture's `pic:pic` (the image in `media/{file}`), at `off` in its group (or 0, 0). A
+    /// A picture's `pic:pic` (the image in `media/{file}`), at `off` in its group (or 0, 0). `id` is
+    /// its number in a group; a picture on its own has it on its drawing, and 0 here. A
     /// picture whose image the document lacks has no `file`: its `a:blip` names no part (a
     /// relationship to a part the package does not hold is a damaged file) and its name is the
     /// image's, so the frame reads back as it was. `kept`: the markup kept with it, with the address
     /// it is linked to.
-    fn pic(&mut self, w: &mut W, o: &InlineObject, file: Option<&str>, off: (f32, f32), kept: &[Wrapper], rels: &mut PartRels) {
+    fn pic(&mut self, w: &mut W, o: &InlineObject, id: &str, file: Option<&str>, off: (f32, f32), kept: &[Wrapper], rels: &mut PartRels) {
         let InlineObject::Image { media, w: iw, h: ih, alt, crop, float, adjust, geometry, stroke, effects, .. } = o else { return };
         let rid = file.map(|file| {
             self.used_media.insert(media.clone());
@@ -992,7 +993,7 @@ impl Writer<'_> {
             rid.iter().map(|rid| ("r:embed", rid.as_str())).chain(link.iter().map(|rid| ("r:link", rid.as_str()))).collect();
         w.open("pic:pic", &[]);
         w.open("pic:nvPicPr", &[]);
-        w.empty("pic:cNvPr", &[("id", "0"), ("name", file.unwrap_or(media)), ("descr", alt)]);
+        w.empty("pic:cNvPr", &[("id", id), ("name", file.unwrap_or(media)), ("descr", alt)]);
         w.open("pic:cNvPicPr", &[]);
         w.empty("a:picLocks", &[("noChangeAspect", "1"), ("noChangeArrowheads", "1")]);
         w.close("pic:cNvPicPr");

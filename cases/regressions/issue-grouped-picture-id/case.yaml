@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-grouped-picture-id
+feature: doc.drawing.objects
+intent: >-
+  A picture in a group is listed among its members and keeps its id when the file is opened again.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: the test's own document
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      lib: true
+      filter: a_grouped_picture_keeps_its_id_in_the_file
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

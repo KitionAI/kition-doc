@@ -112,7 +112,7 @@ fn member_of(s: &Session, uid: u32) -> Option<(Pos, InlineObject, usize)> {
         return None;
     }
     s.doc.shapes().into_iter().find_map(|(pos, o)| match o {
-        InlineObject::Group { children, .. } => children.iter().position(|c| c.obj.object_uid() == Some(uid)).map(|i| (pos.clone(), o.clone(), i)),
+        InlineObject::Group { children, .. } => children.iter().position(|c| c.obj.tool_uid() == Some(uid)).map(|i| (pos.clone(), o.clone(), i)),
         _ => None,
     })
 }
@@ -389,7 +389,7 @@ fn ungroup(s: &mut Session, v: &Value) -> CmdResult {
         let InlineObject::Group { children, .. } = &o else {
             return Err(fail(CMD, DrawingError::unsupported("kind", format!("object {id} is not a group"))));
         };
-        members.extend(children.iter().filter_map(|c| c.obj.object_uid()).filter(|u| *u > 0));
+        members.extend(children.iter().filter_map(|c| c.obj.tool_uid()).filter(|u| *u > 0));
         let len = kition_doc_doc::para::OBJ.len_utf8();
         s.sel = Selection { anchor: pos.clone(), focus: Pos { off: pos.off + len, ..pos } };
         s.also_selected.clear();
@@ -419,7 +419,7 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
             kind: dm::ObjectKind::Group,
             frame,
             placement,
-            members: Some(children.iter().filter_map(|c| c.obj.object_uid()).filter(|u| *u > 0).map(id_of).collect()),
+            members: Some(children.iter().filter_map(|c| c.obj.tool_uid()).filter(|u| *u > 0).map(id_of).collect()),
             ..Default::default()
         };
     }
@@ -1623,6 +1623,52 @@ mod tests {
         let bytes = kition_doc_docx::write(&s.doc).unwrap();
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
         assert_eq!(order(&mut back), [b, c, a]);
+    }
+
+    #[test]
+    fn a_grouped_picture_keeps_its_id_in_the_file() {
+        let mut s = session();
+        let shape = s
+            .run("drawing.insert", &json!({ "geometry": { "preset": "rect" }, "frame": { "x": 300, "y": 300, "width": 80, "height": 60 } }))
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let key = s.doc.add_media(b"\x89PNG\r\n\x1a\n".to_vec(), "png");
+        let mut picture = InlineObject::new_image(&key, 40.0, 30.0);
+        if let Some(float) = picture.float_mut() {
+            float.wrap = kition_doc_doc::para::Wrap::Square;
+        }
+        s.doc.insert_object(&Pos::body(0, 0), picture, &Default::default()).unwrap();
+        s.doc.assign_object_ids();
+        let picture = s.doc.para_at(&Pos::body(0, 0)).and_then(|p| p.object_at(0)).and_then(InlineObject::tool_uid).map(id_of).unwrap();
+        let g = s.run("drawing.group", &json!({ "ids": [picture, shape] })).unwrap()["id"].as_str().unwrap().to_string();
+        let members = |s: &mut Session, g: &str| {
+            let mut ids = obj(s, g).members.unwrap();
+            ids.sort();
+            ids
+        };
+        let mut both = vec![picture.clone(), shape];
+        both.sort();
+        assert_eq!(members(&mut s, &g), both);
+        let mut back = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap());
+        assert_eq!(members(&mut back, &g), both);
+        assert_eq!(obj(&mut back, &picture).kind, dm::ObjectKind::Picture);
+        // Pictures without a number, or with another one's, get one of their own.
+        for number in [0, kition_doc_doc::ids::parse_shape(&g).unwrap()] {
+            let pos = back.doc.find_shape(kition_doc_doc::ids::parse_shape(&g).unwrap()).unwrap();
+            let Some(InlineObject::Group { children, .. }) = back.doc.para_mut(pos.story, &pos.path).unwrap().object_at_mut(pos.off) else {
+                panic!()
+            };
+            children.iter_mut().filter(|c| matches!(c.obj, InlineObject::Image { .. })).for_each(|c| c.obj.set_tool_uid(number));
+            assert!(back.doc.assign_object_ids());
+            let ids = members(&mut back, &g);
+            assert!(ids.len() == 2 && ids[0] != ids[1] && !ids.contains(&g), "{ids:?}");
+            assert!(!back.doc.assign_object_ids(), "numbered once");
+        }
+        let mut freed: Vec<String> = serde_json::from_value(s.run("drawing.ungroup", &json!({ "ids": [g] })).unwrap()["ids"].clone()).unwrap();
+        freed.sort();
+        assert_eq!(freed, both);
     }
 
     #[test]

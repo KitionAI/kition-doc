@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A mail merge leaves out the recipients that a skip rule names. A rule from another program's file is followed too.
+- A picture in a group keeps its id when the .docx is opened again and is listed among the group's members.
+- Erasing ink answers ids in the form the other drawing commands take.
 - Pasted text and documents put in forms keep their own notes, text boxes, pictures and comments.
 - If a field result in a .docx is too large to read in full, the file stays closed and the message gives the limit.
 - A cross-reference keeps the fields inside its text when saved in a .docx.

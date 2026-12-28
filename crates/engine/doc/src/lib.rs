@@ -1972,6 +1972,22 @@ impl Document {
             }
             wanted.push((pos.clone(), next));
         }
+        // A picture in a group is numbered after them, so that what a file gives it takes no one's id.
+        let mut pictures: Vec<(Pos, usize, u32)> = Vec::new();
+        for (pos, o) in self.shapes() {
+            let InlineObject::Group { children, .. } = o else { continue };
+            for (at, child) in children.iter().enumerate() {
+                let InlineObject::Image { uid, .. } = &child.obj else { continue };
+                if *uid != 0 && *uid < EQUATION_IDS && seen.insert(*uid) {
+                    continue;
+                }
+                next = next.saturating_add(1);
+                while !seen.insert(next) && next < u32::MAX {
+                    next = next.saturating_add(1);
+                }
+                pictures.push((pos.clone(), at, next));
+            }
+        }
         let mut k = EQUATION_IDS;
         for (pos, uid, _) in numbered.iter().filter(|(_, _, eq)| *eq) {
             k = k.saturating_add(1);
@@ -1984,6 +2000,16 @@ impl Document {
             }
         }
         let mut changed = false;
+        for (pos, at, uid) in pictures {
+            if let Ok(para) = self.para_mut(pos.story, &pos.path)
+                && let Some(InlineObject::Group { children, .. }) = para.object_at_mut(pos.off)
+                && let Some(child) = children.get_mut(at)
+            {
+                child.obj.set_tool_uid(uid);
+                para.touch();
+                changed = true;
+            }
+        }
         for (pos, uid) in wanted {
             if let Ok(para) = self.para_mut(pos.story, &pos.path)
                 && let Some(o) = para.object_at_mut(pos.off)

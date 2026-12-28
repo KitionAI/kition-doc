@@ -144,7 +144,7 @@ fn erase(s: &mut Session, v: &Value) -> CmdResult {
             }
         }
     }
-    Ok(json!({ "erased": hit.len(), "ids": hit.iter().map(u32::to_string).collect::<Vec<_>>() }))
+    Ok(json!({ "erased": hit.len(), "ids": hit.into_iter().map(kition_doc_doc::ids::shape).collect::<Vec<_>>() }))
 }
 
 #[cfg(test)]
@@ -199,6 +199,7 @@ mod tests {
         let undo = s.history.len();
         let r = s.run("drawing.erase", &json!({ "placement": { "page": "page:1" }, "path": [[150, 80], [150, 120]] })).unwrap();
         assert_eq!(r["erased"], 1);
+        assert_eq!(r["ids"], json!([pen.id]), "the id drawing.describe answered");
         assert_eq!(s.history.len(), undo + 1);
         let left = inks(&mut s);
         assert_eq!(left.len(), 1);

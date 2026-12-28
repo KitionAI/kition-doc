@@ -1455,8 +1455,13 @@ impl Reader<'_> {
             let fit = |v: f32, lo: f32| kition_doc_geom::finite(v).clamp(lo, max);
             let (w, h) = (fit(ew * sx, 0.0), fit(eh * sy, 0.0));
             let obj = if e.name == "pic:pic" {
-                let alt = e.find("pic:cNvPr").and_then(|p| p.attr("descr")).unwrap_or("").to_string();
-                self.read_pic(e, rels, w, h, alt, Float::default())
+                let named = e.find("pic:cNvPr");
+                let alt = named.and_then(|p| p.attr("descr")).unwrap_or("").to_string();
+                let id = named.and_then(|p| p.attr("id")).and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0);
+                self.read_pic(e, rels, w, h, alt, Float::default()).map(|mut obj| {
+                    obj.set_tool_uid(id);
+                    obj
+                })
             } else if e.name == "wpg:graphicFrame" {
                 self.group_graphic(e, rels, w, h)
             } else {
