@@ -8,6 +8,7 @@
   ungrouping answers each.
 - Word Count with text boxes and notes ticked counts those in the selection too. The status bar shows words selected in a
   text box alone while text boxes do not count.
+- A scatter chart's trendline ends at the sides of the plot.
 
 ## 0.2.2026122913
 

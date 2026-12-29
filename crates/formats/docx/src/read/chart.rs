@@ -1645,7 +1645,7 @@ fn trends(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
                 s.values.iter().enumerate().filter_map(|(i, v)| Some((i as f64 + 1.0, (*v)?))).collect()
             };
             let line = kition_office_core::chart::trend::polyline(t, &data, 48);
-            let pts = within(&line, g.vs.lo, g.vs.hi).into_iter().map(|p| p.map(|(x, y)| at(along(x), g.val(y))));
+            let pts = in_plot(&line, g.vs, g.xs.filter(|_| scatter)).into_iter().map(|p| p.map(|(x, y)| at(along(x), g.val(y))));
             stroke(out, runs(pts), colour, s.line_w.clamp(0.75, 2.25));
         }
         for e in &s.error_bars {
@@ -1667,6 +1667,22 @@ fn trends(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
             }
         }
     }
+}
+
+/// The parts of `line` (X, value) inside the plot, cut where it crosses the ends of the value axis `vs` and
+/// of a scatter chart's X axis `xs`: a `None` ends a part.
+fn in_plot(line: &[(f64, f64)], vs: Scale, xs: Option<Scale>) -> Vec<Option<(f64, f64)>> {
+    let Some(xs) = xs else { return within(line, vs.lo, vs.hi) };
+    // Along X first, as `within` cuts along the values: with the two of each point changed over.
+    let turned: Vec<(f64, f64)> = line.iter().map(|&(x, y)| (y, x)).collect();
+    let across = within(&turned, xs.lo, xs.hi);
+    across
+        .split(Option::is_none)
+        .flat_map(|part| {
+            let part: Vec<(f64, f64)> = part.iter().flatten().map(|&(y, x)| (x, y)).collect();
+            within(&part, vs.lo, vs.hi)
+        })
+        .collect()
 }
 
 /// The parts of `line` (X, value) between the values `lo` and `hi`, cut where it crosses them: a
@@ -2387,6 +2403,45 @@ mod tests {
         assert_eq!(within(&[(0.0, 5.0), (1.0, 5.0), (2.0, 6.0)], 0.0, 10.0), [None, Some((0.0, 5.0)), Some((1.0, 5.0)), Some((2.0, 6.0))]);
         assert_eq!(within(&[(0.0, -5.0), (1.0, 15.0)], 0.0, 10.0), [None, Some((0.25, 0.0)), Some((0.75, 10.0))]);
         assert!(within(&[(0.0, -1.0), (1.0, -2.0)], 0.0, 10.0).is_empty());
+    }
+
+    /// A scatter chart of the points `at`, its axes from 2 to 3 and from 1.5 to 3, with a linear trendline.
+    fn trend_in_a_scatter(at: [(&str, &str); 2]) -> Vec<Vec<PathSeg>> {
+        let points = |values: [&str; 2]| {
+            let pts: String = values.iter().enumerate().map(|(i, v)| format!(r#"<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>"#)).collect();
+            format!(r#"<c:numRef><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="2"/>{pts}</c:numCache></c:numRef>"#)
+        };
+        let axis = |id: u32, side: &str, min: &str| {
+            format!(r#"<c:valAx><c:axId val="{id}"/><c:scaling><c:max val="3"/><c:min val="{min}"/></c:scaling><c:axPos val="{side}"/></c:valAx>"#)
+        };
+        let plot = format!(
+            r#"<c:scatterChart><c:ser><c:idx val="0"/><c:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>{}<c:xVal>{}</c:xVal><c:yVal>{}</c:yVal></c:ser><c:axId val="1"/><c:axId val="2"/></c:scatterChart>{}{}"#,
+            trendline_of("linear"),
+            points(at.map(|(x, _)| x)),
+            points(at.map(|(_, y)| y)),
+            axis(1, "b", "2"),
+            axis(2, "l", "1.5"),
+        );
+        pens(&chart_items(&space(&plot), None, &theme(), 300.0, 200.0), Rgb(0xFF, 0, 0))
+    }
+
+    /// A trendline that enters the plot from its side was drawn from the plot's corner.
+    #[test]
+    fn a_scatter_charts_trendline_is_cut_at_both_axes() {
+        let inside = trend_in_a_scatter([("2", "2"), ("3", "3")]);
+        assert!(inside.len() == 1 && inside[0].len() == 2, "{inside:?}");
+        // The same line from (1, 1): what is shown of it is the same.
+        let across = trend_in_a_scatter([("1", "1"), ("3", "3")]);
+        let ends = |line: &[Vec<PathSeg>]| {
+            line.concat()
+                .iter()
+                .map(|seg| if let PathSeg::Move(x, y) | PathSeg::Line(x, y) = seg { (*x, *y) } else { panic!("{seg:?}") })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ends(&across).len(), 2);
+        assert!(ends(&across).iter().zip(ends(&inside)).all(|(a, b)| (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01), "{across:?} {inside:?}");
+        // And one that passes the plot by is not drawn.
+        assert!(trend_in_a_scatter([("0", "2"), ("1", "3")]).concat().is_empty());
     }
 
     #[test]

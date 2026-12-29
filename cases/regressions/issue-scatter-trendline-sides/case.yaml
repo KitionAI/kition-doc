@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-scatter-trendline-sides
+feature: doc.drawing.objects
+intent: >-
+  A scatter chart's trendline that enters or leaves the plot at its side is cut there. It was cut at
+  the top and bottom only, and an end beyond the side was drawn at the plot's corner.
+layer: gate
+dimension: fidelity
+source:
+  kind: probe
+  from: the review before launch (2026-12-28)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      filter: a_scatter_charts_trendline_is_cut_at_both_axes
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-12-28"
