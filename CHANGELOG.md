@@ -8,6 +8,7 @@
 - A text box inside many nested tables keeps its text and its own tables in a .docx.
 - A .docx in which fields or tables are found nested deeper than Kition Doc keeps says so as it opens: how many were found, and the limit.
 - Rejecting a tracked move keeps the comments that moved with the text, with their replies. So does accepting a tracked deletion.
+- A rectangle with words in it is still a shape, not a text box, after a .docx is saved and opened again.
 
 ## 0.2.2026122913
 

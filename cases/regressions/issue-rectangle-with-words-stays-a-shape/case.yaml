@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-rectangle-with-words-stays-a-shape
+feature: doc.file.docx
+intent: >-
+  A .docx says of each shape whether it is a text box (txBox). A rectangle with words that is none
+  stays a shape when the file is saved and opened again. A text box of another program stays a text
+  box, and in a file that does not say it a rectangle with words is one.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: fixtures
+      filter: a_rectangle_with_words_is_a_text_box_where_the_file_says_so
+  - cargo-test:
+      package: kition-doc-engine
+      test: objects_reopened
+      filter: a_rectangle_with_text_is_opened_as_a_shape
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-29"

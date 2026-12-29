@@ -88,6 +88,21 @@ fn a_shape_with_text_is_opened_as_a_shape() {
 }
 
 #[test]
+fn a_rectangle_with_text_is_opened_as_a_shape() {
+    let mut s = session();
+    for (index, geometry) in [json!({ "preset": "rect" }), json!({ "preset": "roundRect" })].into_iter().enumerate() {
+        let frame = json!({ "x": 100, "y": 200 + 100 * index, "width": 120, "height": 60 });
+        run(&mut s, "drawing.insert", json!({ "geometry": geometry, "frame": frame, "text": "Words" }));
+    }
+    run(&mut s, "drawing.insert", json!({ "kind": "textBox", "frame": { "x": 300, "y": 200, "width": 120, "height": 60 }, "text": "Words" }));
+    let kinds = described(&mut s, "kind");
+    assert_eq!(kinds, ["shape", "shape", "textBox"]);
+    let mut again = reopened(&s);
+    assert_eq!(described(&mut again, "kind"), kinds);
+    assert_eq!(described(&mut reopened(&again), "kind"), kinds, "and saved once more");
+}
+
+#[test]
 fn a_turned_box_is_opened_with_no_room_around_it() {
     for (rotation, width, height) in [(12.5, 80, 40), (30.0, 100, 50), (77.3, 91, 33), (90.0, 60, 60), (200.0, 144, 72)] {
         let mut s = session();

@@ -2545,3 +2545,34 @@ fn content_limit_on_notes_comments_and_headers() {
     let comments = format!("<w:comments {W_NS}>{}<w:comment w:id=\"50001\"><w:p/></w:comment></w:comments>", notes.replace("footnote", "comment"));
     expect_content_limit(&docx("<w:p/>", &[("c", "comments", "c.xml")], &[("word/c.xml", &comments)]), "comment", 50_000);
 }
+
+/// A file says of each shape whether it is a text box: a rectangle with words that is none stays a shape, also
+/// written and read again, and a text box of another program stays one. Without that word a rectangle with
+/// words is a text box.
+#[test]
+fn a_rectangle_with_words_is_a_text_box_where_the_file_says_so() {
+    let of = |says: &str, preset: &str| {
+        read_body(&format!(
+            r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="635000"/><wp:docPr id="1" name="S"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>{says}<wps:spPr><a:prstGeom prst="{preset}"/></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>Hi</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+        ))
+    };
+    let kind = |d: &Document| match &paras(d)[0].objects[0] {
+        InlineObject::Shape { kind, story: Some(id), .. } => (*kind, d.plain_text(kition_doc_doc::StoryRef::Part(*id))),
+        other => panic!("{other:?}"),
+    };
+    for (says, preset, is) in [
+        ("<wps:cNvSpPr/>", "rect", DrawingKind::Shape),
+        (r#"<wps:cNvSpPr txBox="0"/>"#, "rect", DrawingKind::Shape),
+        (r#"<wps:cNvSpPr><a:spLocks noChangeArrowheads="1"/></wps:cNvSpPr>"#, "rect", DrawingKind::Shape),
+        ("<wps:cNvSpPr/>", "ellipse", DrawingKind::Shape),
+        (r#"<wps:cNvSpPr txBox="1"/>"#, "rect", DrawingKind::TextBox),
+        (r#"<wps:cNvSpPr txBox="true"><a:spLocks/></wps:cNvSpPr>"#, "roundRect", DrawingKind::TextBox),
+        ("", "rect", DrawingKind::TextBox),
+        ("", "ellipse", DrawingKind::Shape),
+    ] {
+        let read = of(says, preset);
+        assert_eq!(kind(&read), (is, "Hi".to_owned()), "{says} {preset}");
+        let again = kition_doc_docx::read(&kition_doc_docx::write(&read).unwrap()).unwrap();
+        assert_eq!(kind(&again), (is, "Hi".to_owned()), "{says} {preset}, written and read");
+    }
+}
