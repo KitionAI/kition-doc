@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-describe-large-group
+feature: doc.drawing.objects
+intent: >-
+  Describing the members of the largest group a file may have goes through the group once, not once
+  for each member, and answers each where the group shows it, in the order asked.
+layer: gate
+dimension: performance
+source:
+  kind: probe
+  from: the review before launch (2026-12-28)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: a_large_groups_members_are_described_in_one_pass
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-12-28"
