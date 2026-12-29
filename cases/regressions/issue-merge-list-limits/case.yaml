@@ -1,0 +1,31 @@
+format: 1
+id: regressions/issue-merge-list-limits
+feature: doc.mailings.merge
+intent: >-
+  A recipient list in which more than 100,000 people or 1,000 fields are read is refused with the limit,
+  given to Select Recipients as CSV or as rows, or to Edit Recipient List as rows, and the list chosen
+  before stays. A CSV is read with the separator that its text up to the first
+  line feed has the most of. The number of declared
+  fields and each row alone are held against the limit first, and the refusal names them. A list with a
+  value in a column it does not name is refused too. What a CSV has past a limit is counted and not kept.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      lib: true
+      filter: a_recipient_list_past_a_limit_is_refused_whole
+  - cargo-test:
+      package: kition-doc-engine
+      lib: true
+      filter: a_csv_list_past_a_limit_is_counted_and_not_kept
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-29"

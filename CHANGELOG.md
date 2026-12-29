@@ -4,6 +4,7 @@
 
 - A document can be read as soon as its editor is there. Its text is drawn with the fonts of the system, on the
   lines it will have, until the kit's own fonts are downloaded. Chinese text stayed blank for up to three seconds.
+- Select Recipients says so when it reads more than 100,000 people or 1,000 fields in a list, and keeps the list chosen before.
 
 ## 0.2.2026122913
 

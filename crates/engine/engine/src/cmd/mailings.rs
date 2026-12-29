@@ -1,8 +1,9 @@
 //! Mailings tab: mail merge (recipients from CSV/JSON, merge fields, preview, finish), envelopes
 //! and labels.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use kition_doc_doc::para::InlineObject;
@@ -55,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("mailMerge.editRecipients", "Edit Recipient List", "Mailings › Start Mail Merge", |s, v| {
             if v.get("rows").and_then(Value::as_array).is_some() {
-                return recipients(s, &json!({"rows": v.get("rows"), "fields": v.get("fields")}));
+                return recipients(s, v);
             }
             Ok(json!({"headers": s.merge.headers, "rows": s.merge.rows}))
         })
@@ -218,9 +219,121 @@ pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
     rows
 }
 
-/// Most records and fields a recipient list keeps.
+/// A recipient list in CSV, read up to a limit: what is past it is counted and not kept.
+struct Csv {
+    rows: Vec<Vec<String>>,
+    /// How many rows the text has; an empty row is none.
+    count: usize,
+    /// How many columns its widest row has.
+    columns: usize,
+}
+
+/// What separates the values of a CSV: the one of these its text up to the first line feed has the most of,
+/// in quotes or not, the later one of two with as many. So a tab where it has none.
+fn separator(text: &str) -> char {
+    let first = text.lines().next().unwrap_or("");
+    [',', ';', '\t'].into_iter().max_by_key(|c| first.matches(*c).count()).unwrap_or(',')
+}
+
+/// Reads `text` as [`parse_csv`] does, keeping the first `most_rows` rows and `most_columns` columns.
+fn read_csv(text: &str, most_rows: usize, most_columns: usize) -> Csv {
+    #[derive(Default)]
+    struct Row {
+        cells: Vec<String>,
+        cell: String,
+        width: usize,
+        filled: bool,
+    }
+    let sep = separator(text);
+    let mut csv = Csv { rows: Vec::new(), count: 0, columns: 0 };
+    let mut row = Row::default();
+    // A value past the limit says that its row has something, and takes no memory.
+    let put = |csv: &Csv, row: &mut Row, c: char| {
+        row.filled = true;
+        if csv.count < most_rows && row.width < most_columns {
+            row.cell.push(c);
+        }
+    };
+    let end_cell = |csv: &Csv, row: &mut Row| {
+        if csv.count < most_rows && row.width < most_columns {
+            row.cells.push(std::mem::take(&mut row.cell));
+        }
+        row.width += 1;
+    };
+    let end_row = |csv: &mut Csv, row: &mut Row| {
+        if row.filled {
+            if csv.count < most_rows {
+                csv.rows.push(std::mem::take(&mut row.cells));
+            }
+            csv.count += 1;
+            csv.columns = csv.columns.max(row.width);
+        }
+        // A row that is not kept leaves its room to the next one.
+        row.cells.clear();
+        (row.width, row.filled) = (0, false);
+    };
+    let mut q = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if q {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    put(&csv, &mut row, '"');
+                    chars.next();
+                } else {
+                    q = false;
+                }
+            } else {
+                put(&csv, &mut row, c);
+            }
+        } else if c == '"' {
+            q = true;
+        } else if c == sep {
+            end_cell(&csv, &mut row);
+        } else if c == '\n' || c == '\r' {
+            if c == '\r' && chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            end_cell(&csv, &mut row);
+            end_row(&mut csv, &mut row);
+        } else {
+            put(&csv, &mut row, c);
+        }
+    }
+    end_cell(&csv, &mut row);
+    end_row(&mut csv, &mut row);
+    csv
+}
+
+/// Most records and fields a recipient list takes: a longer or a wider one is refused, as a letter
+/// nobody gets is not told from one that was never asked for.
 const MAX_RECORDS: usize = 100_000;
 const MAX_FIELDS: usize = 1_000;
+
+/// Refuses a list of `records` recipients with `fields` fields when it is past a limit.
+fn list_fits(records: usize, fields: usize) -> Result<(), CmdError> {
+    let (most, what, given) = match () {
+        () if records > MAX_RECORDS => (MAX_RECORDS, "recipients", records),
+        () if fields > MAX_FIELDS => (MAX_FIELDS, "fields", fields),
+        () => return Ok(()),
+    };
+    Err(CmdError::Failed(format!("a recipient list takes at most {most} {what} and this one has {given}: nothing was taken from it")))
+}
+
+/// The refusal of a list that is too wide: `what` of it has or names too many fields.
+fn too_wide(what: String) -> CmdError {
+    CmdError::Failed(format!("a recipient list takes at most {MAX_FIELDS} fields and {what}: nothing was taken from it"))
+}
+
+/// Refuses a list whose `row` (the recipient's number, from 1) has a value past its `fields` fields.
+fn row_fits(row: usize, values: usize, fields: usize) -> Result<(), CmdError> {
+    if values <= fields {
+        return Ok(());
+    }
+    Err(CmdError::Failed(format!(
+        "recipient {row} has {values} values and the list names {fields} fields: name every field, or quote a value that holds the separator; nothing was taken from it"
+    )))
+}
 
 fn cell(x: &Value) -> String {
     match x {
@@ -230,29 +343,74 @@ fn cell(x: &Value) -> String {
     }
 }
 
+/// Whether a value is empty as [`cell`] writes it, without writing it.
+fn is_blank(x: &Value) -> bool {
+    x.is_null() || x.as_str().is_some_and(str::is_empty)
+}
+
 /// A recipient table from `rows` (objects keyed by field, or arrays in `fields` order). Without
 /// `fields`, the columns are the objects' keys.
 fn table_from_rows(fields: Option<&Vec<Value>>, arr: &[Value]) -> Result<(Vec<String>, Vec<Vec<String>>), CmdError> {
-    let headers: Vec<String> = match fields {
-        Some(f) => f.iter().take(MAX_FIELDS).map(|h| cell(h).trim().to_string()).collect(),
-        None => {
-            if arr.iter().any(Value::is_array) {
-                return Err(CmdError::Params("`fields` is required when `rows` are arrays".into()));
-            }
-            let mut headers: Vec<String> = Vec::new();
-            for o in arr.iter().filter_map(Value::as_object) {
-                for k in o.keys() {
-                    if !headers.contains(k) && headers.len() < MAX_FIELDS {
-                        headers.push(k.clone());
-                    }
-                }
-            }
-            headers
+    if fields.is_none() && arr.iter().any(Value::is_array) {
+        return Err(CmdError::Params("`fields` is required when `rows` are arrays".into()));
+    }
+    // An array or an object is a recipient; anything else is passed over.
+    let people = || arr.iter().filter(|row| row.is_array() || row.is_object());
+    // Too many rows, too many names and a row too long are refused before anything is gathered from them.
+    list_fits(people().count(), 0)?;
+    if let Some(names) = fields.filter(|names| names.len() > MAX_FIELDS) {
+        return Err(too_wide(format!("`fields` has {}", names.len())));
+    }
+    for (i, row) in people().enumerate() {
+        let values = match row {
+            Value::Array(cells) => cells.len(),
+            Value::Object(o) => o.len(),
+            _ => 0,
+        };
+        if values > MAX_FIELDS {
+            return Err(too_wide(format!("recipient {} has {values}", i + 1)));
         }
-    };
+    }
+    // The list is as wide as the fields it names with every other key its rows have, empty or not. The
+    // names are borrowed until these fit, and gathered no further than the limit.
+    let given: Vec<Cow<str>> = fields
+        .into_iter()
+        .flatten()
+        .map(|h| match h {
+            Value::String(name) => Cow::Borrowed(name.trim()),
+            other => Cow::Owned(cell(other).trim().to_string()),
+        })
+        .collect();
+    let mut known: HashSet<&str> = given.iter().map(|name| &**name).collect();
+    let mut others: Vec<&str> = Vec::new();
+    for key in arr.iter().filter_map(Value::as_object).flat_map(|o| o.keys()) {
+        if known.insert(key) {
+            others.push(key);
+            if given.len() + others.len() > MAX_FIELDS {
+                return Err(too_wide("this one names more".into()));
+            }
+        }
+    }
+    let headers: Vec<String> =
+        if fields.is_some() { given.iter().map(|name| name.to_string()).collect() } else { others.iter().map(|key| key.to_string()).collect() };
+    // A row may have more values than `fields` names: an array past them, an object by other keys. An
+    // empty one says nothing, and is left out.
+    let named: HashSet<&str> = headers.iter().map(String::as_str).collect();
+    let widths: Vec<usize> = people()
+        .map(|row| match row {
+            Value::Array(cells) => cells.iter().rposition(|x| !is_blank(x)).map_or(0, |last| last + 1),
+            Value::Object(o) => match o.iter().filter(|(key, x)| !named.contains(key.as_str()) && !is_blank(x)).count() {
+                0 => 0,
+                others => headers.len() + others,
+            },
+            _ => 0,
+        })
+        .collect();
+    for (i, width) in widths.into_iter().enumerate() {
+        row_fits(i + 1, width, headers.len())?;
+    }
     let rows = arr
         .iter()
-        .take(MAX_RECORDS)
         .filter_map(|r| match r {
             Value::Array(cells) => Some((0..headers.len()).map(|i| cells.get(i).map(cell).unwrap_or_default()).collect()),
             Value::Object(o) => Some(headers.iter().map(|h| o.get(h).map(cell).unwrap_or_default()).collect()),
@@ -267,19 +425,25 @@ fn recipients(s: &mut Session, v: &Value) -> CmdResult {
         table_from_rows(v.get("fields").and_then(Value::as_array), arr)?
     } else {
         let text = if let Some(c) = p::str(v, "csv") {
-            c.to_string()
+            Cow::Borrowed(c)
         } else if let Some(path) = p::str(v, "path") {
             // A data source resolves only through the host in a hosted session (KHP A29).
             let b = crate::disk::read_lent(path).map_err(CmdError::Failed)?;
-            crate::io::decode_text(&b)
+            Cow::Owned(crate::io::decode_text(&b))
         } else {
             return Err(CmdError::Params("`csv`, `path` or `rows` required".into()));
         };
-        let mut all = parse_csv(&text);
+        // The first row names the fields.
+        let Csv { rows: mut all, count, columns } = read_csv(&text, MAX_RECORDS + 1, MAX_FIELDS);
         if all.is_empty() {
             return Err(CmdError::Failed("the recipient list is empty".into()));
         }
+        list_fits(count - 1, columns)?;
         let headers: Vec<String> = all.remove(0).into_iter().map(|h| h.trim().to_string()).collect();
+        for (i, row) in all.iter_mut().enumerate() {
+            row_fits(i + 1, row.iter().rposition(|x| !x.is_empty()).map_or(0, |last| last + 1), headers.len())?;
+            row.truncate(headers.len());
+        }
         (headers, all)
     };
     s.merge.headers = headers;
@@ -1303,6 +1467,103 @@ mod tests {
         assert_eq!(read.objects.iter().filter(|o| matches!(o, InlineObject::Field { code_fields, .. } if code_fields.len() == 1)).count(), 2);
         (opened.merge.headers, opened.merge.rows) = (headers, rows);
         merged(&mut opened);
+    }
+
+    /// A list past a limit is refused with the limit and what it has, as a CSV or as rows, and so are
+    /// the rows Edit Recipient List is given. The one chosen before stays; at the limit it is taken whole.
+    #[test]
+    fn a_recipient_list_past_a_limit_is_refused_whole() {
+        let mut s = Session::new(Document::new());
+        s.run("mailMerge.recipients", &json!({"csv": "Name\nAda"})).unwrap();
+        s.run("mailMerge.insertField", &json!({"field": "Name"})).unwrap();
+        s.run("mailMerge.preview", &json!({"value": true})).unwrap();
+        let before = (s.merge.headers.clone(), s.merge.rows.clone(), s.doc.plain_text(StoryRef::Body));
+        let people = |n: usize| format!("Name\n{}", "Ada\n".repeat(n));
+        let wide = |n: usize| (0..n).map(|i| format!("F{i}")).collect::<Vec<_>>();
+        let named: serde_json::Map<String, Value> = wide(1_001).into_iter().map(|field| (field, json!("x"))).collect();
+        let too_long = [json!({"csv": people(100_001)}), json!({"fields": ["Name"], "rows": vec![["Ada"]; 100_001]})];
+        let too_wide = [json!({"csv": wide(1_001).join(",")}), json!({"fields": wide(1_001), "rows": [["Ada"]]}), json!({"rows": [named]})];
+        let lists =
+            too_long.iter().map(|list| (list, "100000 recipients", "100001")).chain(too_wide.iter().map(|list| (list, "1000 fields", "1001")));
+        for (list, limit, given) in lists {
+            for command in ["mailMerge.recipients", "mailMerge.editRecipients"] {
+                if command == "mailMerge.editRecipients" && list.get("rows").is_none() {
+                    continue;
+                }
+                let refused = s.run(command, list).unwrap_err().to_string();
+                assert!(refused.contains(limit) && refused.contains(given), "{command}: {refused}");
+                assert_eq!((s.merge.headers.clone(), s.merge.rows.clone(), s.doc.plain_text(StoryRef::Body)), before, "{command}");
+            }
+        }
+        // A row wider than the fields it was given for is no less wide, and no value of it is left out.
+        let row = |n: usize| vec!["x"; n];
+        let empty: serde_json::Map<String, Value> = wide(1_001).into_iter().map(|field| (field, Value::Null)).collect();
+        for (list, says) in [
+            (json!({"fields": ["Name"], "rows": [["Ada"], row(1_001)]}), ["1000 fields", "recipient 2 has 1001"]),
+            (json!({"csv": format!("Name\nAda\n{}", row(1_001).join("\t"))}), ["1000 fields", "1001"]),
+            (json!({"fields": ["Name"], "rows": [["Ada"], vec![Value::Null; 1_001]]}), ["1000 fields", "recipient 2 has 1001"]),
+            (json!({"fields": ["Name"], "rows": [{"Name": "Ada"}, empty]}), ["1000 fields", "recipient 2 has 1001"]),
+            (json!({"csv": "Title\nA\tB"}), ["recipient 1 has 2 values", "names 1 fields"]),
+            (json!({"fields": ["Name"], "rows": [["Ada"], ["Bo", null, "Paris"]]}), ["recipient 2 has 3 values", "names 1 fields"]),
+            (json!({"fields": ["Name"], "rows": [["Ada", 0]]}), ["recipient 1 has 2 values", "names 1 fields"]),
+            (json!({"fields": ["Name"], "rows": [{"Name": "Ada", "City": []}]}), ["recipient 1 has 2 values", "names 1 fields"]),
+            (json!({"csv": "Name,City\nAda,London\nSmith, Ann,Paris"}), ["recipient 2 has 3 values", "names 2 fields"]),
+            (json!({"fields": ["Name"], "rows": [{"Name": "Ada"}, named]}), ["1000 fields", "recipient 2 has 1001"]),
+            // Told by the length of `fields`, with no name of a row beside them.
+            (json!({"fields": wide(1_001), "rows": [{"F0": "Ada", "City": "Paris"}]}), ["1000 fields", "`fields` has 1001"]),
+            // None too wide by itself.
+            (json!({"fields": wide(1_000), "rows": [{"F0": "Ada", "City": ""}]}), ["1000 fields", "this one names more"]),
+            (
+                json!({"rows": [{"Name": "Ada"}, wide(1_000).into_iter().map(|field| (field, json!("x"))).collect::<serde_json::Map<String, Value>>()]}),
+                ["1000 fields", "this one names more"],
+            ),
+            (
+                json!({"fields": ["Name"], "rows": [{"Name": "Ada", "City": ""}, {"Name": "Bo", "City": "Paris"}]}),
+                ["recipient 2 has 2 values", "names 1 fields"],
+            ),
+        ] {
+            let refused = s.run("mailMerge.recipients", &list).unwrap_err().to_string();
+            assert!(says.iter().all(|says| refused.contains(says)), "{refused}");
+            assert_eq!((s.merge.headers.clone(), s.merge.rows.clone(), s.doc.plain_text(StoryRef::Body)), before, "{refused}");
+        }
+        s.run("mailMerge.recipients", &json!({"csv": "Name,City\nAda,London,,\nBo"})).unwrap();
+        assert_eq!(s.merge.rows, [vec!["Ada", "London"], vec!["Bo"]], "separators at the end of a row are no values");
+        s.run("mailMerge.recipients", &json!({"csv": "Address\n1 Quay Street, Porto; Portugal"})).unwrap();
+        assert_eq!(s.merge.rows, [["1 Quay Street, Porto; Portugal"]], "a comma under one name is part of the value");
+        let commas = row(1_001).join(",");
+        s.run("mailMerge.recipients", &json!({"csv": format!("Name\n{commas}")})).unwrap();
+        assert_eq!(s.merge.rows, [[commas]], "so are many of them: all of the row is there");
+        s.run("mailMerge.recipients", &json!({"fields": ["Name"], "rows": [{"Name": "Ada", "City": null}]})).unwrap();
+        assert_eq!((s.merge.headers.len(), &s.merge.rows), (1, &vec![vec!["Ada".to_owned()]]), "an empty value nobody named is left out");
+        assert_eq!(s.run("mailMerge.recipients", &json!({"csv": people(100_000)})).unwrap()["records"], 100_000);
+        let mut rows = vec![json!(["Ada"]); 100_000];
+        rows.push(json!(7));
+        let taken = s.run("mailMerge.recipients", &json!({"fields": ["Name"], "rows": rows})).unwrap();
+        assert_eq!((&taken["records"], s.merge.rows.len()), (&json!(100_000), 100_000), "a number is no recipient");
+        // Nor does one before them take the place of the last.
+        let mut rows = vec![json!(7)];
+        rows.resize(100_000, json!(["Ada"]));
+        rows.push(json!(["Zoe"]));
+        let taken = s.run("mailMerge.recipients", &json!({"fields": ["Name"], "rows": rows})).unwrap();
+        assert_eq!((&taken["records"], &s.merge.rows[99_999]), (&json!(100_000), &vec!["Zoe".to_owned()]), "all but the number");
+        s.run("mailMerge.recipients", &json!({"fields": wide(1_000), "rows": [["Ada"]]})).unwrap();
+        assert_eq!(s.merge.headers.len(), 1_000);
+    }
+
+    /// A list in CSV is read as any other CSV, and what is past a limit is counted and not kept.
+    #[test]
+    fn a_csv_list_past_a_limit_is_counted_and_not_kept() {
+        let read = read_csv(&format!("{}{}", "a,b\n".repeat(5_000), "x,".repeat(5_000)), 1_000, 63);
+        assert_eq!((read.rows.len(), read.count, read.columns), (1_000, 5_001, 5_001), "past the limit it is counted and not kept");
+        assert!(read.rows.iter().all(|row| row.len() <= 63));
+        let long = "x".repeat(100_000);
+        let read = read_csv(&format!("a,b\nc,d,{long}\n\"{long}\",e\n,\n"), 2, 2);
+        assert_eq!((read.rows, read.count, read.columns), (vec![vec!["a".to_owned(), "b".into()], vec!["c".into(), "d".into()]], 3, 3));
+        // The rows below a single title are split at tabs, as those of a sheet that is copied are.
+        assert_eq!(parse_csv("Title\nA\tB"), [vec!["Title"], vec!["A", "B"]]);
+        for text in ["Title\nA\tB", "a;b\r\n1;2", "Name,City\n\"Smith, Ann\",Paris\r\nBo,\"Oslo \"\"N\"\"\"\n\n", "a,\n,,\n\n\"\"\nb", ""] {
+            assert_eq!(read_csv(text, 10, 10).rows, parse_csv(text), "{text:?}");
+        }
     }
 
     /// A typed list keeps its column order, and rows may be arrays in that order.
