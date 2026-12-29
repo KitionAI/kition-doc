@@ -1161,7 +1161,7 @@ features:
     paths: [crates/engine/engine/src/cmd/objects.rs, crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/session.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.arrange.objects/save-reopen, regressions/issue-turned-object-room, regressions/issue-float-from-its-line]
+    cases: [doc.arrange.objects/save-reopen, regressions/issue-turned-object-room, regressions/issue-float-from-its-line, regressions/issue-group-past-limit]
     since: "2026-11-17"
   - id: doc.drawing.objects
     title: "Drawing objects: insert, transform, format, connect, group, arrange; ink"

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Grouping objects that together have more than 20,000 shapes is refused, and they stay as they are. Saving left out the
+  shapes past the limit.
+
 ## 0.2.2026122913
 
 - Changes since 0.2.2026122801.

@@ -2489,6 +2489,43 @@ fn a_group_of_thousands_of_members_is_kept_whole() {
     assert_eq!(members(&kition_doc_docx::read(&saved).unwrap()), 2001);
 }
 
+/// A group of more members than a file is opened with was written without the last ones.
+#[test]
+fn a_group_too_large_to_open_again_is_not_written() {
+    let shape = InlineObject::new_shape(DrawingKind::Shape, kition_doc_doc::drawing::rect(), 10.0, 10.0);
+    let member = kition_doc_doc::para::GroupChild { x: 0.0, y: 0.0, obj: shape };
+    let group = |members: usize| InlineObject::Group {
+        w: 50.0,
+        h: 50.0,
+        float: Default::default(),
+        ch_w: 50.0,
+        ch_h: 50.0,
+        children: vec![member.clone(); members],
+        uid: 0,
+    };
+    let paragraph = |members: usize| {
+        let mut p = Paragraph::new();
+        p.insert_object(0, group(members), &Default::default()).unwrap();
+        kition_doc_doc::para_block(p)
+    };
+    let mut fits = Document::new();
+    fits.body = vec![paragraph(20_000)];
+    let back = kition_doc_docx::read(&kition_doc_docx::write(&fits).unwrap()).unwrap();
+    assert!(matches!(&paras(&back)[0].objects[0], InlineObject::Group { children, .. } if children.len() == 20_000));
+    // In the body, and in any other story.
+    let mut body = Document::new();
+    body.body = vec![paragraph(20_001)];
+    let mut header = Document::new();
+    let id = header.add_part(kition_doc_doc::PartKind::Header, vec![paragraph(20_001)]);
+    header.last_section.headers.default = Some(id);
+    for doc in [body, header] {
+        for written in [kition_doc_docx::write(&doc), kition_doc_docx::write_as(&doc, kition_doc_docx::Flavor::Document)] {
+            let refused = written.expect_err("a file without some of the members").to_string();
+            assert!(refused.contains("20000") && refused.contains("no file was written"), "{refused}");
+        }
+    }
+}
+
 #[test]
 fn content_limit_on_nested_text_boxes() {
     let boxes = |mut content: String| {

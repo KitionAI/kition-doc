@@ -658,7 +658,7 @@ pub struct GroupChild {
     pub obj: InlineObject,
 }
 
-/// Most members a group keeps (hostile files).
+/// Most members of a group: a file with more in one is not opened, so none is made or written.
 pub const MAX_GROUP_CHILDREN: usize = 20_000;
 
 impl InlineObject {
@@ -775,7 +775,6 @@ impl InlineObject {
         let sy = if fin(*ch_h) > 0.0 { fin(h) / ch_h } else { 1.0 };
         children
             .iter()
-            .take(MAX_GROUP_CHILDREN)
             .filter_map(|c| {
                 let (cw, chh, _) = c.obj.frame()?;
                 let r = [x + fin(c.x) * sx, y + fin(c.y) * sy, (fin(cw) * sx).clamp(0.0, 4000.0), (fin(chh) * sy).clamp(0.0, 4000.0)];

@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-group-past-limit
+feature: doc.arrange.objects
+intent: >-
+  Two large groups were grouped into one of more members than a file is opened with, and saving
+  left out the last of them without a word. Grouping them is refused and both stay, and a group
+  that large is never written without some of its members.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: the review before launch (2026-12-28)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: groups_too_large_together_stay_as_they_are
+  - cargo-test:
+      package: kition-doc-docx
+      test: fixtures
+      filter: a_group_too_large_to_open_again_is_not_written
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-12-28"
