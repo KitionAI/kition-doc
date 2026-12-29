@@ -7,6 +7,7 @@
 - Select Recipients says so when it reads more than 100,000 people or 1,000 fields in a list, and keeps the list chosen before.
 - A text box inside many nested tables keeps its text and its own tables in a .docx.
 - A .docx in which fields or tables are found nested deeper than Kition Doc keeps says so as it opens: how many were found, and the limit.
+- Rejecting a tracked move keeps the comments that moved with the text, with their replies. So does accepting a tracked deletion.
 
 ## 0.2.2026122913
 

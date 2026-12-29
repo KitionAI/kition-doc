@@ -1616,7 +1616,8 @@ impl Session {
                         // Comments follow their text: one whose text went goes too (one undo step).
                         if self.depth == 1 && !is_comment_command(id) && family != "file" && !matches!(id, "edit.undo" | "edit.redo") {
                             let comments = self.doc.comments.len();
-                            crate::cmd::review::follow_comment_ranges(self, before);
+                            let decided = crate::cmd::review::decides_a_change(id);
+                            crate::cmd::review::follow_comment_ranges(self, before, decided);
                             if self.doc.comments.len() < comments {
                                 // A deleted comment may itself have held a text box.
                                 self.doc.prune_text_boxes();

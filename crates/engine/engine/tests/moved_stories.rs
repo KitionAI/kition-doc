@@ -178,3 +178,72 @@ fn dragging_a_thread_past_a_partial_bookmark_keeps_its_identity() {
         assert_eq!(s.doc.plain_text(StoryRef::Body), "awordbc");
     }
 }
+
+/// A tracked move takes a thread to the new copy of the text. When the move is rejected (or the deletion
+/// of a commented text accepted) the thread stays with its reply, without a place in the text.
+#[test]
+fn a_decided_change_leaves_the_threads_of_the_text_that_went() {
+    let made = |decide: &[&str], cut: Option<bool>| {
+        let mut d = Document::from_text("a\nb");
+        thread(&mut d);
+        let mut p = Paragraph::with_text("a", CharProps::default());
+        commented_word(&mut p);
+        let end = p.len();
+        d.body[0] = para_block(p);
+        let mut s = Session::new(d);
+        run(&mut s, "change.track", json!({ "value": true }));
+        s.sel = Selection { anchor: Pos::body(0, 1), focus: Pos::body(0, end) };
+        match cut {
+            Some(cut) => move_to(&mut s, 1, 1, cut),
+            None => run(&mut s, "text.delete", json!({})),
+        }
+        let before = (s.doc.comments.clone(), s.doc.plain_text(StoryRef::Body));
+        for id in decide {
+            if *id == "change.reject" {
+                s.sel = Selection { anchor: Pos::body(1, 0), focus: s.doc.end_of(StoryRef::Body) };
+            }
+            if *id == "change.accept" {
+                s.sel = Selection { anchor: Pos::body(0, 0), focus: s.doc.end_of(StoryRef::Body) };
+            }
+            run(&mut s, id, json!({}));
+        }
+        (s, before)
+    };
+    let said = |s: &mut Session| -> (Value, Vec<String>) {
+        let listed = s.run("comment.list", &json!({})).unwrap();
+        assert_eq!(listed.as_array().map(Vec::len), Some(1), "{listed}");
+        let bodies = listed[0]["comments"].as_array().unwrap().iter().filter_map(|c| c["body"].as_str().map(str::to_owned));
+        (listed[0].clone(), bodies.collect())
+    };
+    let decided: [(&[&str], Option<bool>, &str); 6] = [
+        (&["change.rejectAll"], Some(true), "aword\nb"),
+        (&["change.rejectAll"], Some(false), "aword\nb"),
+        (&["change.reject"], Some(true), "aword\nb"),
+        (&["change.reject"], Some(false), "aword\nb"),
+        (&["change.accept"], None, "a\nb"),
+        (&["change.acceptAll"], None, "a\nb"),
+    ];
+    for (decide, cut, text) in decided {
+        let (mut s, before) = made(decide, cut);
+        assert_eq!(s.doc.plain_text(StoryRef::Body), text, "{decide:?} {cut:?}");
+        assert_eq!(s.doc.comments, before.0, "{decide:?} {cut:?}");
+        let (thread, bodies) = said(&mut s);
+        assert_eq!(thread["orphaned"], json!(true), "{thread}");
+        assert_eq!(bodies, ["Question", "Reply"]);
+        // A .docx has them both; one undo brings back the text, the comment on it and its reply.
+        let saved = kition_doc_docx::write(&s.doc).unwrap();
+        assert_eq!(kition_doc_docx::read(&saved).unwrap().comments.len(), 2);
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!((s.doc.comments.clone(), s.doc.plain_text(StoryRef::Body)), before);
+        let (thread, bodies) = said(&mut s);
+        assert_ne!(thread["orphaned"], json!(true), "{decide:?} {cut:?}");
+        assert_eq!(thread["anchor"]["quote"], "word", "{decide:?} {cut:?}");
+        assert_eq!(bodies, ["Question", "Reply"]);
+        run(&mut s, "edit.redo", json!({}));
+        assert_eq!(s.run("comment.list", &json!({})).unwrap()[0]["orphaned"], json!(true));
+    }
+    // The move accepted: the thread is on the text where it went.
+    let (mut s, _) = made(&["change.acceptAll"], Some(true));
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "a\nbword");
+    assert_eq!(s.run("comment.list", &json!({})).unwrap()[0]["anchor"]["quote"], "word");
+}

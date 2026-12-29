@@ -429,13 +429,19 @@ fn content_blocks(doc: &kition_doc_doc::Document) -> impl Iterator<Item = &std::
     doc.body.iter().chain(doc.parts.values().filter(|p| p.kind != PartKind::Comment).flat_map(|p| p.blocks.iter()))
 }
 
+/// Whether command `id` accepts or rejects tracked changes.
+pub(crate) fn decides_a_change(id: &str) -> bool {
+    matches!(id, "change.accept" | "change.acceptAll" | "change.reject" | "change.rejectAll")
+}
+
 /// After an edit that is no comment command, comments follow what happened to their text: a
 /// thread whose text a person's edit deleted whole (its markers now side by side, or both gone) is
 /// deleted with its replies, in the edit's own undo step, and one whose text an agent, a host or an
-/// extension deleted stays without a range (`orphaned`, KitCommon CM-C4); a range that lost one end keeps the
+/// extension deleted, or that went with a tracked change accepted or rejected (`decided`), stays without
+/// a range (`orphaned`, KitCommon CM-C4); a range that lost one end keeps the
 /// rest, to the end (or from the start) of the paragraph its other end is in. A reply's own range
 /// deleted leaves the reply in its thread. Only the blocks the edit changed are read.
-pub(crate) fn follow_comment_ranges(s: &mut Session, before: &kition_doc_doc::Document) {
+pub(crate) fn follow_comment_ranges(s: &mut Session, before: &kition_doc_doc::Document, decided: bool) {
     if s.doc.comments.is_empty() {
         return;
     }
@@ -481,7 +487,9 @@ pub(crate) fn follow_comment_ranges(s: &mut Session, before: &kition_doc_doc::Do
     if gone.is_empty() {
         return;
     }
-    let _ = delete_threads(s, gone);
+    // Who decides on a change says nothing of what was said about its text: a passage moved while
+    // tracking took its comments along, and they are not lost with the move.
+    let _ = if decided { remove_anchors(s, &gone) } else { delete_threads(s, gone) };
 }
 
 /// Deletes comments `gone` whose text went: a thread with its replies; a reply's own range only

@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-comment-kept-when-a-move-is-rejected
+feature: doc.review.comments
+intent: >-
+  Commented text moved while changes are tracked, and the move rejected (or a tracked deletion of
+  commented text accepted). The thread stays with its replies, without a place in the text (orphaned),
+  in the document and in a .docx. One undo brings the text, the
+  comment on it and its replies back. Text a person deletes outright takes its thread along, as before.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: moved_stories
+      filter: a_decided_change_leaves_the_threads_of_the_text_that_went
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-29"
