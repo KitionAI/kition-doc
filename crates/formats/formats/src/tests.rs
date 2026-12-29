@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use kition_doc_doc::para::InlineObject;
-use kition_doc_doc::{Align, Block, CharProps, Document, Paragraph, Table, para_block};
+use kition_doc_doc::para::{InlineObject, NoteKind};
+use kition_doc_doc::{Align, Block, CharProps, Document, Paragraph, PartKind, Table, para_block};
 
 use crate::model::{self, FBlock, Kind};
 use crate::{export, import};
@@ -115,6 +115,122 @@ fn para_texts(doc: &Document) -> Vec<String> {
     let mut v = Vec::new();
     walk(&flat(doc), &mut v);
     v
+}
+
+/// The notes were left out: neither their marks nor what they say was in the file.
+#[test]
+fn the_notes_of_a_text_stand_below_it() {
+    let mut d = Document::new();
+    let mut note = |kind, custom: &str, text: &str| {
+        let part = if kind == NoteKind::Footnote { PartKind::Footnote } else { PartKind::Endnote };
+        let id = d.add_part(part, Vec::new());
+        let mark = InlineObject::NoteRef { kind, id, custom: custom.into() };
+        let mut said = Paragraph::new();
+        said.insert_object(0, mark.clone(), &CharProps::default()).unwrap();
+        said.insert_text(said.len(), &format!(" {text}"), &CharProps::default()).unwrap();
+        d.parts.get_mut(&id).unwrap().blocks = vec![para_block(said)];
+        mark
+    };
+    let marks = [
+        note(NoteKind::Endnote, "", "at the end"),
+        note(NoteKind::Footnote, "", "in the text"),
+        note(NoteKind::Footnote, "", "in a cell"),
+        note(NoteKind::Footnote, "*", "its own mark"),
+    ];
+    // Not referred to: no part of the text.
+    note(NoteKind::Footnote, "", "of nothing");
+    let said = |text: &str, marks: &[&InlineObject]| {
+        let mut p = Paragraph::with_text(text, CharProps::default());
+        for mark in marks {
+            p.insert_object(p.len(), (*mark).clone(), &CharProps::default()).unwrap();
+        }
+        vec![para_block(p)]
+    };
+    let mut table = Table::new(1, 1, 100.0);
+    table.rows[0].cells[0].blocks = said("cell", &[&marks[2]]);
+    d.body = said("text", &[&marks[0], &marks[1]]);
+    d.body.push(Arc::new(Block::Table(table)));
+    d.body.extend(said("last", &[&marks[3]]));
+    let html = crate::html::export(&d);
+    let at = |part: &str| html.find(part).unwrap_or_else(|| panic!("{part}: {html}"));
+    let parts = [
+        "text<sup>i1</sup>",
+        "cell<sup>2</sup>",
+        "last<sup>*</sup>",
+        "<hr>",
+        "<sup>1</sup> in the text",
+        "<sup>2</sup> in a cell",
+        "<sup>*</sup> its own mark",
+        "<sup>i</sup> at the end",
+    ];
+    assert!(parts.map(at).is_sorted(), "{html}");
+    assert!(!html.contains("of nothing"));
+    assert!(!crate::html::export(&Document::from_text("text")).contains("<hr>"));
+    let text = String::from_utf8(crate::txt::export(&d)).unwrap();
+    for part in ["text[i][1]\r\n", "[1] in the text\r\n", "[i] at the end"] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    for ext in ["md", "rtf", "odt", "tex"] {
+        let bytes = export(ext, &d).expect("handled").expect("export");
+        let back = para_texts(&import(ext, &bytes).expect("handled").unwrap()).join("\n");
+        for part in ["in the text", "in a cell", "its own mark", "at the end"] {
+            assert!(back.contains(part), "{ext}, {part}: {back}");
+        }
+    }
+}
+
+/// A file may have the mark of a note in the text only, or as plain text in the note; and a note may have
+/// a note of the other kind.
+#[test]
+fn every_note_stands_below_the_text_with_its_mark() {
+    let mut d = Document::new();
+    let note = |d: &mut Document, kind, said: Paragraph| {
+        let part = if kind == NoteKind::Footnote { PartKind::Footnote } else { PartKind::Endnote };
+        d.add_part(part, vec![para_block(said)])
+    };
+    let text = |text: &str| Paragraph::with_text(text, CharProps::default());
+    let refer = |p: &mut Paragraph, kind, id, custom: &str| {
+        p.insert_object(p.len(), InlineObject::NoteRef { kind, id, custom: custom.into() }, &CharProps::default()).unwrap();
+    };
+    let inner = note(&mut d, NoteKind::Footnote, text("of the endnote"));
+    let mut said = text("1984 at the end");
+    refer(&mut said, NoteKind::Footnote, inner, "");
+    let endnote = note(&mut d, NoteKind::Endnote, said);
+    let first = note(&mut d, NoteKind::Footnote, text("1 is the first word"));
+    let own = note(&mut d, NoteKind::Footnote, text("* by hand"));
+    let bare = note(&mut d, NoteKind::Footnote, text("nothing before it"));
+    let letter = note(&mut d, NoteKind::Footnote, text("Apple"));
+    let mut raised = Paragraph::with_text("B", CharProps { bold: Some(true), ..Default::default() });
+    raised.insert_text(1, "right after it", &CharProps::default()).unwrap();
+    let raised = note(&mut d, NoteKind::Footnote, raised);
+    let mut body = text("text");
+    for (kind, id, custom) in [
+        (NoteKind::Endnote, endnote, ""),
+        (NoteKind::Footnote, first, ""),
+        (NoteKind::Footnote, own, "*"),
+        (NoteKind::Footnote, bare, "+"),
+        (NoteKind::Footnote, letter, "A"),
+        (NoteKind::Footnote, raised, "B"),
+    ] {
+        refer(&mut body, kind, id, custom);
+    }
+    d.body = vec![para_block(body)];
+    let html = crate::html::export(&d);
+    let below = html.split_once("<hr>").unwrap_or_else(|| panic!("{html}")).1;
+    let parts = [
+        "<sup>1</sup> 1 is the first word",
+        ">* by hand",
+        "<sup>+</sup> nothing before it",
+        "<sup>A</sup> Apple",
+        "<strong>B</strong>right after it",
+        "<sup>6</sup> of the endnote",
+        "<sup>i</sup> 1984 at the end<sup>6</sup>",
+    ];
+    assert!(parts.map(|part| below.find(part).unwrap_or_else(|| panic!("{part}: {below}"))).is_sorted(), "{below}");
+    let text = String::from_utf8(crate::txt::export(&d)).unwrap();
+    for part in ["[1] 1 is the first word\r\n", "\n* by hand\r\n", "[+] nothing before it\r\n", "[i] 1984 at the end[6]"] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
 }
 
 fn find_para<'a>(b: &'a [FBlock], text: &str) -> Option<&'a model::Para> {

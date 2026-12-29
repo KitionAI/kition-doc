@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use kition_doc_doc::numbering::{AbstractNum, Level, ListKind, Num, levels_for};
-use kition_doc_doc::para::{InlineObject, OBJ, PAGE_BREAK, Run};
+use kition_doc_doc::para::{InlineObject, NoteKind, OBJ, PAGE_BREAK, Run};
 use kition_doc_doc::props::{Border, BorderStyle, Borders, CellProps, CharProps, NumRef, ParaProps, RowProps, Underline, VMerge, VertAlign};
 use kition_doc_doc::section::NumFormat;
 use kition_doc_doc::styles::{Style, StyleKind};
@@ -673,9 +673,97 @@ fn media_ext(key: &str, data: &[u8]) -> String {
     }
 }
 
+/// The footnotes and endnotes the text of a flow refers to.
+#[derive(Default)]
+struct Notes {
+    /// In the order of their marks.
+    marked: Vec<MarkedNote>,
+    /// Marks stand in brackets, in a format that can not raise them.
+    bracketed: bool,
+    /// The note being written, and whether its own mark came in it.
+    writing: Option<(u32, bool)>,
+}
+
+#[derive(Clone)]
+struct MarkedNote {
+    id: u32,
+    kind: NoteKind,
+    mark: String,
+    /// The mark written by hand; empty for a number.
+    custom: String,
+}
+
+impl Notes {
+    /// The mark of the note `id`, in its text and before the note itself: its own, or its number among
+    /// those of its kind.
+    fn mark(&mut self, doc: &Document, kind: NoteKind, id: u32, custom: &str) -> String {
+        if let Some((_, has_mark)) = self.writing.as_mut().filter(|(writing, _)| *writing == id) {
+            *has_mark = true;
+        }
+        if let Some(known) = self.marked.iter().find(|known| known.id == id) {
+            return known.mark.clone();
+        }
+        let number = self.marked.iter().filter(|note| note.kind == kind).count() as u32 + 1;
+        let mark = match kind {
+            _ if !custom.is_empty() => custom.to_owned(),
+            NoteKind::Footnote => doc.settings.footnote_format.format(number),
+            NoteKind::Endnote => doc.settings.endnote_format.format(number),
+        };
+        let mark = if self.bracketed { format!("[{mark}]") } else { mark };
+        self.marked.push(MarkedNote { id, kind, mark: mark.clone(), custom: custom.to_owned() });
+        mark
+    }
+
+    /// The notes as they stand below the text, after a line: the footnotes, then the endnotes.
+    fn below(mut self, doc: &Document) -> Vec<FBlock> {
+        let (mut footnotes, mut endnotes) = (Vec::new(), Vec::new());
+        let mut at = 0;
+        // A note's own text may refer to another one, which then is one more here.
+        while let Some(note) = self.marked.get(at).cloned() {
+            if let Some(part) = doc.parts.get(&note.id) {
+                let said = self.said(doc, &note, &part.blocks);
+                if note.kind == NoteKind::Footnote { footnotes.extend(said) } else { endnotes.extend(said) }
+            }
+            at += 1;
+        }
+        footnotes.extend(endnotes);
+        if !footnotes.is_empty() {
+            footnotes.insert(0, FBlock::Para(Para { kind: Kind::Rule, ..Default::default() }));
+        }
+        footnotes
+    }
+
+    /// What the note `note` says, after its mark: some files have the mark in the text only, not in the
+    /// note, and a mark written by hand may be plain text there.
+    fn said(&mut self, doc: &Document, note: &MarkedNote, blocks: &Blocks) -> Vec<FBlock> {
+        self.writing = Some((note.id, false));
+        let mut said = flow_blocks(doc, blocks, 0, self);
+        let has_mark = self.writing.take().is_some_and(|(_, has_mark)| has_mark);
+        let written = || {
+            let Some(FBlock::Para(first)) = said.first() else { return false };
+            let runs = first.inlines.iter().filter_map(|inline| if let Inline::Text(text, _) = inline { Some(text.trim()) } else { None });
+            // A run of its own, or before text; a letter for a mark is not the first one of a word.
+            let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+            let text = first.text();
+            let after = text.trim_start().strip_prefix(&note.custom);
+            runs.take(1).any(|run| run == note.custom) || after.is_some_and(|after| !(word(note.custom.chars().last()) && word(after.chars().next())))
+        };
+        if !has_mark && (note.custom.is_empty() || !written()) {
+            let mut marked = Para::default();
+            marked.push_text(&note.mark, &Fmt { sup: true, ..Default::default() });
+            marked.push_text(" ", &Fmt::default());
+            match said.first_mut() {
+                Some(FBlock::Para(p)) => p.inlines.splice(0..0, marked.inlines).for_each(drop),
+                _ => said.insert(0, FBlock::Para(marked)),
+            }
+        }
+        said
+    }
+}
+
 /// A document paragraph as flow paragraphs: a page break character inside the text ends the
 /// paragraph, and the text after it starts a new one that carries `page_break`.
-pub fn flow_paras(doc: &Document, p: &Paragraph) -> Vec<Para> {
+fn flow_paras(doc: &Document, p: &Paragraph, notes: &mut Notes) -> Vec<Para> {
     let (kind, list) = para_kind(doc, p);
     let mut done: Vec<Para> = Vec::new();
     let mut out = Para { kind, list, align: p.props.align, page_break: p.props.page_break_before.unwrap_or(false), inlines: Vec::new() };
@@ -746,6 +834,12 @@ pub fn flow_paras(doc: &Document, p: &Paragraph) -> Vec<Para> {
                     }
                     out.inlines.push(Inline::Anchor(name.clone()));
                 }
+                Some(InlineObject::NoteRef { kind, id, custom }) if doc.parts.contains_key(id) => {
+                    if !buf.is_empty() {
+                        out.push_text(&std::mem::take(&mut buf), &f);
+                    }
+                    out.push_text(&notes.mark(doc, *kind, *id, custom), &Fmt { sup: true, sub: false, ..f.clone() });
+                }
                 Some(o) => buf.push_str(o.plain_text()),
                 None => {}
             }
@@ -758,16 +852,16 @@ pub fn flow_paras(doc: &Document, p: &Paragraph) -> Vec<Para> {
     done
 }
 
-fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize) -> Vec<FBlock> {
+fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, notes: &mut Notes) -> Vec<FBlock> {
     let mut out = Vec::new();
     for b in bl {
         match &**b {
-            Block::Para(p) => out.extend(flow_paras(doc, p).into_iter().map(FBlock::Para)),
-            Block::Table(t) if depth < MAX_DEPTH => out.push(FBlock::Table(flow_table(doc, t, depth))),
+            Block::Para(p) => out.extend(flow_paras(doc, p, notes).into_iter().map(FBlock::Para)),
+            Block::Table(t) if depth < MAX_DEPTH => out.push(FBlock::Table(flow_table(doc, t, depth, notes))),
             Block::Table(t) => {
                 for r in &t.rows {
                     for c in &r.cells {
-                        out.extend(flow_blocks(doc, &c.blocks, depth));
+                        out.extend(flow_blocks(doc, &c.blocks, depth, notes));
                     }
                 }
             }
@@ -776,7 +870,7 @@ fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize) -> Vec<FBlock> {
     out
 }
 
-fn flow_table(doc: &Document, t: &Table, depth: usize) -> FTable {
+fn flow_table(doc: &Document, t: &Table, depth: usize, notes: &mut Notes) -> FTable {
     let mut rows = Vec::new();
     for (ri, r) in t.rows.iter().enumerate() {
         let header = r.props.header || (ri == 0 && t.props.look.header_row && t.rows.len() > 1);
@@ -794,7 +888,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize) -> FTable {
                 }
             }
             cells.push(Cell {
-                blocks: flow_blocks(doc, &c.blocks, depth + 1),
+                blocks: flow_blocks(doc, &c.blocks, depth + 1, notes),
                 colspan: c.span() as u32,
                 rowspan,
                 covered: c.props.vmerge == VMerge::Continue,
@@ -807,11 +901,22 @@ fn flow_table(doc: &Document, t: &Table, depth: usize) -> FTable {
     FTable { rows, widths: t.grid.clone(), borderless: false }
 }
 
-/// The document body as a flow.
+/// The document body as a flow, with the notes it refers to below it.
 pub fn from_doc(doc: &Document) -> Flow {
+    flow_of(doc, Notes::default())
+}
+
+/// [`from_doc`] for a format without raised text: the marks of the notes stand in brackets.
+pub fn from_doc_unraised(doc: &Document) -> Flow {
+    flow_of(doc, Notes { bracketed: true, ..Default::default() })
+}
+
+fn flow_of(doc: &Document, mut notes: Notes) -> Flow {
     let c = &doc.properties;
+    let mut blocks = flow_blocks(doc, &doc.body, 0, &mut notes);
+    blocks.extend(notes.below(doc));
     Flow {
-        blocks: flow_blocks(doc, &doc.body, 0),
+        blocks,
         meta: Meta {
             title: c.title.clone(),
             author: c.author.clone(),

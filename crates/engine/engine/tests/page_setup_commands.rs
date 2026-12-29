@@ -175,6 +175,28 @@ fn every_section_of_the_selection_is_turned() {
     assert_eq!(pages(&s), [(792.0, 612.0, true), (700.0, 500.0, true)]);
 }
 
+/// The section that can not take it is the last one asked: the first, which could, is as it was.
+#[test]
+fn no_section_is_changed_when_the_last_can_not_be() {
+    let mut s = session();
+    set_up(&mut s, json!({ "pageSize": { "width": 500, "height": 700 } }));
+    type_paragraphs(&mut s, &["First"]);
+    run(&mut s, "page.break", json!({ "kind": "nextPage" }));
+    run(&mut s, "text.insert", json!({ "text": "Second" }));
+    set_up(&mut s, json!({ "pageSize": { "width": 612, "height": 792 } }));
+    run(&mut s, "edit.selectAll", json!({}));
+    let papers = |s: &Session| -> Vec<_> { s.doc.sections().iter().map(|(_, x)| (x.page_width, x.page_height, x.landscape)).collect() };
+    let before = papers(&s);
+    assert_eq!(before, [(500.0, 700.0, false), (612.0, 792.0, false)]);
+    let asked = json!({ "section": { "orientation": "landscape", "pageSize": { "width": 550 } } });
+    assert!(s.run("page.pageSetup", &asked).is_err());
+    assert_eq!(papers(&s), before);
+    // The first alone takes it.
+    s.sel = kition_doc_engine::Selection::caret(kition_doc_doc::Pos::body(0, 0));
+    run(&mut s, "page.pageSetup", asked);
+    assert_eq!(papers(&s), [(550.0, 500.0, true), before[1]]);
+}
+
 /// Selects the paragraph the first section ends with.
 fn select_first_section_end(s: &mut Session) {
     let caret = kition_doc_doc::Pos::body(s.doc.sections()[0].0, 0);
@@ -328,6 +350,48 @@ fn a_header_is_of_a_section_that_shows_it() {
         [("page.borders", json!({ "kind": "box" })), ("header.insert", json!({ "text": "Top" })), ("page.linkToPrevious", json!({}))]
     {
         assert!(s.run(command, &params).is_err(), "{command}");
+    }
+}
+
+/// A header named alone, with no place in the body the caret came from, tells its section only in a
+/// document of one. Of several sections that show it the first was changed, and of one alone the page
+/// setup was refused.
+#[test]
+fn a_header_that_several_sections_show_tells_none_of_them() {
+    let sections = |s: &Session| -> Vec<_> { s.doc.sections().iter().map(|(_, x)| (*x).clone()).collect() };
+    let in_header = |s: &mut Session| {
+        let part = s.doc.sections()[0].1.headers.default.unwrap();
+        s.sel = kition_doc_engine::Selection::caret(s.doc.start_of(kition_doc_doc::StoryRef::Part(part)));
+        s.body_return = None;
+    };
+    let commands = [
+        ("page.pageSetup", json!({ "section": { "orientation": "landscape" } })),
+        ("page.margins", json!({ "preset": "narrow" })),
+        ("headerFooter.position", json!({ "header": 20 })),
+    ];
+    // The only section.
+    let mut s = session();
+    type_paragraphs(&mut s, &["First"]);
+    run(&mut s, "header.insert", json!({ "text": "Top" }));
+    for (command, params) in &commands {
+        in_header(&mut s);
+        run(&mut s, command, params.clone());
+    }
+    let only = &sections(&s)[0];
+    assert_eq!((only.page_width, only.landscape, only.header), (792.0, true, 20.0));
+    in_header(&mut s);
+    assert_eq!(paper(&run(&mut s, "page.section", json!({}))), (792.0, 612.0, "landscape"));
+    // A header of the first section that the second shows too: neither is changed, nor told as the one.
+    run(&mut s, "header.close", json!({}));
+    s.sel = kition_doc_engine::Selection::caret(kition_doc_doc::Pos::body(0, 5));
+    run(&mut s, "page.break", json!({ "kind": "nextPage" }));
+    run(&mut s, "text.insert", json!({ "text": "Second" }));
+    let before = sections(&s);
+    assert_eq!(before.len(), 2);
+    for (command, params) in commands.iter().chain(&[("page.section", json!({})), ("page.pageSetup", json!({}))]) {
+        in_header(&mut s);
+        assert!(s.run(command, params).is_err(), "{command}");
+        assert_eq!(sections(&s), before, "{command}");
     }
 }
 

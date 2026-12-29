@@ -181,3 +181,36 @@ fn formatted_text_inside_a_control_stays_inside_one_control_after_save() {
     let d = reopened(&s.doc);
     assert_eq!(content_text(&d, &controls(&d)[0].place), "AB");
 }
+
+/// Text copied to another program lost its footnotes: the HTML beside it had neither the mark nor
+/// what the note says.
+#[test]
+fn copied_text_takes_its_footnotes_along() {
+    let mut s = Session::new(Document::from_text("First\nSecond\nThird"));
+    for (block, note) in [(0, "of the first"), (1, "of the second")] {
+        s.sel = kition_doc_engine::Selection::caret(s.doc.clamp(&Pos::body(block, usize::MAX)));
+        s.run("footnote.insert", &json!({ "text": note })).unwrap();
+    }
+    let copied = |s: &mut Session, block: usize| {
+        s.sel = kition_doc_engine::Selection { anchor: Pos::body(block, 0), focus: s.doc.clamp(&Pos::body(block, usize::MAX)) };
+        let copied = s.run("edit.copy", &json!({})).unwrap();
+        (copied["text"].as_str().unwrap().to_owned(), copied["html"].as_str().unwrap().to_owned())
+    };
+    let (text, html) = copied(&mut s, 1);
+    assert_eq!(text, "Second");
+    assert!(html.contains("Second") && html.matches("<sup>1</sup>").count() == 2 && html.contains("of the second"), "{html}");
+    assert!(!html.contains("of the first"), "{html}");
+    let (_, html) = copied(&mut s, 2);
+    assert!(html.contains("Third") && !html.contains("<sup>") && !html.contains("<hr>"), "{html}");
+    // A part of what a note says is that part alone, also with the note's own mark before it.
+    s.sel = kition_doc_engine::Selection::caret(s.doc.clamp(&Pos::body(2, usize::MAX)));
+    s.run("footnote.insert", &json!({ "text": "One. Two." })).unwrap();
+    let part = s.doc.parts.iter().filter(|(_, part)| part.kind == PartKind::Footnote).map(|(id, _)| *id).max().unwrap();
+    let start = s.doc.start_of(StoryRef::Part(part));
+    let mut end = start.clone();
+    let said = s.doc.para_at(&start).unwrap().text.clone();
+    end.off = said.find("One.").unwrap() + "One.".len();
+    s.sel = kition_doc_engine::Selection { anchor: start, focus: end };
+    let html = s.run("edit.copy", &json!({})).unwrap()["html"].as_str().unwrap().to_owned();
+    assert!(html.contains("One.") && !html.contains("Two.") && !html.contains("<hr>"), "{html}");
+}

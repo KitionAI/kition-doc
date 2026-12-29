@@ -66,6 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
                     }
                 });
             }
+            section_block(s)?;
             s.ui_requests.push(json!({"open": "pageSetup"}));
             Ok(serde_json::to_value(sect(s)).unwrap_or(Value::Null))
         })
@@ -100,6 +101,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"format"?: "decimal|lowerRoman|upperRoman|lowerLetter|upperLetter", "start"?: n}"#),
         CommandSpec::new("page.section", "Section Properties", "Layout › Page Setup", |s, _| {
+            section_block(s)?;
             Ok(serde_json::to_value(sect(s)).unwrap_or(Value::Null))
         })
         .pure(),
@@ -165,13 +167,23 @@ pub fn selected_blocks(doc: &Document, sel: &Selection, back: Option<&Pos>) -> O
     Some((first, if last > first && at_start && (last == first + 1 || !empty_end()) { last - 1 } else { last }))
 }
 
+/// The end of the only section that shows the header or footer `part`; `None` when several do, which
+/// says nothing of the one that is meant.
+fn only_showing(doc: &Document, part: u32) -> Option<usize> {
+    let sections = doc.sections();
+    let all = |now: bool| -> Vec<usize> { (0..sections.len()).filter(|index| shows(doc, &sections, *index, part, now)).collect() };
+    let shown = Some(all(true)).filter(|shown| !shown.is_empty()).unwrap_or_else(|| all(false));
+    let [only] = shown.as_slice() else { return None };
+    sections.get(*only).map(|(end, _)| *end)
+}
+
 /// The body block that tells the section a command of one section is about. In a header or footer with
-/// no body place to go by, that of the first section that shows it.
+/// no body place to go by, that of the section that shows it, when only one does.
 pub fn block_of(doc: &Document, sel: &Selection, back: Option<&Pos>) -> Option<usize> {
     let focus_first = sel.ordered().0 == sel.focus;
     selected_blocks(doc, sel, back)
         .map(|(first, last)| if focus_first { first } else { last })
-        .or_else(|| if let StoryRef::Part(part) = sel.focus.story { showing(doc, part, None) } else { None })
+        .or_else(|| if let StoryRef::Part(part) = sel.focus.story { only_showing(doc, part) } else { None })
         .or_else(|| (doc.sections().len() == 1).then_some(0))
 }
 
@@ -192,7 +204,7 @@ pub(crate) fn place_left(s: &Session) -> Pos {
 }
 
 fn in_no_section() -> CmdError {
-    CmdError::Params("the selection is in no section: put the caret in the body, or open the header or footer from it".into())
+    CmdError::Params("the selection does not tell the section: put the caret in the body, or open the header or footer from it".into())
 }
 
 pub fn sect(s: &Session) -> SectionProps {
@@ -200,10 +212,12 @@ pub fn sect(s: &Session) -> SectionProps {
     s.doc.sections().get(i).map(|(_, x)| (*x).clone()).unwrap_or_default()
 }
 
-/// The section(s) of the selection, each by the block it ends with.
+/// The section(s) of the selection, each by the block it ends with. With no body place to go by, only
+/// a document of one section tells which.
 fn selected_sections(s: &Session) -> Result<Vec<usize>, CmdError> {
-    let (i0, i1) = selected_blocks(&s.doc, &s.sel, s.body_return.as_ref()).ok_or_else(in_no_section)?;
     let ends: Vec<usize> = s.doc.sections().iter().map(|(e, _)| *e).collect();
+    let (i0, i1) =
+        selected_blocks(&s.doc, &s.sel, s.body_return.as_ref()).or_else(|| (ends.len() == 1).then_some((0, 0))).ok_or_else(in_no_section)?;
     let first = ends.iter().position(|e| i0 <= *e).unwrap_or(0);
     let last = ends.iter().position(|e| i1 <= *e).unwrap_or(first);
     Ok((first..=last).map(|k| ends.get(k).copied().unwrap_or(0)).collect())

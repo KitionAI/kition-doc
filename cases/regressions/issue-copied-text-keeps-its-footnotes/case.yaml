@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-copied-text-keeps-its-footnotes
+feature: doc.edit.clipboard
+intent: >-
+  Text copied to another program has the marks of its footnotes and endnotes, and the notes below
+  it. The HTML of a copy left them out, as did every text format the kit writes. A part copied from a
+  note does not bring the rest of the note.
+layer: gate
+dimension: data-safety
+source: { kind: synthetic, from: crates/engine/engine/tests/imported_stories.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: imported_stories, filter: copied_text_takes_its_footnotes_along }
+  - cargo-test: { package: kition-doc-formats, filter: the_notes_of_a_text_stand_below_it }
+  - cargo-test: { package: kition-doc-formats, filter: every_note_stands_below_the_text_with_its_mark }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 180

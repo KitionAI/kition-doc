@@ -50,6 +50,18 @@ fn exports_one_page_as_a_png_at_a_scale() {
     assert_eq!(double["pixelWidth"].as_u64(), Some(1224), "2 pixels per point by default");
 }
 
+/// A page set up as landscape came out upright: the exported file has the paper turned.
+#[test]
+fn exports_a_landscape_page_on_its_side() {
+    let mut doc = document();
+    doc.execute("page.pageSetup", json!({ "section": { "orientation": "landscape" } })).unwrap();
+    let pdf = String::from_utf8_lossy(&bytes(&doc.execute("file.export", json!({ "format": "pdf" })).unwrap())).into_owned();
+    let boxes: Vec<&str> = pdf.split("/MediaBox").skip(1).filter_map(|rest| rest.split_once('[')?.1.split(']').next()).map(str::trim).collect();
+    assert_eq!(boxes, ["0 0 792 612"]);
+    let png = doc.execute("file.export", json!({ "format": "png", "scale": 1 })).unwrap();
+    assert_eq!((png["pixelWidth"].as_u64(), png["pixelHeight"].as_u64()), (Some(792), Some(612)));
+}
+
 #[test]
 fn refuses_a_format_or_page_it_cannot_write() {
     let mut doc = document();

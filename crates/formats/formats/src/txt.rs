@@ -7,7 +7,7 @@ use kition_doc_doc::Document;
 
 pub use kition_doc_doc::encoding::cp1252;
 
-use crate::model::{FBlock, ListCounter, from_doc};
+use crate::model::{FBlock, ListCounter, from_doc_unraised};
 
 fn utf16(b: &[u8], le: bool) -> String {
     let units: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| if le { u16::from_le_bytes(*c) } else { u16::from_be_bytes(*c) }).collect();
@@ -91,7 +91,7 @@ fn blocks_text(blocks: &[FBlock], out: &mut Vec<String>, lists: &mut ListCounter
 
 /// UTF-8 text, CRLF line ends.
 pub fn export(doc: &Document) -> Vec<u8> {
-    let flow = from_doc(doc);
+    let flow = from_doc_unraised(doc);
     let mut lines = Vec::new();
     blocks_text(&flow.blocks, &mut lines, &mut ListCounter::default(), 0);
     lines.join("\r\n").into_bytes()

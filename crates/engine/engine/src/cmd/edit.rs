@@ -118,18 +118,24 @@ fn copy(s: &mut Session, _: &Value) -> CmdResult {
 }
 
 /// `frag` as an HTML document, with the session document's styles, lists and pictures (the
-/// HTML export of `formats`). Empty for a copy with no text (a picture alone pastes as the
-/// engine's own copy).
+/// HTML export of `formats`), and the notes it refers to below it, numbered from the first; text
+/// copied from a note is not that note. Empty for a copy with no text (a picture alone pastes as
+/// the engine's own copy).
 pub(crate) fn copied_html(s: &Session, frag: &Fragment) -> String {
     if s.clipboard_text.trim().is_empty() {
         return String::new();
     }
+    let mut parts = frag.parts.clone();
+    if let StoryRef::Part(copied_from) = s.sel.focus.story {
+        parts.remove(&copied_from);
+    }
     let doc = kition_doc_doc::Document {
         body: frag.blocks.iter().cloned().map(std::sync::Arc::new).collect(),
-        parts: frag.parts.clone(),
+        parts,
         styles: s.doc.styles.clone(),
         numbering: s.doc.numbering.clone(),
         media: s.doc.media.clone(),
+        settings: s.doc.settings.clone(),
         ..kition_doc_doc::Document::new()
     };
     kition_doc_formats::html::export(&doc)
