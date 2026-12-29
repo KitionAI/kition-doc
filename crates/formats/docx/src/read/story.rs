@@ -1529,8 +1529,14 @@ impl Reader<'_> {
             GraphicKind::Diagram => self.diagram_drawing_rel(gd, rels).into_iter().collect(),
         };
         let source = self.keep_embedded(g, rels, &extra)?;
-        let graphic = self.graphic(kind, gd, rels, w, h, Some(source), 0);
-        let alt = frame.child("wpg:cNvPr").and_then(|p| p.attr("descr")).unwrap_or("").to_string();
+        let named = frame.child("wpg:cNvPr");
+        // A chart's id in the document (DR2), as a shape in a group has.
+        let uid = match kind {
+            GraphicKind::Chart => named.and_then(|p| p.attr("id")).and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0),
+            GraphicKind::Diagram => 0,
+        };
+        let graphic = self.graphic(kind, gd, rels, w, h, Some(source), uid);
+        let alt = named.and_then(|p| p.attr("descr")).unwrap_or("").to_string();
         Some(InlineObject::Graphic { w, h, alt, float: Float::default(), graphic })
     }
 

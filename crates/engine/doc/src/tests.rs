@@ -576,3 +576,36 @@ fn a_new_group_leaves_later_shapes_their_ids() {
         assert!(!doc.assign_object_ids());
     }
 }
+
+/// The members a file gives no id have none in a group: an ungroup had no id to answer for them.
+#[test]
+fn members_of_a_group_without_an_id_get_their_own() {
+    use para::GroupChild;
+
+    let shape = |id| {
+        let mut obj = InlineObject::new_shape(drawing::DrawingKind::Shape, drawing::rect(), 10.0, 10.0);
+        obj.set_tool_uid(id);
+        obj
+    };
+    let chart = InlineObject::Graphic {
+        w: 10.0,
+        h: 10.0,
+        alt: String::new(),
+        float: Default::default(),
+        graphic: Arc::new(graphic::Graphic { kind: graphic::GraphicKind::Chart, ..Default::default() }),
+    };
+    let children = [shape(0), shape(7), chart, InlineObject::new_image("photo.png", 10.0, 10.0), shape(0)];
+    let children = children.map(|obj| GroupChild { x: 0.0, y: 0.0, obj }).to_vec();
+    let group = InlineObject::Group { w: 20.0, h: 10.0, float: Default::default(), ch_w: 20.0, ch_h: 10.0, children, uid: 3 };
+    let mut doc = Document::new();
+    doc.insert_object(&Pos::body(0, 0), shape(0), &Default::default()).unwrap();
+    doc.insert_object(&Pos::body(0, 0), group, &Default::default()).unwrap();
+    assert!(doc.assign_object_ids());
+    let objects = doc.numbered();
+    let InlineObject::Group { uid, children, .. } = objects[0].1 else { panic!() };
+    let members: Vec<u32> = children.iter().map(|c| c.obj.tool_uid().unwrap()).collect();
+    assert_eq!((*uid, members[1]), (3, 7), "a file's ids stay");
+    let all: std::collections::BTreeSet<u32> = members.iter().copied().chain([*uid, objects[1].1.tool_uid().unwrap()]).collect();
+    assert!(all.len() == 7 && !all.contains(&0), "{members:?}");
+    assert!(!doc.assign_object_ids(), "numbered once");
+}

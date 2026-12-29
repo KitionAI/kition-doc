@@ -1776,6 +1776,19 @@ mod tests {
         assert!(s.run("drawing.describe", &json!({ "ids": ["shape:2", "shape:99999"] })).is_err());
     }
 
+    /// The shapes of a group a file gives no ids: ungrouping answered none of them.
+    #[test]
+    fn ungrouping_a_files_unnumbered_shapes_answers_each() {
+        let mut s = grouped(2001, |_| 0);
+        let members = obj(&mut s, "shape:1").members.unwrap();
+        assert_eq!(members.len(), 2001);
+        let freed: Vec<String> = serde_json::from_value(s.run("drawing.ungroup", &json!({ "ids": ["shape:1"] })).unwrap()["ids"].clone()).unwrap();
+        assert_eq!(freed, members, "as the group listed them");
+        // Each of them names one shape of the document.
+        let placed: std::collections::BTreeSet<String> = s.doc.shapes().iter().map(|(_, o)| id_of(uid_of(o))).collect();
+        assert_eq!((placed.len(), placed), (2001, freed.into_iter().collect()));
+    }
+
     #[test]
     fn gradient_fills_format_describe_undo_and_reopen() {
         let mut s = session();

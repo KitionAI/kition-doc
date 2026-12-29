@@ -235,6 +235,12 @@ fn refuse_large_groups(doc: &Document) -> Result<(), DocxError> {
     Ok(())
 }
 
+/// The ids of `o` and of its members, when it is a group (0: not given yet).
+fn tool_ids(o: &InlineObject) -> impl Iterator<Item = u32> {
+    let members = if let InlineObject::Group { children, .. } = o { children.as_slice() } else { &[] };
+    o.tool_uid().into_iter().chain(members.iter().filter_map(|c| c.obj.tool_uid()))
+}
+
 fn package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     refuse_large_groups(doc)?;
     let alone = Beside { macros: flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true, styles: true };
@@ -324,7 +330,7 @@ fn write_package(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, 
         first_bookmark: if beside.last_change == 0 { 0 } else { beside.last_change.saturating_add(1) },
         next_rev_id: beside.last_change,
         docpr: beside.last_drawing,
-        shape_ids: doc.numbered().into_iter().filter_map(|(_, o)| o.tool_uid().filter(|u| *u > 0)).collect(),
+        shape_ids: doc.numbered().into_iter().flat_map(|(_, o)| tool_ids(o)).filter(|u| *u > 0).collect(),
         z: STACK_BASE,
         footnotes: Vec::new(),
         endnotes: Vec::new(),

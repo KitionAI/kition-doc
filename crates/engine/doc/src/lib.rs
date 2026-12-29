@@ -1906,7 +1906,8 @@ impl Document {
     /// Gives every drawing object and picture without an id, or with an id an earlier one (in
     /// story order) already has, a free id (Kit Harness Protocol `KitDrawing
     /// 1.0` DR2: copies get new ids; a file's `wp:docPr/@id` repeated is repaired the same way on
-    /// every read). Equations, which OMML keeps no id for, are numbered by their place among the
+    /// every read). The members of a group without an id get one too: ungrouped, they are objects of
+    /// their own. Equations, which OMML keeps no id for, are numbered by their place among the
     /// document's equations: the k-th is [`EQUATION_IDS`] + k (past any number a drawing has), so
     /// one file reads with the same numbers every time and the document in memory has the
     /// numbers its save reads back with. Answers whether it changed anything.
@@ -1951,16 +1952,23 @@ impl Document {
             }
             wanted.push((pos.clone(), fresh(&mut seen)));
         }
-        // A picture in a group is numbered after them, so that what a file gives it takes no one's id.
-        let mut pictures: Vec<(Pos, usize, u32)> = Vec::new();
+        // A member of a group is numbered after them, so that what a file gives a picture takes no one's
+        // id: a drawing object without an id, and a picture without one of its own.
+        let mut in_groups: Vec<(Pos, Vec<(usize, u32)>)> = Vec::new();
         for (pos, o) in self.shapes() {
             let InlineObject::Group { children, .. } = o else { continue };
+            let mut ids = Vec::new();
             for (at, child) in children.iter().enumerate() {
-                let InlineObject::Image { uid, .. } = &child.obj else { continue };
-                if *uid != 0 && seen.insert(*uid) {
-                    continue;
+                let has_its_own = match &child.obj {
+                    InlineObject::Image { uid, .. } => *uid != 0 && seen.insert(*uid),
+                    obj => obj.object_uid() != Some(0),
+                };
+                if !has_its_own {
+                    ids.push((at, fresh(&mut seen)));
                 }
-                pictures.push((pos.clone(), at, fresh(&mut seen)));
+            }
+            if !ids.is_empty() {
+                in_groups.push((pos, ids));
             }
         }
         let mut k = EQUATION_IDS;
@@ -1975,12 +1983,15 @@ impl Document {
             }
         }
         let mut changed = false;
-        for (pos, at, uid) in pictures {
+        for (pos, ids) in in_groups {
             if let Ok(para) = self.para_mut(pos.story, &pos.path)
                 && let Some(InlineObject::Group { children, .. }) = para.object_at_mut(pos.off)
-                && let Some(child) = children.get_mut(at)
             {
-                child.obj.set_tool_uid(uid);
+                for (at, uid) in ids {
+                    if let Some(child) = children.get_mut(at) {
+                        child.obj.set_tool_uid(uid);
+                    }
+                }
                 para.touch();
                 changed = true;
             }

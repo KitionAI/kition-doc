@@ -1167,6 +1167,7 @@ fn chart_inside_a_group_round_trips_with_its_parts() {
     let InlineObject::Graphic { w: w2, graphic: g2, .. } = &again[1].obj else { panic!("{:?}", again[1].obj) };
     assert_eq!((again[1].x, *w2), (72.0, 216.0));
     assert!(g2.items == graphic.items && g2.source.is_some());
+    assert_eq!((graphic.uid, g2.uid), (2, 2), "the chart has the id the file gives it, and keeps it");
 }
 
 #[test]

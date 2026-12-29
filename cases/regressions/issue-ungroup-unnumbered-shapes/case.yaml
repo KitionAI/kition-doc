@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-ungroup-unnumbered-shapes
+feature: doc.drawing.objects
+intent: >-
+  A file may give the shapes of a group no ids. They have ids of their own once the document is open,
+  so describing the group lists each of them and ungrouping it answers each.
+layer: gate
+dimension: ai
+source:
+  kind: probe
+  from: the review before launch (2026-12-28)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: ungrouping_a_files_unnumbered_shapes_answers_each
+  - cargo-test:
+      package: kition-doc-doc
+      filter: members_of_a_group_without_an_id_get_their_own
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-12-28"

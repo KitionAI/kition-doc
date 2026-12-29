@@ -4,6 +4,8 @@
 
 - Grouping objects that together have more than 20,000 shapes is refused, and they stay as they are. Saving left out the
   shapes past the limit.
+- Describing the shapes of a large group no longer takes minutes, and shapes a file gives no ids have them once it is open:
+  ungrouping answers each.
 
 ## 0.2.2026122913
 
