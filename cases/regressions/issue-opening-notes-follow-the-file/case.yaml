@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-opening-notes-follow-the-file
+feature: doc.file.documents
+intent: >-
+  What a document says of the file it was opened from (parts that could not be read, fields and tables
+  found nested too deep) is also in the answer of `file.open`. When another program saves the file
+  while the document is open, it is what is so of the file as it is now: said where it was not before, and
+  no longer where it was.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: damaged_file
+      filter: what_is_said_of_a_file_is_of_the_file_as_it_is_now
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-29"

@@ -79,10 +79,20 @@ fn a_damaged_picture_is_said_as_the_document_opens() {
 
 /// `package` with its first paragraph after one of `most` fields, each in the result of the one before.
 fn with_nested_fields(package: &[u8], most: usize) -> Vec<u8> {
-    use std::io::{Read as _, Write as _};
     let char = |kind: &str| format!(r#"<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>"#);
     let begin = format!("{}<w:r><w:instrText>QUOTE </w:instrText></w:r>{}", char("begin"), char("separate"));
-    let fields = format!("<w:body><w:p>{}<w:r><w:t>innermost</w:t></w:r>{}</w:p>", begin.repeat(most), char("end").repeat(most));
+    beginning_with(package, &format!("<w:p>{}<w:r><w:t>innermost</w:t></w:r>{}</w:p>", begin.repeat(most), char("end").repeat(most)))
+}
+
+/// `package` with its first paragraph after a table of one cell in the cell of another, `most` in all.
+fn with_nested_tables(package: &[u8], most: usize) -> Vec<u8> {
+    let table = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc>"#;
+    beginning_with(package, &(table.repeat(most) + &"<w:p/></w:tc></w:tr></w:tbl>".repeat(most)))
+}
+
+/// `package` with `blocks` before the first paragraph of its text.
+fn beginning_with(package: &[u8], blocks: &str) -> Vec<u8> {
+    use std::io::{Read as _, Write as _};
     let mut whole = zip::ZipArchive::new(std::io::Cursor::new(package)).unwrap();
     let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     for at in 0..whole.len() {
@@ -92,7 +102,7 @@ fn with_nested_fields(package: &[u8], most: usize) -> Vec<u8> {
         if entry.name() == "word/document.xml" {
             let text = String::from_utf8(bytes).unwrap();
             assert_eq!(text.matches("<w:body>").count(), 1);
-            bytes = text.replace("<w:body>", &fields).into_bytes();
+            bytes = text.replace("<w:body>", &format!("<w:body>{blocks}")).into_bytes();
         }
         out.start_file(entry.name(), zip::write::SimpleFileOptions::default()).unwrap();
         out.write_all(&bytes).unwrap();
@@ -136,4 +146,56 @@ fn fields_nested_too_deep_are_said_as_the_document_opens() {
     let anew = DocDocument::open("Report.docx", &anew).unwrap();
     assert_eq!(anew.flattened(), json!({ "fields": 0, "tables": 0 }));
     assert!(String::from_utf8(anew.copy_as("Report.txt").unwrap()).unwrap().contains("innermost"));
+}
+
+/// Another program saves the file while the document is open: what the document says of its file is what
+/// is so of the file it has now, one way and the other, and the answer of `file.open` says the same.
+#[test]
+fn what_is_said_of_a_file_is_of_the_file_as_it_is_now() {
+    let whole = report();
+    let picture = picture_of(&whole);
+    let nested = with_nested_fields(&whole, 34);
+    let tables = with_nested_tables(&whole, 25);
+    let cases = [
+        (
+            "Report.docx",
+            whole.clone(),
+            nested,
+            json!({ "flattened": { "fields": 2, "tables": 0 } }),
+            "2 fields of the file it was opened from are deeper than the 32 levels kept",
+        ),
+        (
+            "Report.docx",
+            whole.clone(),
+            tables,
+            json!({ "flattened": { "fields": 0, "tables": 1 } }),
+            "1 table of the file it was opened from is nested too deep: at most 24 levels of tables are kept",
+        ),
+        ("Report.docx", whole.clone(), damaged(&whole, &picture), json!({ "unreadParts": [picture] }), "could not be read"),
+    ];
+    let said = |doc: &DocDocument| (doc.flattened(), doc.unread_parts());
+    for (name, plain, noted, expected, words) in cases {
+        for (first, then, is_said) in [(&plain, &noted, true), (&noted, &plain, false)] {
+            let mut doc = DocDocument::open(name, first).unwrap();
+            let fresh = DocDocument::open(name, then).unwrap();
+            assert_ne!(said(&doc), said(&fresh), "{name}");
+            assert!(doc.reconcile_reread(&fresh).unwrap());
+            assert_eq!(said(&doc), said(&fresh), "{name}");
+            assert_eq!(doc.summary().contains(words), fresh.summary().contains(words), "{}", doc.summary());
+            assert_eq!(doc.summary().contains(words), is_said, "{}", doc.summary());
+            // Of a file with nothing to say of it, nothing is said, whatever the number.
+            let any = ["deeper than", "too deep", "could not be read"].iter().any(|notice| doc.summary().contains(notice));
+            assert_eq!(any, is_said, "{}", doc.summary());
+        }
+        for (file, noted) in [(&plain, false), (&noted, true)] {
+            let mut doc = DocDocument::create("Other.docx", 0, 0).unwrap();
+            let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, file);
+            let mut answer = doc.execute("file.open", json!({ "path": name, "data": data })).unwrap();
+            let answer = answer.as_object_mut().unwrap();
+            for always in ["path", "paragraphs", "words", "encrypted"] {
+                assert!(answer.remove(always).is_some(), "{always}");
+            }
+            assert_eq!(json!(answer), if noted { expected.clone() } else { json!({}) }, "{name}");
+        }
+    }
 }

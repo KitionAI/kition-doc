@@ -1260,6 +1260,7 @@ impl KitDocument for DocDocument {
         // With what else it holds now that this build does not know.
         self.kdoc_extra.clone_from(&fresh.kdoc_extra);
         self.session().unknown_entries = fresh.kdoc_extra.len();
+        self.session().says_of_its_file_as(&fresh.session.borrow());
         // The retained KDM state follows text edits before the caret as well as paragraph moves.
         state["positions"] = Self::state_of(&self.session.borrow())["positions"].clone();
         self.restore_selection_state(&state)?;

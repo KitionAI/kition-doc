@@ -1147,6 +1147,13 @@ impl Session {
         self.typing_open = false;
     }
 
+    /// Takes over what `fresh`, the same document read again from the bytes its file has now, has to
+    /// say of that file: what could not be read of it, and what was found nested too deep.
+    pub fn says_of_its_file_as(&mut self, fresh: &Self) {
+        self.unread_parts.clone_from(&fresh.unread_parts);
+        self.flattened = fresh.flattened;
+    }
+
     /// Replace the document (open/new).
     pub fn set_document(&mut self, doc: Document) {
         // The KDM state (if the document has one) gets the new document as one change that is

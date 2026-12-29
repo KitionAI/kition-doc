@@ -389,7 +389,15 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
     if encrypted {
         s.password = password.map(crate::io::Password::new);
     }
-    Ok(json!({"path": path, "paragraphs": s.doc.paragraph_count(), "words": s.doc.word_count(), "encrypted": encrypted}))
+    let mut opened = json!({"path": path, "paragraphs": s.doc.paragraph_count(), "words": s.doc.word_count(), "encrypted": encrypted});
+    // What the document's own line and the editor say of the file, whoever opens it is told here.
+    if !s.unread_parts.is_empty() {
+        opened["unreadParts"] = json!(s.unread_parts);
+    }
+    if s.flattened != Default::default() {
+        opened["flattened"] = json!({"fields": s.flattened.fields, "tables": s.flattened.tables});
+    }
+    Ok(opened)
 }
 
 /// File › Info › Protect Document › Encrypt with Password: the password Word documents are saved

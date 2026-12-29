@@ -3150,6 +3150,44 @@
  },
  "file.open": {
   "description": "Opens a document from a path, or from base64 data named by path, with a password for encrypted files.",
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "encrypted": {
+     "type": "boolean"
+    },
+    "flattened": {
+     "additionalProperties": true,
+     "description": "how many fields and tables the reading of the file found nested too deep to be kept apart, without the fields inside a table that is itself too deep; absent when none",
+     "properties": {
+      "fields": {
+       "type": "number"
+      },
+      "tables": {
+       "type": "number"
+      }
+     },
+     "type": "object"
+    },
+    "paragraphs": {
+     "type": "number"
+    },
+    "path": {
+     "type": "string"
+    },
+    "unreadParts": {
+     "description": "the parts of a damaged file that could not be read and are not in the document; absent when none",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "words": {
+     "type": "number"
+    }
+   },
+   "type": "object"
+  },
   "params": {
    "data": {
     "description": "the file's bytes in base64",
