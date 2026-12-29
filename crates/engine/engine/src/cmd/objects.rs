@@ -1525,7 +1525,8 @@ mod tests {
         assert_eq!(all_objects(&s).len(), 2);
     }
 
-    /// Two floating groups of `members` shapes each on one page, both selected.
+    /// Two floating groups of `members` shapes each on one page, both selected, in a document opened as a
+    /// file is ([`Session::set_document`]), which is when objects get their ids.
     fn two_groups_of(members: usize) -> Session {
         use kition_doc_doc::para::{Anchor, GroupChild};
         let obj = InlineObject::new_shape(kition_doc_doc::drawing::DrawingKind::Shape, kition_doc_doc::drawing::rect(), 10.0, 10.0);
@@ -1536,7 +1537,8 @@ mod tests {
             let group = InlineObject::Group { w: 50.0, h: 50.0, float, ch_w: 50.0, ch_h: 50.0, children: children.clone(), uid: 0 };
             doc.insert_object(&Pos::body(0, 0), group, &kition_doc_doc::CharProps::default()).unwrap();
         }
-        let mut s = Session::new(doc);
+        let mut s = Session::new(kition_doc_doc::Document::new());
+        s.set_document(doc);
         let len = kition_doc_doc::para::OBJ.len_utf8();
         s.sel = Selection { anchor: Pos::body(0, 0), focus: Pos::body(0, len) };
         s.also_selected = vec![Pos::body(0, len)];
@@ -1558,13 +1560,13 @@ mod tests {
         assert_eq!(group_sizes(&s.doc), [12_000, 12_000]);
         let ids: Vec<String> = s.doc.shapes().iter().map(|(_, o)| kition_doc_doc::ids::shape(o.object_uid().unwrap())).collect();
         let refused = s.run("drawing.group", &json!({ "ids": ids })).unwrap_err().to_string();
-        assert!(refused.contains("20000"), "{refused}");
-        assert_eq!(group_sizes(&s.doc), [12_000, 12_000]);
+        assert!(refused.contains("20000") && refused.contains("24000"), "{refused}");
+        let saved = |s: &Session| group_sizes(&kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap());
+        assert_eq!((group_sizes(&s.doc), saved(&s)), (vec![12_000, 12_000], vec![12_000, 12_000]));
         // As many as a group holds are grouped, and all of them are in the saved file.
         let mut s = two_groups_of(10_000);
         s.run("arrange.group", &json!({})).unwrap();
-        assert_eq!(group_sizes(&s.doc), [20_000]);
-        assert_eq!(group_sizes(&kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap()), [20_000]);
+        assert_eq!((group_sizes(&s.doc), saved(&s)), (vec![20_000], vec![20_000]));
     }
 
     #[test]
