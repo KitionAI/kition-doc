@@ -8,6 +8,8 @@
 //! stamps the core properties) and `selection` (a file does not keep the caret).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
+use std::io::{Cursor, Read, Write};
+
 use kition_doc_kit::DocDocument;
 use kition_kit::KitDocument;
 use serde_json::{Value, json};
@@ -1841,6 +1843,58 @@ fn drawing_groups_survive_save_and_reopen() {
     let all = json!({ "ids": [kept, ids[0], ids[1], ids[2], ids[3]] });
     assert_reads_survive_save_and_reopen(&mut doc, &[("drawing.describe", all, "")], &[]);
     assert_survives_save_and_reopen(&mut doc);
+}
+
+/// A new document's file with `body` as its text.
+fn file_of(body: &str) -> Vec<u8> {
+    let package = new_document().save(None).unwrap();
+    let mut parts = zip::ZipArchive::new(Cursor::new(package)).unwrap();
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..parts.len() {
+        let mut part = parts.by_index(i).unwrap();
+        let mut bytes = Vec::new();
+        part.read_to_end(&mut bytes).unwrap();
+        if part.name() == "word/document.xml" {
+            bytes = format!(
+                r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><w:body>{body}</w:body></w:document>"#
+            )
+            .into_bytes();
+        }
+        out.start_file(part.name(), zip::write::SimpleFileOptions::default()).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    out.finish().unwrap().into_inner()
+}
+
+/// A file's group whose shapes have no ids, most of them in groups inside it: once the file is open,
+/// each has one, which `drawing.describe` lists, `drawing.ungroup` answers and the saved file keeps.
+// regressions/issue-ungroup-unnumbered-shapes
+#[test]
+fn a_files_unnumbered_grouped_shapes_have_ids_once_it_is_open() {
+    let shape = r#"<wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="127000" cy="127000"/></a:xfrm><a:prstGeom prst="rect"/></wps:spPr><wps:bodyPr/></wps:wsp>"#;
+    let inner = format!("<wpg:grpSp>{}</wpg:grpSp>", shape.repeat(20));
+    let mut doc = DocDocument::open(
+        NAME,
+        &file_of(&format!(
+            r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="1270000"/><wp:docPr id="1" name="Plan"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="1270000"/><a:chOff x="0" y="0"/><a:chExt cx="1270000" cy="1270000"/></a:xfrm></wpg:grpSpPr>{}{shape}</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#,
+            inner.repeat(2)
+        )),
+    )
+    .unwrap();
+    let ids_of = |value: &Value| -> Vec<String> { serde_json::from_value(value.clone()).unwrap() };
+    let group = described(&mut doc, "shape:1");
+    let members = ids_of(&group["members"]);
+    assert_eq!((group["kind"].clone(), members.len()), (json!("group"), 41), "{group}");
+    let freed = ids_of(&exec(&mut doc, "drawing.ungroup", json!({ "ids": ["shape:1"] }))["ids"]);
+    assert_eq!(freed, members, "as the group listed them");
+    let named = |doc: &mut DocDocument| -> Vec<(String, String)> {
+        let objects = exec(doc, "drawing.describe", json!({ "ids": freed }));
+        objects["objects"].as_array().unwrap().iter().map(|o| [&o["id"], &o["kind"]].map(|v| v.as_str().unwrap().to_owned()).into()).collect()
+    };
+    let shapes: Vec<(String, String)> = freed.iter().map(|id| (id.clone(), "shape".to_owned())).collect();
+    assert_eq!(named(&mut doc), shapes, "each names a shape of the document");
+    let mut reopened = DocDocument::open(NAME, &doc.save(None).unwrap()).unwrap();
+    assert_eq!(named(&mut reopened), shapes);
 }
 
 #[test]

@@ -18,6 +18,10 @@ steps:
   - cargo-test:
       package: kition-doc-doc
       filter: members_of_a_group_without_an_id_get_their_own
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: a_files_unnumbered_grouped_shapes_have_ids_once_it_is_open
 expected:
   - actual: exit
     compare: exit

@@ -1734,6 +1734,7 @@ mod tests {
 
     /// A document of a floating group (`shape:1`) of `members` shapes, a hundred to a row, a point
     /// apart, turned by 30 degrees; each with the id `id` gives it (0: none, as a file may leave it).
+    /// It is opened as a file is ([`Session::set_document`]), which is when objects get their ids.
     fn grouped(members: usize, id: impl Fn(usize) -> u32) -> Session {
         use kition_doc_doc::para::{Anchor, GroupChild};
         let member = |i: usize| {
@@ -1749,7 +1750,9 @@ mod tests {
         let group = InlineObject::Group { w: 200.0, h: 200.0, float, ch_w: 200.0, ch_h: 200.0, children, uid: 1 };
         let mut doc = Document::new();
         doc.insert_object(&Pos::body(0, 0), group, &CharProps::default()).unwrap();
-        Session::new(doc)
+        let mut s = Session::new(Document::new());
+        s.set_document(doc);
+        s
     }
 
     /// The members of the largest group a file has, described in one call: the group was looked
