@@ -25,7 +25,7 @@ commands:
   parity          recompute the Word feature-parity summary in docs/parity/parity-checklist.md
   render-pages <input.docx> <output-dir> <page-limit> <scale>
                   render a document's pages to PNG, with the text spans of each page
-  eval [options]  the layer: eval cases with real models (kition-sdk tools/eval-cases.mjs); only a
+  eval [options]  the layer: eval cases with real models (kition-base tools/eval-cases.mjs); only a
                   maintainer starts it: never a hook, CI or an agent on its own
 ";
 
@@ -191,13 +191,13 @@ fn cmd_ci() -> Result<(), String> {
     Ok(())
 }
 
-/// `cargo xtask eval`: the `layer: eval` cases through kition-sdk's runner (the checkout beside this one,
-/// or `KITION_SDK_DIR`). Only a maintainer starts it (docs/quality.md).
+/// `cargo xtask eval`: the `layer: eval` cases through kition-base's runner (the checkout beside this one,
+/// or `KITION_BASE_DIR`). Only a maintainer starts it (docs/quality.md).
 fn cmd_eval(args: &[&str]) -> Result<(), String> {
     let root = root();
-    let sdk = std::env::var_os("KITION_SDK_DIR").map(PathBuf::from).unwrap_or_else(|| root.join("..").join("kition-sdk"));
+    let base = std::env::var_os("KITION_BASE_DIR").map(PathBuf::from).unwrap_or_else(|| root.join("..").join("kition-base"));
     let status = Command::new("node")
-        .arg(sdk.join("tools").join("eval-cases.mjs"))
+        .arg(base.join("tools").join("eval-cases.mjs"))
         .arg("--repo")
         .arg(&root)
         .args(args)

@@ -106,10 +106,10 @@
 }
 
 /*
- * Tessera's Gallery as Tessera draws it. kit-editor's styles.css (@kition/sdk 0.5.2-stage.41,
+ * Tessera's Gallery as Tessera draws it. kit-editor's styles.css (@kition/base/editor/styles.css,
  * loaded after Tessera's) still has an old ribbon gallery on the same class names (`.kui-gallery`
  * a 60 px flex row, `.kui-gallery-item` 68–92 px wide with a border, a primary border on hover and
- * a ring when pressed) that no SDK component draws; these rules put Tessera's values back. They go
+ * a ring when pressed) that no kit-editor component draws; these rules put Tessera's values back. They go
  * when kit-editor drops its `.kui-gallery` rules.
  */
 .kui-gallery {
