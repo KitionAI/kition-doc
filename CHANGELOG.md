@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.2026122913
+
+- Changes since 0.2.2026122801.
+
 ## 0.2.2026122821
 
 - A chart draws every kind of trendline (exponential, logarithmic, polynomial and moving average too) and error bars of a

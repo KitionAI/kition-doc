@@ -177,7 +177,7 @@ two of the report's fonts are drawn with substitutes on this machine. The agent'
 
 ## Maturity
 
-Version 0.2.2026122821 · KHP 202612, conformance level `agent-ready`.
+Version 0.2.2026122913 · KHP 202612, conformance level `agent-ready`.
 
 | Works today | Partly there | Not yet |
 | --- | --- | --- |
