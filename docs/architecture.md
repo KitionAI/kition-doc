@@ -207,6 +207,10 @@ footers and the package's properties. What it does not make is kept as the file 
   as they were. Without any other (a picture, a font, the settings, the theme, the properties, custom
   XML, the parts beside the comments) the document opens, and `read_noting` names what is not in it:
   the editor says so once, as the file opens, and the document's summary says it to an agent.
+- Fields more than 32 levels deep and tables more than 24 (a control or another wrapper around a
+  table takes a quarter of a level) are not kept apart. `Names::flattened` counts those the reading finds: a table inside
+  such a table too, not the fields inside one. The editor says how many as each file
+  opens, and so does the summary where the body holds something (with an empty body it is `empty`).
 - A `.docx` carries no Kition identity and no user ids (document-data A1): the KDM state's
   `DocId` stays the state's own, a `.docx` opens as a new document each time, and the headless
   kit's `file.identity` and `file.fork` see only a `.kdoc`'s (`FileIdentity::Embedded`,

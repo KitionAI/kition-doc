@@ -38,7 +38,7 @@ import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
 import { DocAssets, completeForCopy, waitsForAssets, type AssetStore, type LeftOut, type PageAssets } from './assets'
-import { copyWithout, matchesLeft, openedElsewhere, openedWithout, wordWithout } from './leftOut'
+import { copyWithout, matchesLeft, openedElsewhere, openedWithout, tellFlattened, wordWithout } from './leftOut'
 import { SCOPE_FORMATS, exportPath, scopeBaseName, scopeParams } from './exportFile'
 import { sharedPresence, textPosition } from './presenceMarks'
 import { Collaboration } from './Collaboration'
@@ -327,6 +327,11 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       const { title, description } = openedWithout(t, names)
       toast('warning', title, description)
     }).catch(() => undefined)
+  }, [doc, t])
+  // So does one nested deeper than the document keeps: the person is told how much, once for each opening.
+  const toldFlattened = useRef(new WeakSet<object>())
+  useEffect(() => {
+    if (doc) void tellFlattened(toldFlattened.current, doc, t, (title, description) => toast('warning', title, description)).catch(() => undefined)
   }, [doc, t])
   // A font given late (src/fonts.ts) lays the document out again: the canvas draws it, and the
   // editor takes the new pages (their count, the caret) from the engine.

@@ -1,0 +1,35 @@
+format: 1
+id: regressions/issue-nesting-left-out-is-said
+feature: doc.file.docx
+intent: >-
+  A .docx with fields more than 32 levels deep, or tables more than 24, opens and says how many
+  of them the reading found: to the person in the editor, once for each file that is opened, and,
+  where its body holds something, in the line on the document an agent reads. A control around a
+  table takes a quarter of a level. A table inside one that is not kept apart is counted too; the
+  fields inside one are not. A table not kept apart is read as text, with that of every cell of it.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: malformed
+      filter: what_is_nested_too_deep_is_counted
+  - cargo-test:
+      package: kition-doc-kit
+      test: damaged_file
+      filter: fields_nested_too_deep_are_said_as_the_document_opens
+  - exec:
+      cmd: [node, --test, web/src/leftOut.test.mjs]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-29"

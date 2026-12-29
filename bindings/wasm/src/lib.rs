@@ -718,14 +718,16 @@ impl KitDocument for DocDocument {
             session.unknown_entries = file.extra.len();
             return Ok(Self { kdoc_extra: file.extra, ..Self::from_session(session).named(name) });
         }
-        let Opening { doc, unread, file, encrypted } = kition_doc_engine::io::open_file(name, bytes, password).map_err(|message| match message {
-            message if needs_password(&message) => PasswordRequired,
-            message if wrong_password(&message) => PasswordIncorrect,
-            message => Unreadable(message),
-        })?;
+        let Opening { doc, unread, flattened, file, encrypted } =
+            kition_doc_engine::io::open_file(name, bytes, password).map_err(|message| match message {
+                message if needs_password(&message) => PasswordRequired,
+                message if wrong_password(&message) => PasswordIncorrect,
+                message => Unreadable(message),
+            })?;
         let (doc, file) = files::as_saved(name, doc, file);
         let mut session = files::session(doc);
         session.unread_parts = unread;
+        session.flattened = flattened;
         session.password = password.filter(|_| encrypted).map(kition_doc_engine::io::Password::new);
         session.read_from(file.numbered_as(session.doc.clone()));
         Ok(Self::from_session(session).named(name))
@@ -826,9 +828,10 @@ impl KitDocument for DocDocument {
         areas.last().map_or(2.0 * MARGIN + 792.0, |area| area.y + area.h + MARGIN).round() as u32
     }
 
-    /// What is in the document: its pages and words, `empty` with no text and no object in the body.
-    /// Then what could not be read of the file it was opened from, and the pictures its file lacks
-    /// (`left_out`): an agent reads this line in the answers to an open and a save.
+    /// What is in the document: `empty` and nothing more with no text and no object in the body, else
+    /// its pages and words, what could not be read of the file it was opened from or was found nested
+    /// too deep in it, and the pictures its file lacks (`left_out`): an agent reads this line in the
+    /// answers to an open and a save.
     fn summary(&self) -> String {
         let pages = self.layout().pages.len();
         let session = self.session.borrow();
@@ -839,7 +842,7 @@ impl KitDocument for DocDocument {
         let (_, words) = self.listed(&session);
         drop(session);
         let (pages, words) = (left_out::counted(pages, "page"), left_out::counted(words, "word"));
-        format!("{pages}, {words}{}{}", self.parts_not_read(), self.pictures_left_out())
+        format!("{pages}, {words}{}{}", self.parts_not_read() + &self.nested_too_deep(), self.pictures_left_out())
     }
 
     fn revision(&self) -> u64 {
@@ -1896,6 +1899,12 @@ pub mod web {
         #[wasm_bindgen(js_name = unreadParts)]
         pub fn unread_parts(&self) -> String {
             serde_json::to_string(&self.0.unread_parts()).unwrap_or_default()
+        }
+
+        /// What was found nested too deep to be kept apart in that file, as JSON: `{"fields", "tables"}`,
+        /// how many of each.
+        pub fn flattened(&self) -> String {
+            self.0.flattened().to_string()
         }
 
         /// The document's headings and the one the caret is under, as JSON (the navigation pane).

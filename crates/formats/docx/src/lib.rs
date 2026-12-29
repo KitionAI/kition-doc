@@ -30,7 +30,7 @@ mod xml;
 
 pub use bound::bound_controls;
 pub use crypt::{DEFAULT_SPIN_COUNT, MAX_PASSWORD_CHARS, check_password, decrypt, encrypt, encrypt_with_spin_count, is_encrypted};
-pub use names::Names;
+pub use names::{Flattened, MAX_FIELD_DEPTH, Names};
 pub use over::{Named, reread, write_over};
 pub use package::{KeptPart, PEOPLE_PART, kept_part_info};
 pub use read::{chart_edited, chart_part, chart_part_items, check_repeated_body, read, stored_chart};

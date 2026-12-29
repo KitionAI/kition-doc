@@ -82,6 +82,8 @@ pub(crate) struct Reader<'p> {
     unread: Vec<(&'static str, String, DocxError)>,
     /// Whether the document has marks of a comment its comments part does not have.
     pub(crate) lost_comments: bool,
+    /// What was found nested too deep to be kept apart.
+    pub(crate) flattened: crate::names::Flattened,
     /// The first limit that would leave content out of the document.
     content_limit: Option<String>,
 }
@@ -154,6 +156,7 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
         links: Vec::new(),
         unread: Vec::new(),
         lost_comments: false,
+        flattened: Default::default(),
         content_limit: None,
     };
     r.pc.major_font = r.doc.major_font().to_owned();
@@ -311,6 +314,7 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
         comments: r.comment_map.iter().map(|(number, id)| (*id, number.clone())).collect(),
         normal: r.pc.alias.iter().find(|(_, is)| *is == "Normal").map(|(id, _)| id.clone()),
         mentions: skip.into_iter().next(),
+        flattened: r.flattened,
         ..Names::default()
     };
     if !r.embedded.parts.is_empty() {

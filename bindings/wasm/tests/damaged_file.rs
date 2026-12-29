@@ -76,3 +76,64 @@ fn a_damaged_picture_is_said_as_the_document_opens() {
         assert!(!saved.summary().contains("could not be read"), "{}", saved.summary());
     }
 }
+
+/// `package` with its first paragraph after one of `most` fields, each in the result of the one before.
+fn with_nested_fields(package: &[u8], most: usize) -> Vec<u8> {
+    use std::io::{Read as _, Write as _};
+    let char = |kind: &str| format!(r#"<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>"#);
+    let begin = format!("{}<w:r><w:instrText>QUOTE </w:instrText></w:r>{}", char("begin"), char("separate"));
+    let fields = format!("<w:body><w:p>{}<w:r><w:t>innermost</w:t></w:r>{}</w:p>", begin.repeat(most), char("end").repeat(most));
+    let mut whole = zip::ZipArchive::new(std::io::Cursor::new(package)).unwrap();
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for at in 0..whole.len() {
+        let mut entry = whole.by_index(at).unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        if entry.name() == "word/document.xml" {
+            let text = String::from_utf8(bytes).unwrap();
+            assert_eq!(text.matches("<w:body>").count(), 1);
+            bytes = text.replace("<w:body>", &fields).into_bytes();
+        }
+        out.start_file(entry.name(), zip::write::SimpleFileOptions::default()).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    out.finish().unwrap().into_inner()
+}
+
+/// A file with fields nested deeper than a document keeps opens, and says how many were found. Nothing
+/// of the file is called damaged.
+#[test]
+fn fields_nested_too_deep_are_said_as_the_document_opens() {
+    let whole = report();
+    let fits = DocDocument::open("Report.docx", &with_nested_fields(&whole, 32)).unwrap();
+    assert_eq!(fits.flattened(), json!({ "fields": 0, "tables": 0 }));
+    assert!(!fits.summary().contains("deeper"), "{}", fits.summary());
+
+    let state = DocDocument::open("Report.docx", &whole).unwrap().snapshot().unwrap();
+    let file = with_nested_fields(&whole, 34);
+    let with_state = DocDocument::open_with_kdm_state_keeping("Report.docx", &file, &state, &[], false).unwrap();
+    let mut by_command = DocDocument::create("Other.docx", 0, 0).unwrap();
+    let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &file);
+    by_command.execute("file.open", json!({ "path": "Report.docx", "data": data })).unwrap();
+    for doc in [&with_state, &DocDocument::open("Report.docx", &file).unwrap(), &by_command] {
+        assert_eq!(doc.flattened(), json!({ "fields": 2, "tables": 0 }));
+        assert_eq!(doc.unread_parts(), Vec::<String>::new());
+        let said = doc.summary();
+        assert!(said.contains("2 fields of the file it was opened from are deeper than the 32 levels kept"), "{said}");
+        assert!(String::from_utf8(doc.copy_as("Report.txt").unwrap()).unwrap().contains("innermost"));
+    }
+    // Saved over the file, what nobody changed is in it as it was, the first paragraph with its fields too,
+    // also where the file was opened with the state its host kept of it.
+    for mut doc in [DocDocument::open("Report.docx", &file).unwrap(), with_state, by_command] {
+        doc.execute("caret.docEnd", json!({})).unwrap();
+        doc.execute("text.insert", json!({ "text": " Still here." })).unwrap();
+        let saved = DocDocument::open("Report.docx", &doc.save(Some("Report.docx")).unwrap()).unwrap();
+        assert_eq!(saved.flattened(), json!({ "fields": 2, "tables": 0 }));
+        assert!(String::from_utf8(saved.copy_as("Report.txt").unwrap()).unwrap().contains("Still here."));
+    }
+    // Written anew, the file is as the document is: nothing in it is too deep.
+    let anew = kition_doc_engine::io::save_bytes("Report.docx", &kition_doc_engine::io::open_bytes("Report.docx", &file).unwrap()).unwrap();
+    let anew = DocDocument::open("Report.docx", &anew).unwrap();
+    assert_eq!(anew.flattened(), json!({ "fields": 0, "tables": 0 }));
+    assert!(String::from_utf8(anew.copy_as("Report.txt").unwrap()).unwrap().contains("innermost"));
+}

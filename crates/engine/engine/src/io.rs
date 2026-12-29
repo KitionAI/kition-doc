@@ -4,6 +4,8 @@ use kition_doc_doc::Document;
 
 use crate::opened::Opened;
 
+pub use kition_doc_docx::MAX_FIELD_DEPTH;
+
 /// Formats Kition Doc opens.
 pub const OPEN_EXTS: &[&str] = &[
     "docx",
@@ -109,6 +111,8 @@ pub struct Opening {
     /// The names of the parts of a Word package that could not be read and are not in the document
     /// ([`kition_doc_docx::read_noting`]).
     pub unread: Vec<String>,
+    /// What was found nested too deep to be kept apart in a Word package.
+    pub flattened: kition_doc_docx::Flattened,
     /// It was encrypted with a password.
     pub encrypted: bool,
     /// The file, for a save to go over ([`Opened::write`]).
@@ -125,8 +129,9 @@ pub fn open_file(name: &str, bytes: &[u8], password: Option<&str>) -> Result<Ope
         if encrypted { std::borrow::Cow::Owned(kition_doc_docx::decrypt(bytes, password).map_err(|e| e.to_string())?) } else { bytes.into() };
     let (mut doc, unread, names) = kition_doc_docx::read_named(&package).map_err(|e| e.to_string())?;
     doc.ensure_nonempty();
+    let flattened = names.flattened();
     let file = Opened::read(&package, names, doc.clone());
-    Ok(Opening { doc, unread, encrypted, file })
+    Ok(Opening { doc, unread, flattened, encrypted, file })
 }
 
 /// [`open_bytes`] for a file that may be password-protected: a Word document encrypted with a

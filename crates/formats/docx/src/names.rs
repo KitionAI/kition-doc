@@ -10,6 +10,20 @@ use kition_doc_doc::{Block, Blocks, Document};
 
 use crate::Flavor;
 
+/// How much the reading of a file found nested deeper than Kition Doc keeps apart. The fields inside
+/// a table that is itself too deep are not looked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Flattened {
+    /// Fields inside [`MAX_FIELD_DEPTH`] others.
+    pub fields: usize,
+    /// Tables read as text, with those inside them. At most [`kition_doc_doc::MAX_TABLE_DEPTH`] levels are
+    /// kept: a control or another wrapper around a table takes a quarter of one.
+    pub tables: usize,
+}
+
+/// Deepest field nesting a file is read with.
+pub const MAX_FIELD_DEPTH: usize = 32;
+
 /// The names of one file. Those of a document read from no file are empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Names {
@@ -41,12 +55,19 @@ pub struct Names {
     /// that are bound to nothing there any more ([`crate::bound`]).
     pub(crate) filled: BTreeSet<u32>,
     pub(crate) freed: BTreeSet<u32>,
+    /// What the reading of the file found nested too deep to be kept apart.
+    pub(crate) flattened: Flattened,
 }
 
 impl Names {
     /// The kind of file these are of.
     pub fn flavor(&self) -> Flavor {
         self.flavor
+    }
+
+    /// What the reading of the file found nested too deep to be kept apart.
+    pub fn flattened(&self) -> Flattened {
+        self.flattened
     }
 
     /// The number of the footnote (or endnote) `part`: the file's, or the next no note has.

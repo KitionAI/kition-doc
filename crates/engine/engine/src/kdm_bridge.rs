@@ -630,6 +630,7 @@ impl Session {
         let file_core = loaded.as_ref().map(|doc| doc.properties.clone());
         let mut is_file = true;
         let word_package = names.is_some();
+        let flattened = names.as_ref().map(|names| names.flattened()).unwrap_or_default();
         let opened = loaded.as_ref().zip(names).map(|(doc, names)| Opened::read(file, names, doc.clone())).unwrap_or_default();
         if let Some(mut doc) = loaded {
             let mut unstamped = doc.clone();
@@ -658,6 +659,7 @@ impl Session {
         }
         self.attach(kdm);
         self.unread_parts = unread;
+        self.flattened = flattened;
         // The file's save stamp is the last save's: saving with nothing new writes it again.
         if let Some(core) = file_core {
             let mut saved = self.doc.clone();

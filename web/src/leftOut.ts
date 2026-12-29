@@ -69,6 +69,24 @@ export function matchesLeft(t: Strings, answer: { count?: unknown; remaining?: u
   return { title: t(remaining === 1 ? 'matchLeft' : 'matchesLeft', { count: remaining }), description: t('matchesLeftWhy') }
 }
 
+/** The notice as a file opens with fields or tables found nested too deep to be kept apart: how many, and the limit. Nothing without any. */
+export function openedFlattened(t: Strings, { fields = 0, tables = 0 }: { fields?: number; tables?: number }) {
+  if (!fields && !tables) return null
+  const what = [
+    ...(fields ? [t(fields === 1 ? 'nestedField' : 'nestedFields', { count: fields })] : []),
+    ...(tables ? [t(tables === 1 ? 'nestedTable' : 'nestedTables', { count: tables })] : []),
+  ]
+  return { title: t('nestedTooDeep'), description: what.join(' ') }
+}
+
+/** Tells the person of `doc` as it opens, once: another opening, of the same file too, is another document. `told`: those told of. */
+export async function tellFlattened(told: WeakSet<object>, doc: { invoke<T>(name: string): Promise<T> }, t: Strings, tell: (title: string, description: string) => void) {
+  const notice = openedFlattened(t, JSON.parse(await doc.invoke<string>('flattened')) as { fields: number; tables: number })
+  if (!notice || told.has(doc)) return
+  told.add(doc)
+  tell(notice.title, notice.description)
+}
+
 /** What the parts of a file hold, by their names: the first that fits. */
 const PARTS: Array<[RegExp, string]> = [
   [/\/fonts\//, 'damagedFonts'],

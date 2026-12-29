@@ -160,6 +160,27 @@ impl DocDocument {
         format!("; the file it was opened from was damaged: {parts} of it could not be read and {are} not in the document ({})", names.join(", "))
     }
 
+    /// What was found nested too deep to be kept apart in the file the document was opened from:
+    /// `{"fields", "tables"}`, how many of each.
+    pub fn flattened(&self) -> Value {
+        let of = self.session.borrow().flattened;
+        json!({ "fields": of.fields, "tables": of.tables })
+    }
+
+    /// In the one line on the document: what was found nested too deep to be kept apart in its file, with
+    /// the limit. Nothing when nothing was. (The line on a document with an empty body is `empty` alone.)
+    pub(crate) fn nested_too_deep(&self) -> String {
+        use kition_doc_engine::io::MAX_FIELD_DEPTH;
+        let of = self.session.borrow().flattened;
+        let said = |n: usize, one: &str, how: String| match n {
+            0 => String::new(),
+            n => format!("; {} of the file it was opened from {} {how}", counted(n, one), if n == 1 { "is" } else { "are" }),
+        };
+        // Controls around tables take some of the levels, so fewer tables may be kept.
+        let tables = format!("nested too deep: at most {} levels of tables are kept", kition_doc_doc::MAX_TABLE_DEPTH);
+        said(of.fields, "field", format!("deeper than the {MAX_FIELD_DEPTH} levels kept")) + &said(of.tables, "table", tables)
+    }
+
     /// The end of the one line on the document: the pictures its file lacks, by page. Nothing when it
     /// lacks none.
     pub(crate) fn pictures_left_out(&self) -> String {

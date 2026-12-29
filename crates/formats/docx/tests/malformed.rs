@@ -210,3 +210,64 @@ proptest! {
         let _ = read(&z);
     }
 }
+
+/// `most` fields one in the other, each with its result, in a paragraph.
+fn nested_fields(most: usize) -> String {
+    let char = |kind: &str| format!(r#"<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>"#);
+    let begin = format!(r#"{}<w:r><w:instrText>QUOTE </w:instrText></w:r>{}"#, char("begin"), char("separate"));
+    format!("<w:p>{}<w:r><w:t>innermost</w:t></w:r>{}</w:p>", begin.repeat(most), char("end").repeat(most))
+}
+
+/// The reader says how many fields and tables it finds nested deeper than a document keeps.
+#[test]
+fn what_is_nested_too_deep_is_counted() {
+    let of = |body: &str| {
+        let xml = format!("<w:document {W_NS}><w:body>{body}</w:body></w:document>");
+        let (doc, unread, names) = kition_doc_docx::read_named(&doc_zip(xml.as_bytes())).unwrap();
+        assert!(unread.is_empty(), "{unread:?}");
+        (doc, names.flattened())
+    };
+    let tables =
+        |n: usize| format!("{}<w:p><w:r><w:t>innermost</w:t></w:r></w:p>{}", "<w:tbl><w:tr><w:tc>".repeat(n), "</w:tc></w:tr></w:tbl>".repeat(n));
+    let count = |fields, tables| kition_doc_docx::Flattened { fields, tables };
+    // As deep as it is kept: nothing to say.
+    let (doc, said) = of(&nested_fields(kition_doc_docx::MAX_FIELD_DEPTH));
+    assert_eq!(said, count(0, 0));
+    assert!(doc.plain_text(kition_doc_doc::StoryRef::Body).contains("innermost"));
+    assert_eq!(of(&tables(kition_doc_doc::MAX_TABLE_DEPTH)).1, count(0, 0));
+    // Deeper: how many were not kept apart.
+    let (doc, said) = of(&(nested_fields(kition_doc_docx::MAX_FIELD_DEPTH + 3) + &nested_fields(2)));
+    assert_eq!(said, count(3, 0));
+    assert!(doc.plain_text(kition_doc_doc::StoryRef::Body).contains("innermost"));
+    assert_eq!(of(&tables(kition_doc_doc::MAX_TABLE_DEPTH + 1)).1, count(0, 1));
+    let (doc, said) = of(&tables(kition_doc_doc::MAX_TABLE_DEPTH + 2));
+    assert_eq!(said, count(0, 2), "a table inside one that is not kept apart is not either");
+    assert!(doc.plain_text(kition_doc_doc::StoryRef::Body).contains("innermost"));
+    // A control around a table takes a quarter of a level: with one around each, 19 tables are kept.
+    let controlled = |n: usize| {
+        let (open, close) = ("<w:sdt><w:sdtContent><w:tbl><w:tr><w:tc>".repeat(n), "</w:tc></w:tr></w:tbl></w:sdtContent></w:sdt>".repeat(n));
+        format!("{open}<w:p><w:r><w:t>innermost</w:t></w:r></w:p>{close}")
+    };
+    let kept = |doc: &kition_doc_doc::Document| {
+        let (mut depth, mut blocks) = (0, doc.body.clone());
+        while let Some(kition_doc_doc::Block::Table(t)) = blocks.first().map(|b| (**b).clone()) {
+            depth += 1;
+            blocks = t.rows[0].cells[0].blocks.clone();
+        }
+        depth
+    };
+    let (doc, said) = of(&controlled(19));
+    assert_eq!((said, kept(&doc)), (count(0, 0), 19));
+    let (doc, said) = of(&controlled(21));
+    assert_eq!((said, kept(&doc)), (count(0, 2), 19));
+    assert!(doc.plain_text(kition_doc_doc::StoryRef::Body).contains("innermost"));
+    // The text of every cell of a table read as text is there, of one merged into the cell before it too.
+    let cell = |merge: &str, text: &str| format!("<w:tc><w:tcPr>{merge}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>");
+    let merged = cell(r#"<w:hMerge w:val="restart"/>"#, "甲") + &cell("<w:hMerge/>", "乙");
+    let (open, close) = ("<w:sdt><w:sdtContent><w:tbl><w:tr>", "</w:tr></w:tbl></w:sdtContent></w:sdt>");
+    let around = (format!("{open}<w:tc>").repeat(19), format!("<w:p/></w:tc>{close}").repeat(19));
+    let (doc, said) = of(&format!("{}{open}{merged}{close}{}", around.0, around.1));
+    assert_eq!((said, kept(&doc)), (count(0, 1), 19));
+    let text = doc.plain_text(kition_doc_doc::StoryRef::Body);
+    assert!(text.contains('甲') && text.contains('乙'), "{text}");
+}

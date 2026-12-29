@@ -17,12 +17,11 @@ use kition_doc_doc::{Block, Blocks, InlineObject, MAX_TABLE_DEPTH, Paragraph, Pa
 use super::Reader;
 use super::props::{sectpr, tcpr, trpr};
 use crate::marks::{self, element};
+use crate::names::MAX_FIELD_DEPTH;
 use crate::package::{Rels, rt};
 use crate::units::{int, measure};
 use crate::xml::El;
 
-/// Deepest field nesting we track.
-const MAX_FIELD_DEPTH: usize = 32;
 /// Most text pieces and objects buffered for one field result.
 const MAX_RESULT_ITEMS: usize = 100_000;
 /// Levels of subgroups inside a drawing group.
@@ -348,6 +347,16 @@ fn clean_text(s: &str) -> String {
         .collect()
 }
 
+/// How many tables are inside `e`, at any depth (the parser bounds it).
+fn tables_in(e: &El) -> usize {
+    e.els()
+        .map(|c| match c.name.as_str() {
+            "mc:AlternateContent" => children_of_choice(c).map_or(0, tables_in),
+            name => usize::from(name == "w:tbl") + tables_in(c),
+        })
+        .sum()
+}
+
 fn children_of_choice(ac: &El) -> Option<&El> {
     // Prefer a Choice whose requirements we understand; else the Fallback; else any Choice.
     const KNOWN: &[&str] = &["wps", "wpg", "w14", "w15", "wp14", "a14", "w16se", "w16cid", "w16", "w16cex", "w16sdtdh", "v"];
@@ -391,6 +400,7 @@ impl Reader<'_> {
                 }
                 "w:tbl" => {
                     if depth / 4 >= MAX_TABLE_DEPTH {
+                        self.flattened.tables += 1 + tables_in(e);
                         out.push(para_block(Paragraph::with_text(&clean_text(&e.deep_text()), CharProps::default())));
                     } else if let Some(t) = self.read_table(sc, e, rels, depth) {
                         out.push(Arc::new(Block::Table(t)));
@@ -1018,6 +1028,7 @@ impl Reader<'_> {
     fn begin_field(&mut self, sc: &mut StoryCtx, props: CharProps, instr: String, start: &El) {
         if sc.fields.len() >= MAX_FIELD_DEPTH || sc.ignored_begins > 0 {
             sc.ignored_begins += 1;
+            self.flattened.fields += 1;
             return;
         }
         // Fields nested deeper than the cap are ignored (their content flows to the enclosing field).

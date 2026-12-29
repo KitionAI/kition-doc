@@ -370,7 +370,7 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
         return sel_result(s);
     };
     let password = p::str(v, "password");
-    let crate::io::Opening { doc, unread, encrypted, file } = if let Some(data) = p::str(v, "data") {
+    let crate::io::Opening { doc, unread, flattened, encrypted, file } = if let Some(data) = p::str(v, "data") {
         let bytes = super::insert::base64_decode(data).ok_or_else(|| super::insert::not_base64("file.open", data))?;
         crate::io::open_file(path, &bytes, password).map_err(CmdError::Failed)?
     } else {
@@ -378,6 +378,7 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
     };
     s.set_document(doc);
     s.unread_parts = unread;
+    s.flattened = flattened;
     // What it gives its paragraphs is no change to the file.
     if s.stable_ids {
         s.doc.ensure_tool_ids();

@@ -222,6 +222,8 @@ pub struct Session {
     /// The parts of the file the document was opened from that could not be read and are not in it,
     /// by name (a damaged file; [`crate::io::open_file`]).
     pub unread_parts: Vec<String>,
+    /// What was found nested too deep to be kept apart in that file.
+    pub flattened: kition_doc_docx::Flattened,
     /// How many entries of the `.kdoc` the document was read from are none this kit knows: they stay in
     /// a `.kdoc`, and no other file has them.
     pub unknown_entries: usize,
@@ -567,6 +569,7 @@ impl Session {
             read_aloud: Default::default(),
             password: None,
             unread_parts: Vec::new(),
+            flattened: Default::default(),
             unknown_entries: 0,
             opened: Default::default(),
             column: None,
@@ -1156,6 +1159,7 @@ impl Session {
         self.doc.assign_object_ids();
         self.password = None;
         self.unread_parts.clear();
+        self.flattened = Default::default();
         self.unknown_entries = 0;
         self.opened = Default::default();
         self.sel = Selection::caret(self.doc.start_of(StoryRef::Body));
@@ -1208,6 +1212,7 @@ impl Session {
             path: _,
             // Of the file opened, like its path.
             unread_parts: _,
+            flattened: _,
             unknown_entries: _,
             opened: _,
             dirty,
