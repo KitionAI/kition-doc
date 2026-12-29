@@ -1714,6 +1714,27 @@ fn word_count_leaves_text_boxes_out_until_asked() {
     assert_eq!(s.word_count(), 2);
 }
 
+/// The tick for text boxes did nothing for a selection: the answer said they were counted, and they
+/// were not.
+#[test]
+fn word_count_of_a_selection_takes_its_text_boxes_when_asked() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "one two "}));
+    run(&mut s, "textBox.insert", json!({"text": "three four five"}));
+    run(&mut s, "caret.set", json!({"pos": Pos::body(0, 0)}));
+    for (counted, words) in [(true, 5), (false, 2)] {
+        run(&mut s, "caret.set", json!({"pos": Pos::body(0, 0)}));
+        let whole = run(&mut s, "file.wordCount", json!({"includeTextBoxes": counted}));
+        assert_eq!(whole["words"].as_u64(), Some(words));
+        // All of the text selected counts as the document does, in every number.
+        run(&mut s, "select.range", json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, 8 + 1)}));
+        assert_eq!(run(&mut s, "file.wordCount", json!({})), whole);
+        // Text without the box counts itself.
+        run(&mut s, "select.range", json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, 7)}));
+        assert_eq!(run(&mut s, "file.wordCount", json!({}))["words"].as_u64(), Some(2));
+    }
+}
+
 /// The laid-out area of the only text box.
 fn box_area(s: &mut Session) -> kition_doc_layout::hit::ObjectHit {
     let l = s.layout();

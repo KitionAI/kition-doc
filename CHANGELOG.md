@@ -6,6 +6,8 @@
   shapes past the limit.
 - Describing the shapes of a large group no longer takes minutes, and shapes a file gives no ids have them once it is open:
   ungrouping answers each.
+- Word Count with text boxes and notes ticked counts those in the selection too. The status bar shows words selected in a
+  text box alone while text boxes do not count.
 
 ## 0.2.2026122913
 

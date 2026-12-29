@@ -609,3 +609,33 @@ fn members_of_a_group_without_an_id_get_their_own() {
     assert!(all.len() == 7 && !all.contains(&0), "{members:?}");
     assert!(!doc.assign_object_ids(), "numbered once");
 }
+
+/// A selection counts the text boxes and notes its text holds as the document does, nested ones
+/// too, each once, and none it does not hold.
+#[test]
+fn a_selections_text_boxes_and_notes_are_counted_as_the_documents() {
+    let mut d = Document::from_text("one two\nlast");
+    let para_of = |t: &str| vec![para_block(Paragraph::with_text(t, CharProps::default()))];
+    let shape = |id| {
+        let mut obj = InlineObject::new_shape(drawing::DrawingKind::TextBox, drawing::rect(), 10.0, 10.0);
+        if let InlineObject::Shape { story, .. } = &mut obj {
+            *story = Some(id);
+        }
+        obj
+    };
+    let boxed = d.add_part(PartKind::TextBox, para_of("three four"));
+    let nested = d.add_part(PartKind::TextBox, para_of("five"));
+    let elsewhere = d.add_part(PartKind::TextBox, para_of("not selected"));
+    let note = d.add_part(PartKind::Footnote, para_of("six seven"));
+    let noted = InlineObject::NoteRef { kind: para::NoteKind::Footnote, id: note, custom: String::new() };
+    d.insert_object(&Pos::body(1, 0), shape(elsewhere), &CharProps::default()).unwrap();
+    d.insert_object(&Pos { story: StoryRef::Part(boxed), path: Path::top(0), off: 0 }, shape(nested), &CharProps::default()).unwrap();
+    d.insert_object(&Pos::body(0, 7), noted, &CharProps::default()).unwrap();
+    let end = d.insert_object(&Pos::body(0, 3), shape(boxed), &CharProps::default()).unwrap();
+    let line = d.copy_range(&Pos::body(0, 0), &Pos::body(0, d.para_at(&end).unwrap().text.len()));
+    assert_eq!((line.word_count(), line.word_count_including_notes()), (2, 7));
+    let before = d.copy_range(&Pos::body(0, 0), &Pos::body(0, 3));
+    assert_eq!(before.word_count_including_notes(), 1);
+    let all = d.body_fragment();
+    assert_eq!(all.word_count_including_notes(), d.word_count_including_notes());
+}
