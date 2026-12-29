@@ -68,6 +68,12 @@ const SHOW_REST_MS = 50
 /** How many assets go to the host, and how many come from it, at once. */
 const AT_ONCE = 6
 
+/**
+ * How long one asset takes a place among these: the host may never answer for it, and the ones after it
+ * go on then. What it says later still counts.
+ */
+const TRANSFER_MS = 20_000
+
 /** A picture refused because the host keeps no assets; its message is the person's notice. */
 export class PicturesUnavailable extends Error {
   constructor(message: string) {
@@ -121,8 +127,11 @@ function within(work: Promise<unknown>, ms: number): Promise<void> {
   })
 }
 
-/** Runs one job for an asset at a time, `AT_ONCE` together; asked again for one under way, it answers that one. */
-function handOver() {
+/**
+ * Runs one job for an asset at a time, `AT_ONCE` together, each counted for `transfer` ms at most; asked
+ * again for one under way, it answers that one.
+ */
+function handOver(transfer: number) {
   const underWay = new Map<string, Promise<void>>()
   const queued: Array<() => void> = []
   let running = 0
@@ -132,12 +141,22 @@ function handOver() {
     const job = (async () => {
       if (running >= AT_ONCE) await new Promise<void>((next) => queued.push(next))
       running++
+      let counted = true
+      const leave = () => {
+        if (!counted) return
+        counted = false
+        running--
+        queued.shift()?.()
+      }
+      const timer: unknown = setTimeout(leave, transfer)
+      // Without a browser this wait alone keeps no process open.
+      ;(timer as { unref?: () => void }).unref?.()
       try {
         await work()
       } finally {
-        running--
+        clearTimeout(timer as number)
         underWay.delete(ref)
-        queued.shift()?.()
+        leave()
       }
     })()
     underWay.set(ref, job)
@@ -151,8 +170,8 @@ function handOver() {
  */
 export class DocAssets {
   private readonly kept = new Set<string>()
-  private readonly putting = handOver()
-  private readonly getting = handOver()
+  private readonly putting: ReturnType<typeof handOver>
+  private readonly getting: ReturnType<typeof handOver>
   /** What the host last said of each asset asked for: it gave it, has none, or failed to say. */
   private readonly answers = new Map<string, 'here' | 'none' | 'failed'>()
   /** What the person was told is not here (all the document lacks, when it is not known by asset). */
@@ -176,12 +195,15 @@ export class DocAssets {
   /**
    * `wait`: how long a save may wait for pictures now. `show`: draws the document again, with the
    * bytes the engine took; called whoever asked for them, and when they came later than that.
+   * `transfer`: how long one asset the host does not answer for holds a place of the ones on their way.
    */
-  constructor(store: AssetStore, engine: AssetEngine, wait: () => number = () => PICTURES_WAIT_MS, show: () => Promise<unknown> = async () => {}) {
+  constructor(store: AssetStore, engine: AssetEngine, wait: () => number = () => PICTURES_WAIT_MS, show: () => Promise<unknown> = async () => {}, transfer = TRANSFER_MS) {
     this.store = store
     this.engine = engine
     this.wait = wait
     this.show = show
+    this.putting = handOver(transfer)
+    this.getting = handOver(transfer)
     this.left = wait()
   }
 

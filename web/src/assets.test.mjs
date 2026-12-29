@@ -270,6 +270,45 @@ test('one asset the host never answers for holds up no other', async () => {
 
 const says = (locale) => (key, params = {}) => CATALOGS[locale][key].replace(/\{(\w+)\}/g, (_, name) => String(params[name]))
 
+test('six assets the host never answers for hold up no other for long, and one that comes late counts', async () => {
+  const silent = [1, 2, 3, 4, 5, 6].map((n) => new Uint8Array([0xff, 0xd8, n]))
+  const there = new Uint8Array([0xff, 0xd8, 9])
+  const store = host()
+  await store.put(there)
+  const { get } = store
+  const late = new Map()
+  const asked = []
+  store.get = (ref) => {
+    asked.push(ref)
+    return store.objects.has(ref) ? get(ref) : new Promise((answer) => late.set(ref, answer))
+  }
+  // How often each picture was asked for.
+  const times = (refs) => [...new Set(refs)].map((ref) => [ref, refs.filter((other) => other === ref).length]).sort()
+  const once = (pictures) => pictures.map((bytes) => [refOf(bytes), 1]).sort()
+  const held = []
+  const doc = document(held, [...silent, there].map(refOf))
+  const assets = new DocAssets(store, doc, () => 60, undefined, 10)
+  assert.equal(await assets.sync(), true, 'the seventh came')
+  assert.deepEqual(held.map(refOf), [refOf(there)])
+  assert.deepEqual(times(asked), once([...silent, there]), 'each was asked for once')
+  await assets.sync()
+  assert.deepEqual(times(asked), once([...silent, there]), 'and is not asked for again while it is on its way')
+  late.get(refOf(silent[0]))({ bytes: silent[0].slice().buffer, mime: 'image/jpeg' })
+  await assets.sync()
+  assert.deepEqual(held.map(refOf), [refOf(there), refOf(silent[0])], 'and the first after all')
+  // To the store it is the same.
+  const puts = []
+  store.put = (bytes) => {
+    puts.push(refOf(bytes))
+    return bytes[2] === 7 ? Promise.resolve(refOf(bytes)) : new Promise(() => {})
+  }
+  const last = new Uint8Array([0xff, 0xd8, 7])
+  const full = document([...silent, last])
+  const stored = new DocAssets(store, full, () => 60, undefined, 10)
+  assert.deepEqual((await stored.notStored()).sort(), silent.map(refOf).sort(), 'only those it did not answer for')
+  assert.deepEqual(times(puts), once([...silent, last]), 'each was given once')
+})
+
 test('a copy that would lack a picture is refused, and says on which page it is', async () => {
   const store = host()
   await completeForCopy(new DocAssets(store, document([PNG, OTHER])), true, String)

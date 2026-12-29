@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-pictures-the-host-never-gives
+feature: doc.assets
+intent: >-
+  Pictures the host never answers for take a place among the ones on their way for 20 seconds at most,
+  to the host's store and from it: the seventh picture comes and is kept though six never do. What the
+  host says later still counts.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, --test, web/src/assets.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-29"

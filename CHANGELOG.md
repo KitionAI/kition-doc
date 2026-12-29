@@ -9,6 +9,7 @@
 - A .docx in which fields or tables are found nested deeper than Kition Doc keeps says so as it opens: how many were found, and the limit.
 - Rejecting a tracked move keeps the comments that moved with the text, with their replies. So does accepting a tracked deletion.
 - A rectangle with words in it is still a shape, not a text box, after a .docx is saved and opened again.
+- A document fetches and keeps six pictures at a time. One the app does not answer for gives its place to the next after 20 seconds, and still goes in when it comes later.
 
 ## 0.2.2026122913
 
