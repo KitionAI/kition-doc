@@ -2261,6 +2261,174 @@ async fn header_controls_rest_on_the_body_section_their_handlers_use() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// In the second section's own header, these commands rest on the second section, and not on the one
+/// of the body paragraph numbered as the header's.
+#[tokio::test]
+async fn header_controls_rest_on_the_section_that_shows_the_header() {
+    let mut doc = document();
+    let caret = |block: usize, off: usize| json!({ "anchor": { "block": block, "off": off }, "focus": { "block": block, "off": off } });
+    doc.execute("select.range", caret(1, TEXTS[1].len())).unwrap();
+    doc.execute("page.break", json!({ "kind": "continuous" })).unwrap();
+    // The caret is in the second section now.
+    let answer = doc.execute("header.insert", json!({ "text": "Head" })).unwrap();
+    let bytes = doc.save(None).unwrap();
+    let mut reopened = DocDocument::open(FILE, &bytes).unwrap();
+    let part = (0..64)
+        .find(|part| {
+            let read = reopened.execute("file.paragraph", json!({ "story": { "part": part }, "path": [0] }));
+            read.is_ok_and(|p| p["paragraph"]["text"] == "Head")
+        })
+        .unwrap_or_else(|| panic!("no header: {answer}"));
+    for command in ["headerFooter.position", "page.linkToPrevious"] {
+        for (block, conflicts) in [(3, true), (0, false)] {
+            let f = Fixture::with(Guard::Premise, &bytes);
+            let basis = f.basis().await;
+            f.colleague(&[("select.range", caret(block, 0)), ("page.margins", json!({ "left": 100 }))]);
+            let params = if command == "headerFooter.position" { json!({ "header": 36 }) } else { json!({}) };
+            let steps = json!([
+                { "command": "caret.set", "params": { "pos": { "story": { "part": part }, "path": [0], "off": 0 } } },
+                { "command": command, "params": params }
+            ]);
+            match f.run(Some(basis), steps).await {
+                Ok(answer) => assert!(!conflicts, "{command} applied after its section changed: {answer}"),
+                Err(error) if conflicts => conflict(&error, "changed"),
+                Err(error) => panic!("{command}, the other section changed: {error}"),
+            }
+            f.close().await;
+        }
+    }
+}
+
+/// The Word file `bytes` with `edit` applied to its body's XML.
+fn with_body_xml(bytes: &[u8], edit: impl Fn(String) -> String) -> Vec<u8> {
+    use std::io::{Read, Write};
+    let mut from = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut to = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for at in 0..from.len() {
+        let mut entry = from.by_index(at).unwrap();
+        let (name, mut content) = (entry.name().to_owned(), Vec::new());
+        entry.read_to_end(&mut content).unwrap();
+        if name == "word/document.xml" {
+            content = edit(String::from_utf8(content).unwrap()).into_bytes();
+        }
+        to.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        to.write_all(&content).unwrap();
+    }
+    to.finish().unwrap().into_inner()
+}
+
+/// The part of the Word file `bytes` whose first paragraph has `text`.
+fn part_with(bytes: &[u8], text: &str) -> usize {
+    let mut doc = DocDocument::open(FILE, bytes).unwrap();
+    let has = |part: &usize| {
+        let read = doc.execute("file.paragraph", json!({ "story": { "part": part }, "path": [0] }));
+        read.is_ok_and(|p| p["paragraph"]["text"].as_str().is_some_and(|its| its.contains(text)))
+    };
+    (0..64).find(has).unwrap_or_else(|| panic!("no part has {text}"))
+}
+
+/// Which section a header is of: the first page's when a section's first page has its own, the even
+/// pages' when they do, and the one the caret came from while it shows it. Another writer's change of
+/// any of these refuses the step; a footnote is of the section it is in, whatever headers there are.
+#[tokio::test]
+async fn header_controls_rest_on_what_tells_whose_the_header_is() {
+    let caret = |block: usize| json!({ "anchor": { "block": block, "off": 0 }, "focus": { "block": block, "off": 0 } });
+    let sections = |breaks: &[usize]| {
+        let mut doc = document();
+        for block in breaks {
+            let end = json!({ "block": block, "off": TEXTS[*block].len() });
+            doc.execute("select.range", json!({ "anchor": end, "focus": end })).unwrap();
+            doc.execute("page.break", json!({ "kind": "continuous" })).unwrap();
+        }
+        doc
+    };
+    let run = async |bytes: &[u8], colleague: &[(&str, Value)], steps: Value| {
+        let f = Fixture::with(Guard::Premise, bytes);
+        let basis = f.basis().await;
+        f.colleague(colleague);
+        let answer = f.run(Some(basis), steps).await;
+        f.close().await;
+        answer
+    };
+    let from = |came: usize, part: usize, command: &str, params: Value| {
+        json!([
+            { "command": "select.range", "params": caret(came) },
+            { "command": "caret.set", "params": { "pos": { "story": { "part": part }, "path": [0], "off": 0 } } },
+            { "command": command, "params": params }
+        ])
+    };
+
+    // The first section's first page has the header; the second's inherits it.
+    let mut doc = sections(&[1]);
+    doc.execute("select.range", caret(0)).unwrap();
+    doc.execute("header.insert", json!({ "text": "Head" })).unwrap();
+    for block in [0, 4] {
+        doc.execute("select.range", caret(block)).unwrap();
+        doc.execute("page.differentFirstPage", json!({ "value": true })).unwrap();
+    }
+    let first = with_body_xml(&doc.save(None).unwrap(), |xml| {
+        assert_eq!(xml.matches("w:headerReference w:type=\"default\"").count(), 1, "{xml}");
+        xml.replace("w:headerReference w:type=\"default\"", "w:headerReference w:type=\"first\"")
+    });
+    let part = part_with(&first, "Head");
+    let position = || from(0, part, "headerFooter.position", json!({ "header": 36 }));
+    run(&first, &[], position()).await.unwrap();
+    let off = [("select.range", caret(0)), ("page.differentFirstPage", json!({ "value": false }))];
+    conflict(&run(&first, &off, position()).await.unwrap_err(), "changed");
+
+    // Three sections with it, of which the second alone has a first page of its own, and shows it.
+    let mut doc = sections(&[3, 1]);
+    doc.execute("select.range", caret(0)).unwrap();
+    doc.execute("header.insert", json!({ "text": "Head" })).unwrap();
+    doc.execute("select.range", caret(3)).unwrap();
+    doc.execute("page.differentFirstPage", json!({ "value": true })).unwrap();
+    let second =
+        with_body_xml(&doc.save(None).unwrap(), |xml| xml.replace("w:headerReference w:type=\"default\"", "w:headerReference w:type=\"first\""));
+    let part = part_with(&second, "Head");
+    let position = || from(0, part, "headerFooter.position", json!({ "header": 36 }));
+    run(&second, &[], position()).await.unwrap();
+    let off = [("select.range", caret(3)), ("page.differentFirstPage", json!({ "value": false }))];
+    conflict(&run(&second, &off, position()).await.unwrap_err(), "changed");
+
+    // One header for the first section's even pages and all of the second's.
+    let mut doc = sections(&[1]);
+    doc.execute("select.range", caret(4)).unwrap();
+    doc.execute("header.insert", json!({ "text": "Head" })).unwrap();
+    doc.execute("page.differentOddEven", json!({ "value": true })).unwrap();
+    let even = with_body_xml(&doc.save(None).unwrap(), |xml| {
+        let start = xml.find("<w:headerReference ").unwrap();
+        let own = xml[start..].split_inclusive("/>").next().unwrap();
+        let section = xml[..start].find("<w:sectPr").unwrap();
+        let section = section + xml[section..].find('>').unwrap() + 1;
+        assert!(section < xml[..start].rfind("<w:sectPr").unwrap(), "the first section's: {xml}");
+        format!("{}{}{}", &xml[..section], own.replace("\"default\"", "\"even\""), &xml[section..])
+    });
+    let part = part_with(&even, "Head");
+    let position = || from(0, part, "headerFooter.position", json!({ "header": 36 }));
+    run(&even, &[], position()).await.unwrap();
+    let off = [("page.differentOddEven", json!({ "value": false }))];
+    conflict(&run(&even, &off, position()).await.unwrap_err(), "changed");
+
+    // Three sections with the first one's header, opened from the second.
+    let mut doc = sections(&[3, 1]);
+    doc.execute("select.range", caret(0)).unwrap();
+    doc.execute("header.insert", json!({ "text": "Head" })).unwrap();
+    let three = doc.save(None).unwrap();
+    let part = part_with(&three, "Head");
+    let link = || from(3, part, "page.linkToPrevious", json!({}));
+    run(&three, &[], link()).await.unwrap();
+    let own = [("select.range", caret(3)), ("header.insert", json!({ "text": "Own" }))];
+    conflict(&run(&three, &own, link()).await.unwrap_err(), "changed");
+
+    // A footnote of the second section.
+    let mut doc = sections(&[1]);
+    doc.execute("select.range", caret(4)).unwrap();
+    doc.execute("footnote.insert", json!({ "text": "Note" })).unwrap();
+    let note = doc.save(None).unwrap();
+    let turn = from(4, part_with(&note, "Note"), "page.orientation", json!({ "value": "landscape" }));
+    run(&note, &[("select.range", caret(0)), ("header.insert", json!({ "text": "Head" }))], turn).await.unwrap();
+}
+
 /// Wrong write: the object model keeps a paragraph another agent joined into the one
 /// before as two stored paragraphs shown as one, so a write by the index of the paragraph that
 /// followed it landed on the paragraph now at that index. A join before the index refuses; one

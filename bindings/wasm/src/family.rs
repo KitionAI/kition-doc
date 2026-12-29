@@ -34,7 +34,9 @@
 //! - **Headers and footers** (`headerFooter.*`, `header.insert`, `footer.insert`): the parts; the
 //!   header or footer a command replaces by its tool id (`part:header-1-default`), and every
 //!   part's paragraph list where a command reads every story.
-use kition_doc_engine::doc::{Block, Document, StoryRef};
+use kition_doc_engine::Selection;
+use kition_doc_engine::cmd::page;
+use kition_doc_engine::doc::{Block, Document, PartKind, StoryRef};
 use kition_kit::{Premise, Under};
 use serde_json::Value;
 
@@ -555,9 +557,6 @@ fn every_paragraph(doc: &Document) -> Vec<String> {
     ids
 }
 
-/// The section breaks of the section the selection `a..b` is in (see [`section_breaks`]): the
-/// engine counts the selection's block in the body, or, in a header or note, the body place the
-/// caret came from (`body_return`, `page::body_block`); none with neither.
 /// Which sections a section command acts on: the selection's (by default), every one
 /// from the selection's to the end (`page.columns` `apply: "forward"`), or every one
 /// (`apply`/`applyTo: "document"`, Remove Header, which scans every body paragraph).
@@ -577,6 +576,10 @@ fn section_scope(command: &str, params: &Value) -> SectionScope {
     }
 }
 
+/// The section breaks (see [`section_breaks`]) of the sections a section command reads, for the
+/// selection `a..b`, or, in a header, footer or note, by the body place the caret came from
+/// (`body_return`), as the engine finds them (`page::body_block`, `page::block_of`). `a..b` may span
+/// several places a command names one by one, so what its end alone would leave out is held too.
 fn section_premises(
     doc: &Document,
     body_return: Option<&kition_doc_engine::doc::Pos>,
@@ -585,6 +588,17 @@ fn section_premises(
     scope: SectionScope,
     under: &mut Under,
 ) {
+    if let StoryRef::Part(part) = a.story
+        && doc.parts.get(&part).is_some_and(|part| matches!(part.kind, PartKind::Header | PartKind::Footer))
+    {
+        // Which section shows a header is told by the headers of all of them, and by whether first
+        // and even pages have their own: a change of any may make it another's.
+        for id in section_breaks(doc, 0, usize::MAX) {
+            let fields = ["paragraph.section.headers", "paragraph.section.footers", "paragraph.section.differentFirstPage"];
+            under.premises.push(Premise::on(id.as_str()).fields(fields).positions(Vec::<String>::new()));
+        }
+        under.premises.push(Premise::on(ROOT).fields(["settings.evenOddHeaders"]).positions(Vec::<String>::new()));
+    }
     if scope != SectionScope::Selection {
         // Every section break from the selection's block (or the first) to the end.
         let from = match scope {
@@ -597,11 +611,9 @@ fn section_premises(
         }
         return;
     }
-    let first = |pos: &kition_doc_engine::doc::Pos| {
-        let pos = if pos.story == StoryRef::Body { Some(pos) } else { body_return.filter(|p| p.story == StoryRef::Body) };
-        pos.map(|p| p.path.0.first().copied().unwrap_or(0) as usize)
-    };
-    let (Some(from), Some(to)) = (first(a), first(b)) else { return };
+    let one = || page::block_of(doc, &Selection { anchor: a.clone(), focus: b.clone() }, body_return);
+    let block = |pos: &kition_doc_engine::doc::Pos| page::body_block(doc, pos, body_return).or_else(one);
+    let (Some(from), Some(to)) = (block(a), block(b)) else { return };
     for id in section_breaks(doc, from, to) {
         under.premises.push(Premise::on(id.as_str()).fields(["paragraph.section"]).positions(Vec::<String>::new()));
     }
@@ -885,7 +897,7 @@ fn story_paragraphs(doc: &Document, story: StoryRef) -> Vec<String> {
 }
 
 /// The header (or footer) `header.insert`, `footer.insert` and `pageNumber.insert` replace: the
-/// default one of the section the body block `block` is in, as `page::with_sect` finds it.
+/// default one of the section the body block `block` is in.
 fn section_part(doc: &Document, block: usize, footer: bool) -> Option<u32> {
     let section =
         doc.body.iter().skip(block).find_map(|b| if let Block::Para(p) = &**b { p.section.as_deref() } else { None }).unwrap_or(&doc.last_section);
@@ -1388,6 +1400,7 @@ impl DocDocument {
             _ => session.sel.ordered(),
         };
         let focus = b.clone();
+        let section_block = page::block_of(doc, &Selection { anchor: a.clone(), focus: b.clone() }, session.body_return.as_ref());
         let selected: Vec<&kition_doc_engine::doc::Paragraph> =
             doc.paths_between(&a, &b).into_iter().filter_map(|path| doc.para_at(&kition_doc_engine::doc::Pos::new(a.story, path, 0))).collect();
         paragraph_reads(&session, command, params, &a, &b, under);
@@ -1968,13 +1981,12 @@ impl DocDocument {
                             under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["paragraph"]).positions(["body"]));
                         }
                     }
-                    if command == "page.linkToPrevious" {
-                        let at = kition_doc_engine::doc::Pos::body(focus.path.0.first().copied().unwrap_or(0) as usize, 0);
-                        crate::place::hit_premises(doc, &at, under);
-                        section_premises(doc, None, &at, &at, SectionScope::Selection, under);
-                    } else {
-                        section_premises(doc, session.body_return.as_ref(), &a, &b, section_scope(command, params), under);
+                    if command == "page.linkToPrevious"
+                        && let Some(block) = section_block
+                    {
+                        crate::place::hit_premises(doc, &kition_doc_engine::doc::Pos::body(block, 0), under);
                     }
+                    section_premises(doc, session.body_return.as_ref(), &a, &b, section_scope(command, params), under);
                 }
                 "review" | "comment" => {
                     // Comments read the comments, not the tracked changes; the tracked changes'
@@ -2037,9 +2049,8 @@ impl DocDocument {
                 _ => None,
             };
             if let Some(footer) = replaced {
-                let block = if a.story == StoryRef::Body { a.path.0.first().copied().unwrap_or(0) as usize } else { 0 };
                 let names = doc.part_names();
-                if let Some(name) = section_part(doc, block, footer).and_then(|part| names.get(&part)) {
+                if let Some(name) = section_block.and_then(|block| section_part(doc, block, footer)).and_then(|part| names.get(&part)) {
                     under.premises.push(Premise::on(format!("part:{name}").as_str()).fields(Vec::<String>::new()).positions(Vec::<String>::new()));
                 }
             }
@@ -2047,13 +2058,12 @@ impl DocDocument {
             let objects = selected_objects(doc, &a, &b);
             if family != "section" && SECTION_READERS.contains(&command) && (family != "arrange" || !objects.is_empty()) {
                 under.premises.push(Premise::on(ROOT).fields(["lastSection"]).positions(Vec::<String>::new()));
-                if command == "headerFooter.position" {
-                    let at = kition_doc_engine::doc::Pos::body(focus.path.0.first().copied().unwrap_or(0) as usize, 0);
-                    crate::place::hit_premises(doc, &at, under);
-                    section_premises(doc, None, &at, &at, SectionScope::Selection, under);
-                } else {
-                    section_premises(doc, session.body_return.as_ref(), &a, &b, section_scope(command, params), under);
+                if command == "headerFooter.position"
+                    && let Some(block) = section_block
+                {
+                    crate::place::hit_premises(doc, &kition_doc_engine::doc::Pos::body(block, 0), under);
                 }
+                section_premises(doc, session.body_return.as_ref(), &a, &b, section_scope(command, params), under);
             }
             if TABLE_READERS.contains(&command) {
                 for t in touched_tables(doc, &a, &b, command == "text.backspace") {

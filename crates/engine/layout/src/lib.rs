@@ -1977,7 +1977,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         if sect.line_numbers.as_ref().is_some_and(|l| l.restart == kition_doc_doc::section::LineNumberRestart::Section) {
             pb.line_no = None;
         }
-        let start = if si == 0 { SectionStart::NextPage } else { sect.start };
+        let start = if si == 0 { SectionStart::NextPage } else { start_of(&sections, si) };
         if web && si > 0 {
             // one long page
         } else if pb.pages.is_empty() || start != SectionStart::Continuous {
@@ -2010,8 +2010,8 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         }
         let last = (*end).min(doc.body.len().saturating_sub(1));
         pb.section_first = block;
-        pb.next_continuous = !web && sections.get(si + 1).is_some_and(|(_, next)| next.start == SectionStart::Continuous);
-        let balance = !web && sect.columns.count > 1 && sections.get(si + 1).is_some_and(|(_, next)| next.start == SectionStart::Continuous);
+        pb.next_continuous = !web && si + 1 < sections.len() && start_of(&sections, si + 1) == SectionStart::Continuous;
+        let balance = pb.next_continuous && sect.columns.count > 1;
         let before = balance.then(|| (pb.snapshot(), ctx.snapshot()));
         if block <= last {
             place_blocks(&mut ctx, &mut pb, block, last, body_top);
@@ -2155,6 +2155,17 @@ fn item_bottom(y: f32, para: &ParaLayout, l0: usize, l1: usize) -> Option<f32> {
     let f = para.lines.get(l0)?;
     let l = para.lines.get(l1.checked_sub(1)?)?;
     Some(y + l.top + l.height - f.top)
+}
+
+/// How section `si` starts: as it says, but on a page of its own when its paper is another than that
+/// of the section it would go on below. One without a block of its own has nothing to put there.
+fn start_of(sections: &[(usize, &SectionProps)], si: usize) -> SectionStart {
+    let Some((end, sect)) = sections.get(si) else { return SectionStart::NextPage };
+    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+    let same = |x: &SectionProps, y: &SectionProps| near(x.page_width, y.page_width) && near(x.page_height, y.page_height);
+    let before = si.checked_sub(1).and_then(|before| sections.get(before));
+    let another = before.is_some_and(|(before_end, before)| before_end < end && !same(before, sect));
+    if sect.start == SectionStart::Continuous && another { SectionStart::NextPage } else { sect.start }
 }
 
 /// Where body text starts: the top margin, or below the header if it's taller.

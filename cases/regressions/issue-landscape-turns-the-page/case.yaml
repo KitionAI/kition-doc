@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-landscape-turns-the-page
+feature: doc.layout.page-setup
+intent: >-
+  page.pageSetup with an orientation turns the page: its paper and its margins, once, in every
+  section of the selection. A size given alone sets the orientation, and of both the orientation
+  says which side is the long one. The command called the page landscape and left its paper
+  upright, on the screen and in a PDF. A selected paragraph asks for its own section alone, in a
+  header or footer a section that shows it is asked, and a continuous section on paper of another
+  size starts a page.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: crates/engine/engine/tests/page_setup_commands.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: page_setup_commands }
+  - cargo-test: { package: kition-doc, test: concurrent_writes, filter: header_controls_rest_on_the_section_that_shows_the_header }
+  - cargo-test: { package: kition-doc, test: concurrent_writes, filter: header_controls_rest_on_what_tells_whose_the_header_is }
+  - cargo-test: { package: kition-doc-doc, filter: a_page_is_turned_when_its_paper_lies_the_other_way }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 300

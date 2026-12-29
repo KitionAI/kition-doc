@@ -1571,6 +1571,7 @@ impl Session {
         }
         let sel_before = self.sel.clone();
         let return_before = self.body_return.clone();
+        let place_left = (sel_before.focus.story == StoryRef::Body).then(|| crate::cmd::page::place_left(self));
         let run = spec.run;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if stretches.is_empty() {
@@ -1642,8 +1643,8 @@ impl Session {
                 if self.sel.focus.story != sel_before.focus.story {
                     self.pending = None;
                     // A command that chose the place itself (a new note: its reference) keeps it.
-                    if sel_before.focus.story == StoryRef::Body && self.body_return == return_before {
-                        self.body_return = Some(sel_before.focus.clone());
+                    if place_left.is_some() && self.body_return == return_before {
+                        self.body_return = place_left;
                     }
                 }
                 // Extra selected objects last until something else is edited or selected.

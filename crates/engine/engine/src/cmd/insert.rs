@@ -456,12 +456,12 @@ fn bookmark(s: &mut Session, v: &Value) -> CmdResult {
     sel_result(s)
 }
 
-fn hf_part(s: &mut Session, header: bool) -> u32 {
-    let block = s.sel.focus.path.0.first().copied().unwrap_or(0) as usize;
+fn hf_part(s: &mut Session, header: bool) -> Result<u32, CmdError> {
+    let block = super::page::section_block(s)?;
     let sect = s.doc.section_mut(block).clone();
     let existing = if header { sect.headers.default } else { sect.footers.default };
     if let Some(id) = existing.filter(|id| s.doc.parts.contains_key(id)) {
-        return id;
+        return Ok(id);
     }
     let style = if header { "Header" } else { "Footer" };
     let id = s.doc.add_part(if header { PartKind::Header } else { PartKind::Footer }, vec![para_block(Paragraph::new().styled(style))]);
@@ -471,11 +471,11 @@ fn hf_part(s: &mut Session, header: bool) -> u32 {
     } else {
         sect.footers.default = Some(id);
     }
-    id
+    Ok(id)
 }
 
 fn header_footer(s: &mut Session, v: &Value, header: bool) -> CmdResult {
-    let id = hf_part(s, header);
+    let id = hf_part(s, header)?;
     let style = if header { "Header" } else { "Footer" };
     if let Some(text) = p::str(v, "text") {
         super::check_text(text, false)?;
@@ -514,7 +514,7 @@ fn header_footer(s: &mut Session, v: &Value, header: bool) -> CmdResult {
 }
 
 fn edit_hf(s: &mut Session, header: bool) -> CmdResult {
-    let id = hf_part(s, header);
+    let id = hf_part(s, header)?;
     s.touch();
     s.sel = Selection::caret(s.doc.end_of(StoryRef::Part(id)));
     Ok(json!({"story": id}))
@@ -557,7 +557,7 @@ fn page_number(s: &mut Session, v: &Value) -> CmdResult {
         return sel_result(s);
     }
     let header = position == "top";
-    let id = hf_part(s, header);
+    let id = hf_part(s, header)?;
     let story = StoryRef::Part(id);
     // A number already there gives way to the new one, wherever it is; the text around it stays.
     let there = s.doc.para_paths(story).into_iter().find_map(|path| {

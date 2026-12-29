@@ -1,7 +1,7 @@
 //! Layout tab: page setup (margins, orientation, size, columns), breaks, line numbers, hyphenation.
 
 use kition_doc_doc::section::{Columns, LineNumbering, SectionProps, SectionStart};
-use kition_doc_doc::{Block, Pos, StoryRef};
+use kition_doc_doc::{Block, Document, PartKind, Pos, StoryRef};
 use serde_json::{Value, json};
 
 use super::sel_result;
@@ -17,7 +17,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 Some("landscape") => true,
                 Some("portrait") => false,
                 Some(other) => return Err(CmdError::Params(format!("page.orientation: `value` is portrait or landscape; got `{other}`"))),
-                None => !sect(s).landscape,
+                None => !sect(s).lies_landscape(),
             };
             with_sect(s, |x| x.set_landscape(land))
         })
@@ -53,8 +53,13 @@ pub fn specs() -> Vec<CommandSpec> {
         }),
         CommandSpec::new("page.pageSetup", "Page Setup", "Layout › Page Setup", |s, v| {
             if let Some(props) = v.get("section") {
-                // Only the fields given change; the others keep the section's values.
-                with_section_fields(&sect(s), props)?;
+                // Only the fields given change; the others keep the section's values. All of the
+                // sections take them, or none does.
+                for block in selected_sections(s)? {
+                    // By its index: an empty last section ends with the block the one before it ends with.
+                    let index = s.doc.section_index_of(block);
+                    s.doc.sections().get(index).map_or(Ok(()), |(_, section)| with_section_fields(section, props).map(|_| ()))?;
+                }
                 return with_sect(s, |x| {
                     if let Ok(changed) = with_section_fields(x, props) {
                         *x = changed;
@@ -64,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             s.ui_requests.push(json!({"open": "pageSetup"}));
             Ok(serde_json::to_value(sect(s)).unwrap_or(Value::Null))
         })
-        .params(r#"{"section"?: SectionProps (the fields to change, as page.section answers them; the others are kept)}"#),
+        .params(r#"{"section"?: SectionProps (the fields to change, as page.section answers them; the others are kept. `orientation` turns the paper and its margins, and a `pageSize` given alone sets the orientation)}"#),
         CommandSpec::new("page.verticalAlign", "Vertical Alignment", "Layout › Page Setup › Layout", |s, v| {
             let va = match p::str(v, "value") {
                 Some("top") => kition_doc_doc::props::VAlign::Top,
@@ -101,35 +106,112 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-/// The body block the selection's section is counted from: the selection's in the body; in a
-/// header, footer or note, the body place the caret came from (`body_return`). A path in another
-/// story numbers that story's blocks, not the body's (else a caret in a header would change
-/// the section of body block 0). `None`: no body place to go by.
-fn body_block(s: &Session, at: &Pos) -> Option<usize> {
-    let pos = if at.story == StoryRef::Body { Some(at) } else { s.body_return.as_ref().filter(|p| p.story == StoryRef::Body) };
-    pos.map(|p| p.path.0.first().copied().unwrap_or(0) as usize)
+/// Whether the section at `index` has the header or footer `part`, of its own or from a section
+/// before; `now`: and its pages show it, with the first and even pages' as they are set.
+fn shows(doc: &Document, sections: &[(usize, &SectionProps)], index: usize, part: u32, now: bool) -> bool {
+    let so_far = sections.get(..=index).unwrap_or_default();
+    let Some((end, section)) = so_far.last() else { return false };
+    // A section without a block of its own has no page.
+    if index.checked_sub(1).and_then(|before| so_far.get(before)).is_some_and(|(before, _)| before == end) {
+        return false;
+    }
+    let is = |of: fn(&SectionProps) -> Option<u32>| so_far.iter().rev().find_map(|(_, section)| of(section)) == Some(part);
+    is(|x| x.headers.default)
+        || is(|x| x.footers.default)
+        || ((!now || section.title_page) && (is(|x| x.headers.first) || is(|x| x.footers.first)))
+        || ((!now || doc.settings.even_odd_headers) && (is(|x| x.headers.even) || is(|x| x.footers.even)))
 }
 
-fn block_of(s: &Session) -> usize {
-    body_block(s, &s.sel.focus).unwrap_or(0)
+/// The body block of the section the header or footer `part` is of: `came`, the place the caret came
+/// from, when its section shows it, or the end of the first section that does.
+fn showing(doc: &Document, part: u32, came: Option<usize>) -> Option<usize> {
+    let sections = doc.sections();
+    let own = came.map(|block| doc.section_index_of(block));
+    let index = [true, false].into_iter().find_map(|now| {
+        let shows = |index: &usize| shows(doc, &sections, *index, part, now);
+        own.filter(shows).or_else(|| (0..sections.len()).find(shows))
+    })?;
+    if Some(index) == own { came } else { sections.get(index).map(|(end, _)| *end) }
+}
+
+/// The body block the selection's section is counted from: the selection's in the body; in a
+/// header, footer or note, the body place the caret came from (`back`), or, in a header or footer that
+/// place's section does not show, the first section that does. A path in another
+/// story numbers that story's blocks, not the body's (else a caret in a header would change
+/// the section of body block 0). `None`: no body place to go by.
+pub fn body_block(doc: &Document, at: &Pos, back: Option<&Pos>) -> Option<usize> {
+    let block = |pos: &Pos| pos.path.0.first().copied().unwrap_or(0) as usize;
+    let StoryRef::Part(part) = at.story else { return Some(block(at)) };
+    let came = block(back.filter(|pos| pos.story == StoryRef::Body)?);
+    showing(doc, part, Some(came)).or(Some(came))
+}
+
+/// Whether the caret is in a header or footer no section has any more.
+pub(super) fn in_a_header_given_up(s: &Session) -> bool {
+    let StoryRef::Part(part) = s.sel.focus.story else { return false };
+    let header = s.doc.parts.get(&part).is_some_and(|part| matches!(part.kind, PartKind::Header | PartKind::Footer));
+    header && showing(&s.doc, part, None).is_none()
+}
+
+/// The body blocks the selection `sel` goes from and to, with `back` the body place the caret came
+/// from when it is elsewhere. A selected paragraph's end is the start of the next
+/// one, which is not selected with it. Only the document's last paragraph, when empty, is selected by
+/// a selection of several that ends at its start: there is no place after it.
+pub fn selected_blocks(doc: &Document, sel: &Selection, back: Option<&Pos>) -> Option<(usize, usize)> {
+    let (a, b) = sel.ordered();
+    let (first, last) = (body_block(doc, &a, back)?, body_block(doc, &b, back)?);
+    let at_start = b.story == StoryRef::Body && b.off == 0 && b.path.0.iter().skip(1).all(|place| *place == 0);
+    let empty_end = || last + 1 == doc.body.len() && matches!(doc.body.last().map(|block| &**block), Some(Block::Para(p)) if p.text.is_empty());
+    Some((first, if last > first && at_start && (last == first + 1 || !empty_end()) { last - 1 } else { last }))
+}
+
+/// The body block that tells the section a command of one section is about. In a header or footer with
+/// no body place to go by, that of the first section that shows it.
+pub fn block_of(doc: &Document, sel: &Selection, back: Option<&Pos>) -> Option<usize> {
+    let focus_first = sel.ordered().0 == sel.focus;
+    selected_blocks(doc, sel, back)
+        .map(|(first, last)| if focus_first { first } else { last })
+        .or_else(|| if let StoryRef::Part(part) = sel.focus.story { showing(doc, part, None) } else { None })
+        .or_else(|| (doc.sections().len() == 1).then_some(0))
+}
+
+/// [`block_of`] the selection, for a command that writes to its section.
+pub(super) fn section_block(s: &Session) -> Result<usize, CmdError> {
+    block_of(&s.doc, &s.sel, s.body_return.as_ref()).ok_or_else(in_no_section)
+}
+
+/// The body place the caret goes back to when it leaves the body: where it is, but in the section
+/// the selection is in, which a selection's end may be past.
+pub(crate) fn place_left(s: &Session) -> Pos {
+    let focus = &s.sel.focus;
+    let section = |block: usize| s.doc.section_index_of(block);
+    match (block_of(&s.doc, &s.sel, None), focus.path.0.first()) {
+        (Some(block), Some(at)) if section(block) != section(*at as usize) => s.doc.clamp(&Pos::body(block, usize::MAX)),
+        _ => focus.clone(),
+    }
+}
+
+fn in_no_section() -> CmdError {
+    CmdError::Params("the selection is in no section: put the caret in the body, or open the header or footer from it".into())
 }
 
 pub fn sect(s: &Session) -> SectionProps {
-    let i = s.doc.section_index_of(block_of(s));
+    let i = s.doc.section_index_of(block_of(&s.doc, &s.sel, s.body_return.as_ref()).unwrap_or(0));
     s.doc.sections().get(i).map(|(_, x)| (*x).clone()).unwrap_or_default()
+}
+
+/// The section(s) of the selection, each by the block it ends with.
+fn selected_sections(s: &Session) -> Result<Vec<usize>, CmdError> {
+    let (i0, i1) = selected_blocks(&s.doc, &s.sel, s.body_return.as_ref()).ok_or_else(in_no_section)?;
+    let ends: Vec<usize> = s.doc.sections().iter().map(|(e, _)| *e).collect();
+    let first = ends.iter().position(|e| i0 <= *e).unwrap_or(0);
+    let last = ends.iter().position(|e| i1 <= *e).unwrap_or(first);
+    Ok((first..=last).map(|k| ends.get(k).copied().unwrap_or(0)).collect())
 }
 
 /// Apply to the section(s) of the selection.
 fn with_sect(s: &mut Session, f: impl Fn(&mut SectionProps)) -> CmdResult {
-    let (a, b) = s.sel.ordered();
-    let (Some(i0), Some(i1)) = (body_block(s, &a), body_block(s, &b)) else {
-        return Err(CmdError::Params("the selection is in no section: put the caret in the body, or open the header or footer from it".into()));
-    };
-    let ends: Vec<usize> = s.doc.sections().iter().map(|(e, _)| *e).collect();
-    let first = ends.iter().position(|e| i0 <= *e).unwrap_or(0);
-    let last = ends.iter().position(|e| i1 <= *e).unwrap_or(first);
-    for k in first..=last {
-        let block = ends.get(k).copied().unwrap_or(0);
+    for block in selected_sections(s)? {
         f(s.doc.section_mut(block));
     }
     Ok(serde_json::to_value(sect(s)).unwrap_or(Value::Null))
@@ -195,7 +277,7 @@ fn size(s: &mut Session, v: &Value) -> CmdResult {
     // A named paper keeps the section's orientation; a width and height are the page as given.
     let named = p::str(v, "name").is_some();
     with_sect(s, |x| {
-        let landscape = if named { x.landscape } else { w > h };
+        let landscape = if named { x.lies_landscape() } else { w > h };
         let (pw, ph) = if landscape { (w.max(h), w.min(h)) } else { (w.min(h), w.max(h)) };
         x.page_width = pw;
         x.page_height = ph;
@@ -203,8 +285,6 @@ fn size(s: &mut Session, v: &Value) -> CmdResult {
     })
 }
 
-/// `current` with the fields of `fields` (a JSON object of [`SectionProps`] fields, nested
-/// objects merged field by field) changed; a field the section doesn't have is refused.
 /// The section members stored under another name or form, and the one they are now.
 const RENAMED: [(&str, &str); 13] = [
     ("section.pageWidth", "`pageSize.width`"),
@@ -222,7 +302,51 @@ const RENAMED: [(&str, &str); 13] = [
     ("section.grid.charSpace", "`characterSpacing`"),
 ];
 
+/// `current` with the fields of `fields` (as [`merged_fields`] takes them) changed. The paper and the
+/// orientation go together: a size alone sets the orientation as `page.size` does; an orientation
+/// first turns the page, margins too, as `page.orientation` does, so that a side or a margin named
+/// with it is the turned page's, and says which of two sides given is the long one. The whole section
+/// as `page.section` read it changes nothing.
 fn with_section_fields(current: &SectionProps, fields: &Value) -> Result<SectionProps, CmdError> {
+    let mut changed = merged_fields(current, fields)?;
+    let side = |name: &str| fields.pointer(&format!("/pageSize/{name}")).is_some();
+    let orientation = fields.get("orientation");
+    if orientation.is_some_and(Value::is_null) {
+        return Err(CmdError::Params("section.orientation is \"portrait\" or \"landscape\"".into()));
+    }
+    if orientation.is_none() {
+        if side("width") || side("height") {
+            changed.landscape = changed.page_width > changed.page_height;
+        }
+        return Ok(changed);
+    }
+    /// Whether `given` names every member of `read`, those of its objects too.
+    fn whole(read: &Value, given: &Value) -> bool {
+        read.as_object().is_none_or(|members| members.iter().all(|(name, member)| given.get(name).is_some_and(|given| whole(member, given))))
+    }
+    let read = serde_json::to_value(current).map_err(|e| CmdError::Failed(e.to_string()))?;
+    if changed == *current && whole(&read, fields) {
+        return Ok(changed);
+    }
+    let landscape = changed.landscape;
+    let mut turned = current.clone();
+    turned.set_landscape(landscape);
+    let mut turned = merged_fields(&turned, fields)?;
+    if turned.lies_landscape() != landscape {
+        if !(side("width") && side("height")) {
+            let (called, width, height) = (if landscape { "landscape" } else { "portrait" }, turned.page_width, turned.page_height);
+            return Err(CmdError::Params(format!(
+                "section: a page {width} pt wide and {height} pt tall is not {called}: give `pageSize` both its sides, or leave out `orientation`"
+            )));
+        }
+        std::mem::swap(&mut turned.page_width, &mut turned.page_height);
+    }
+    Ok(turned)
+}
+
+/// `current` with the fields of `fields` (a JSON object of [`SectionProps`] fields, nested
+/// objects merged field by field) changed; a field the section doesn't have is refused.
+fn merged_fields(current: &SectionProps, fields: &Value) -> Result<SectionProps, CmdError> {
     fn merge(into: &mut Value, from: &Value, path: &str) -> Result<(), CmdError> {
         let (Some(into), Some(from)) = (into.as_object_mut(), from.as_object()) else {
             return Err(CmdError::Params(format!("{path} must be an object")));

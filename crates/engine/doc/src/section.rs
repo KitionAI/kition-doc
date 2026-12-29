@@ -550,12 +550,19 @@ impl SectionProps {
     pub fn text_height(&self) -> f32 {
         (self.page_height - self.margin_top - self.margin_bottom).max(18.0)
     }
-    /// Swap to landscape/portrait (keeps margins relative to the paper: rotates them).
+    /// Whether the page is wider than it is tall. The paper says so, not what the page is called; a
+    /// square one is only called landscape or portrait.
+    pub fn lies_landscape(&self) -> bool {
+        if self.page_width == self.page_height { self.landscape } else { self.page_width > self.page_height }
+    }
+    /// Swap to landscape/portrait (keeps margins relative to the paper: rotates them). A page that
+    /// lies that way already, whatever it was called, is not turned.
     pub fn set_landscape(&mut self, on: bool) {
-        if on == self.landscape {
+        let lies = self.lies_landscape();
+        self.landscape = on;
+        if on == lies {
             return;
         }
-        self.landscape = on;
         std::mem::swap(&mut self.page_width, &mut self.page_height);
         let (t, b, l, r) = (self.margin_top, self.margin_bottom, self.margin_left, self.margin_right);
         if on {
@@ -645,6 +652,24 @@ mod tests {
         s.set_landscape(false);
         assert_eq!(s.margin_left, 50.0);
         assert_eq!((s.page_width, s.page_height), (612.0, 792.0));
+    }
+
+    /// The paper decides whether there is anything to turn, not what the page was called: one called
+    /// landscape that stands upright could not be turned.
+    #[test]
+    fn a_page_is_turned_when_its_paper_lies_the_other_way() {
+        let mut upright = SectionProps { landscape: true, margin_left: 50.0, ..Default::default() };
+        upright.set_landscape(true);
+        assert_eq!((upright.landscape, upright.page_width, upright.page_height, upright.margin_top), (true, 792.0, 612.0, 50.0));
+        let mut lying = SectionProps { page_width: 792.0, page_height: 612.0, margin_left: 50.0, ..Default::default() };
+        lying.set_landscape(true);
+        assert_eq!((lying.landscape, lying.page_width, lying.page_height, lying.margin_left), (true, 792.0, 612.0, 50.0));
+        // A square page has only its name and its margins to turn.
+        let mut square = SectionProps { page_height: 612.0, margin_left: 50.0, ..Default::default() };
+        square.set_landscape(true);
+        assert_eq!((square.landscape, square.margin_top, square.margin_left), (true, 50.0, 72.0));
+        square.set_landscape(true);
+        assert_eq!((square.margin_top, square.margin_left), (50.0, 72.0));
     }
 
     #[test]

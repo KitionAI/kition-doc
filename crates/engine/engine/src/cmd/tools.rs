@@ -229,7 +229,13 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"csv"?: string}"#),
         CommandSpec::new("page.linkToPrevious", "Link to Previous", "Header & Footer › Navigation", |s, v| {
             let header = p::bool(v, "footer").map(|f| !f).unwrap_or(true);
-            let block = s.sel.focus.path.0.first().copied().unwrap_or(0) as usize;
+            // The one it was in is linked already: there is another section's behind it.
+            if super::page::in_a_header_given_up(s) {
+                return Err(CmdError::Disabled(
+                    "no section has this header or footer any more: open the section's own, or put the caret in its text".into(),
+                ));
+            }
+            let block = super::page::section_block(s)?;
             let sect = s.doc.section_mut(block);
             if header {
                 sect.headers = Default::default();
@@ -243,7 +249,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("headerFooter.previous", "Previous Section", "Header & Footer › Navigation", |s, _| hf_nav(s, -1)).pure(),
         CommandSpec::new("headerFooter.position", "Header/Footer Position", "Header & Footer › Position", |s, v| {
             let (h, f) = (p::f32(v, "header"), p::f32(v, "footer"));
-            let block = s.sel.focus.path.0.first().copied().unwrap_or(0) as usize;
+            let block = super::page::section_block(s)?;
             let sect = s.doc.section_mut(block);
             if let Some(h) = h {
                 sect.header = h.clamp(0.0, 300.0);

@@ -5690,7 +5690,7 @@
   "params": {
    "section": {
     "additionalProperties": true,
-    "description": "the section fields to change, named as page.section answers them (pageSize, orientation, margins, verticalAlign…); fields not given are kept, unknown ones are refused",
+    "description": "the section fields to change, named as page.section answers them (pageSize, orientation, margins, verticalAlign…); fields not given are kept, unknown ones are refused. orientation turns the paper and its margins, so it needs no pageSize; a pageSize given alone sets the orientation",
     "type": "object"
    }
   }

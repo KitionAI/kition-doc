@@ -126,9 +126,9 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `presence.locate` (reads): Answers page positions for given object-model caret positions, for drawing collaborators' carets.
   - `places` object[], [{"caret": {object, field, offset}, "anchor"?: {object, field, offset}}]
 - `file.layout` (reads): Answers a summary of the laid-out pages: page count, size and which paragraphs fall on each page. No parameters.
-- `paragraph.insert` (writes): Inserts a new paragraph with text after or before a body paragraph, keeping the neighbouring style; the text is written as given, and the neighbour's stays as it is (no AutoCorrect). Answers the new paragraph's id.
-  - `after` string, the id of the body paragraph the new one follows, as doc_inspect lists it (p and eight hex digits)
-  - `before` string, the id of the body paragraph the new one precedes
+- `paragraph.insert` (writes): Inserts a paragraph with the neighbouring style and the exact text given. A body paragraph id is required in after or before. Returns the new paragraph's id.
+  - `after` string, Insert after this body paragraph. Copy its id from content.paragraphs[].id in the inspection result, for example para:1A2B3C4D.
+  - `before` string, Insert before this body paragraph. Copy its id from content.paragraphs[].id in the inspection result, for example para:1A2B3C4D.
   - `text` string, the new paragraph's text, without line breaks
 - `paragraph.delete` (writes): Deletes the paragraphs a step's `on` names, whole: their text and the paragraphs themselves (text.delete leaves an emptied one). One emptied paragraph stays where the document needs one: the only one of a cell, the one after its last table, the one between two tables. No parameters.
 - `drawing.describe` (reads): Answers drawing objects (shapes, pictures, text boxes, charts, ink, groups) with ids, geometry, frame, fill, stroke and text; default: the selected shapes, else all.
@@ -207,7 +207,8 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `path` array[], [x, y] page points
   - `placement` object
   - `radius` number, points
-  - `y` number
+  - `x` number, points
+  - `y` number, points
 - `edit.repeat` (reads): Repeats the last editing action (F4) at the caret or selection. No parameters.
 - `file.autosave` (writes): Toggles AutoSave for the document.
   - `value` boolean, read by the command beside its listed parameters
@@ -511,9 +512,6 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 - `horizontalLine.insert` (writes): Inserts a horizontal line paragraph at the caret. No parameters.
 
-### Insert > Text > Object
-
-
 ### Equation > Conversions
 
 - `equation.convert` (writes): Converts the equation (or every equation) between professional (built up) and linear form.
@@ -566,7 +564,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `page.hyphenation` (writes): Toggles automatic hyphenation for the document.
   - `value` boolean, read by the command beside its listed parameters
 - `page.pageSetup` (writes): Changes the current section's page setup in one call: only the fields given (size, orientation, margins, columns, vertical alignment…) change, the others keep their values.
-  - `section` object, the section fields to change, named as page.section answers them (pageSize, orientation, margins, verticalAlign…); fields not given are kept, unknown ones are refused
+  - `section` object, the section fields to change, named as page.section answers them (pageSize, orientation, margins, verticalAlign…); fields not given are kept, unknown ones are refused. orientation turns the paper and its margins, so it needs no pageSize; a pageSize given alone sets the orientation
 - `page.section` (reads): Answers the current section's page properties: size, orientation, margins, columns and header settings. No parameters.
 
 ### Header & Footer > Options
@@ -1026,9 +1024,6 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 - `ink.hide` (reads): Hides or shows ink in the editor.
   - `value` boolean
-
-### Review > Compare
-
 
 ### Review > Accessibility
 

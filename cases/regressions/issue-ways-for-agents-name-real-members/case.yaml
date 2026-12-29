@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-ways-for-agents-name-real-members
+feature: doc.agent.act
+intent: >-
+  Where kit.json tells an agent what to use instead of a command kept for the person, the members
+  it names are ones the command takes. Some had been renamed since, and an agent that did as it
+  was told was refused.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: crates/engine/engine/tests/ways_for_agents.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: ways_for_agents }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 180
