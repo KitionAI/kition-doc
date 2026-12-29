@@ -7,8 +7,9 @@
 //! face of the host's only the family is known; it is taken to have the characters a font of its
 //! kind has, and the text is laid out again once the host lent it.
 //!
-//! A text laid out with such a face asks for its file ([`FontFace::need_file`]); a lookup alone
-//! asks for nothing.
+//! A text laid out with such a face asks for its file ([`FontFace::need_text`], [`FontFace::need_file`]);
+//! a lookup alone asks for nothing. Until a file of the kit came, the page draws the characters it is needed for
+//! with a font of its system, and the face lays out and draws those ([`FontDb::add_interim_glyphs`](crate::FontDb::add_interim_glyphs)).
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -87,6 +88,7 @@ impl Default for Wants {
 }
 
 /// What a face to come is to be read from.
+#[derive(Clone)]
 enum Source {
     /// A file of the kit, by its place in [`PACKAGE`].
     File(usize, &'static PackagedFont),
@@ -94,6 +96,7 @@ enum Source {
 }
 
 /// The part of a [`FontFace`] whose file is not here.
+#[derive(Clone)]
 pub(crate) struct ToCome {
     source: Source,
     wants: Arc<Mutex<Wants>>,
@@ -110,6 +113,15 @@ impl ToCome {
                     wants.host.insert(face.clone());
                 }
             }
+        }
+    }
+
+    /// `text` is set in the face at `weight`: a text needs its file, and until that came a drawing of
+    /// these characters. The host's own fonts it lends at once, and nothing is drawn for them.
+    pub fn want_text(&self, weight: f32, text: impl IntoIterator<Item = char>) {
+        match &self.source {
+            Source::File(at, _) => lock(&self.wants).package.want_text(*at, weight.round() as u16, text),
+            Source::Host(_) => self.want(),
         }
     }
 

@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-text-before-its-fonts
+feature: doc.layout.east-asian-font
+intent: >-
+  Chinese text of a document opened over a slow connection stayed blank until its font was downloaded, or for
+  three seconds. The engine now says which characters wait for which font (engine contract E9c), before the
+  document is laid out, and the page draws them with a font of its system. A font to come has those shapes at its
+  own widths and line height, bold drawn bold, and lookups answer as before. A character that was not drawn keeps
+  its room and is asked for. The files are wanted as before, and lines and widths stay when they come.
+layer: unit
+source:
+  kind: synthetic
+  from: a document opened over a slow connection
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: interim_fonts }
+  - cargo-test: { package: kition-doc-fonts, filter: a_text_is_drawn_before_its_font_came }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-28"

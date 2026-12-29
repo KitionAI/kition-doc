@@ -963,6 +963,28 @@ impl KitDocument for DocDocument {
             .is_some_and(|file| kition_doc_fonts::FontDb::global().add_package_font(file, bytes) > 0)
     }
 
+    /// The characters of the document whose fonts did not come yet: looking its text through finds them.
+    fn interim_text(&self) -> Vec<kition_kit::fonts::InterimText> {
+        if self.package_resources().is_empty() {
+            return Vec::new();
+        }
+        let texts = kition_doc_fonts::FontDb::global().interim_text().into_iter();
+        texts
+            .map(|text| kition_kit::fonts::InterimText {
+                path: format!("{}/{}", kition_kit::resources::FONTS, text.file),
+                family: text.family.to_owned(),
+                weight: text.weight,
+                italic: text.italic,
+                characters: text.characters,
+            })
+            .collect()
+    }
+
+    fn add_interim_glyphs(path: &str, weight: u16, glyphs: &[i32]) -> bool {
+        kition_kit::resources::file_of(kition_kit::resources::FONTS, path)
+            .is_some_and(|file| kition_doc_fonts::FontDb::global().add_interim_glyphs(file, weight, glyphs))
+    }
+
     /// The families the host can lend: the Font box offers them (`font.list`, group `available`),
     /// and text is drawn in them once they are lent.
     fn set_font_families(families: &[kition_kit::fonts::FontFamilyEntry]) {

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
+use kition_fontbook::interim::InterimText;
 use kurbo::BezPath;
 use skrifa::instance::{Location, LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -162,6 +163,13 @@ impl FontFace {
             to_come.want();
         }
     }
+    /// `text` is about to be set in the face ([`FontFace::need_file`]): the page draws its characters until the
+    /// file is here.
+    pub fn need_text(&self, text: impl IntoIterator<Item = char>) {
+        if let Some(to_come) = &self.to_come {
+            to_come.want_text(self.weight, text);
+        }
+    }
     /// Is only the face's name, style and repertoire known, its file still to come?
     pub(crate) fn is_to_come(&self) -> bool {
         self.to_come.is_some()
@@ -262,7 +270,7 @@ impl FontFace {
     }
     /// Glyph id for `c` (0 = .notdef).
     pub fn glyph_for(&self, c: char) -> u32 {
-        self.need_file();
+        self.need_text([c]);
         self.skrifa().and_then(|f| f.charmap().map(c)).map(|g| g.to_u32()).unwrap_or(0)
     }
 }
@@ -730,7 +738,7 @@ fn make_face(bytes: FontBytes, index: u32, family: String, style: String, legacy
 }
 
 /// A face known before its file is here: it answers by its names, style and repertoire, and has the
-/// fallback face's bytes until the file comes.
+/// fallback face's bytes until the page drew its characters or the file comes.
 pub(crate) struct Known {
     pub family: String,
     pub style: String,
@@ -1030,6 +1038,43 @@ impl FontDb {
         }
         self.moved();
         added
+    }
+
+    /// The characters texts need of files of the kit that are not here and that the page did not draw yet (engine
+    /// contract E9c).
+    pub fn interim_text(&self) -> Vec<InterimText> {
+        lock(&self.wants).package.interim_text()
+    }
+
+    /// Takes characters the page drew for the kit's `file` at `weight` with a font of its system: until the file
+    /// came, its faces of that weight have these shapes, at the widths and with the line height the file has.
+    /// Answers whether it took any.
+    pub fn add_interim_glyphs(&self, file: &str, weight: u16, glyphs: &[i32]) -> bool {
+        let (at, drawn) = {
+            let mut wants = lock(&self.wants);
+            let Some(at) = wants.package.add_interim(file, weight, glyphs) else { return false };
+            let Some(drawn) = wants.package.interim(at, weight) else { return false };
+            (at, drawn)
+        };
+        let is_drawn = |face: &FontFace| {
+            face.to_come.as_ref().is_some_and(|to_come| to_come.is_file(at))
+                && lock(&self.wants).package.interim(at, face.weight.round() as u16).is_some_and(|file| Arc::ptr_eq(&file, &drawn))
+        };
+        for face in self.faces.write().unwrap_or_else(|e| e.into_inner()).iter_mut().filter(|face| is_drawn(face)) {
+            // Another face, with an id of its own: what was measured with the one before stays with that.
+            let names = (face.family.clone(), face.style.clone(), face.legacy_family.clone());
+            if let Some(new) = make_face(FontBytes::Owned(Arc::clone(&drawn)), 0, names.0, names.1, names.2, Vec::new()) {
+                *face = Arc::new(FontFace {
+                    aliases: face.aliases.clone(),
+                    weight: face.weight,
+                    italic: face.italic,
+                    to_come: face.to_come.clone(),
+                    ..new
+                });
+            }
+        }
+        self.moved();
+        true
     }
 
     /// Lookups may answer with a face the host has not lent yet, if they could not since the last
