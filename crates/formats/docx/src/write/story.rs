@@ -47,7 +47,8 @@ impl Writer<'_> {
         }
     }
 
-    /// Write a block list. `top` = body level (sections allowed).
+    /// Write a block list. `top` = body level (sections allowed); `depth`: how many tables of its
+    /// story it is in.
     pub fn blocks(&mut self, w: &mut W, bl: &Blocks, rels: &mut PartRels, top: bool, depth: usize) {
         if depth > MAX_DEPTH {
             w.raw("<w:p/>");
@@ -64,7 +65,7 @@ impl Writer<'_> {
                 self.field_ends = open.fields_ending(bl.get(i + 1).map_or(&[], |b| block_wrap(b)));
             }
             if let Block::Para(p) = &**b
-                && self.chunks(w, p, rels, top, depth)
+                && self.chunks(w, p, rels, top)
             {
                 continue;
             }
@@ -77,7 +78,7 @@ impl Writer<'_> {
                 self.toc_end_here = toc_field_open && i == end;
             }
             match &**b {
-                Block::Para(p) => self.para(w, p, rels, top, depth),
+                Block::Para(p) => self.para(w, p, rels, top),
                 Block::Table(t) => self.table(w, t, rels, depth),
             }
             if let Some((start, end)) = toc {
@@ -111,7 +112,7 @@ impl Writer<'_> {
 
     /// A paragraph holding another file's content (`w:altChunk`), which stands beside paragraphs,
     /// not in one: it is written before or after what else the paragraph holds. False for any other.
-    fn chunks(&mut self, w: &mut W, p: &Paragraph, rels: &mut PartRels, top: bool, depth: usize) -> bool {
+    fn chunks(&mut self, w: &mut W, p: &Paragraph, rels: &mut PartRels, top: bool) -> bool {
         if !p.objects.iter().any(is_chunk) {
             return false;
         }
@@ -125,7 +126,7 @@ impl Writer<'_> {
         }
         w.raw(&before);
         if !rest.text.is_empty() || rest.section.is_some() {
-            self.para(w, &rest, rels, top, depth);
+            self.para(w, &rest, rels, top);
         } else {
             // No paragraph here for the end marks of template fields: the next one has them.
             let ends = std::mem::take(&mut self.field_ends);
@@ -135,7 +136,7 @@ impl Writer<'_> {
         true
     }
 
-    fn para(&mut self, w: &mut W, p: &Paragraph, rels: &mut PartRels, top: bool, depth: usize) {
+    fn para(&mut self, w: &mut W, p: &Paragraph, rels: &mut PartRels, top: bool) {
         // Keep the original frame around a dropped word while it still starts the paragraph.
         if let Some(lines) = p.props.drop_cap.filter(|l| *l > 0)
             && let Some(first) = p.text.chars().next().filter(|c| !matches!(*c, kition_doc_doc::para::OBJ | '\t' | '\n' | '\u{c}' | '\u{e}'))
@@ -148,19 +149,19 @@ impl Writer<'_> {
                 head.props.drop_cap = Some(lines);
                 head.section = None;
                 let ends = std::mem::take(&mut self.field_ends);
-                self.para_inner(w, &head, rels, false, depth, true);
+                self.para_inner(w, &head, rels, false, true);
                 self.field_ends = ends;
                 tail.props.drop_cap = None;
                 tail.props.drop_cap_space = None;
                 tail.section = p.section.clone();
-                self.para_inner(w, &tail, rels, top, depth, false);
+                self.para_inner(w, &tail, rels, top, false);
                 return;
             }
         }
-        self.para_inner(w, p, rels, top, depth, false);
+        self.para_inner(w, p, rels, top, false);
     }
 
-    fn para_inner(&mut self, w: &mut W, p: &Paragraph, rels: &mut PartRels, top: bool, depth: usize, framed: bool) {
+    fn para_inner(&mut self, w: &mut W, p: &Paragraph, rels: &mut PartRels, top: bool, framed: bool) {
         // The id is that of the paragraph, not of the frame with its first letter.
         let para_id = if framed { None } else { self.take_para_id(p) };
         match &para_id {
@@ -245,7 +246,7 @@ impl Writer<'_> {
         let toc_end = std::mem::take(&mut self.toc_end_here);
         let (starts, ends) = (std::mem::take(&mut self.field_starts), std::mem::take(&mut self.field_ends));
         w.raw(&starts);
-        self.para_content(w, p, rels, depth);
+        self.para_content(w, p, rels);
         w.raw(&ends);
         if toc_end {
             w.raw(r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#);
@@ -253,7 +254,7 @@ impl Writer<'_> {
         w.close("w:p");
     }
 
-    fn para_content(&mut self, w: &mut W, p: &Paragraph, rels: &mut PartRels, depth: usize) {
+    fn para_content(&mut self, w: &mut W, p: &Paragraph, rels: &mut PartRels) {
         // Split into pieces with their props.
         let mut pieces: Vec<(Piece, &CharProps)> = Vec::new();
         let mut k = 0usize;
@@ -337,11 +338,11 @@ impl Writer<'_> {
                 while j > i + 1 && pieces.get(j - 1).is_some_and(|(piece, _)| marker(piece)) {
                     j -= 1;
                 }
-                self.ruby(w, pieces.get(i..j).unwrap_or(&[]), rels, depth);
+                self.ruby(w, pieces.get(i..j).unwrap_or(&[]), rels);
                 i = j;
                 continue;
             }
-            i = self.piece(w, &pieces, i, rels, depth);
+            i = self.piece(w, &pieces, i, rels);
         }
         if open_link.is_some() {
             w.close("w:hyperlink");
@@ -351,11 +352,11 @@ impl Writer<'_> {
 
     /// Writes the object at `i` of `pieces`, or the run of simple pieces starting there; answers
     /// where the next one starts.
-    fn piece(&mut self, w: &mut W, pieces: &[(Piece, &CharProps)], i: usize, rels: &mut PartRels, depth: usize) -> usize {
+    fn piece(&mut self, w: &mut W, pieces: &[(Piece, &CharProps)], i: usize, rels: &mut PartRels) -> usize {
         let Some((piece, props)) = pieces.get(i) else { return i + 1 };
         let props: &CharProps = props;
         if let Piece::Obj(o) = piece {
-            self.object(w, o, props, rels, depth);
+            self.object(w, o, props, rels);
             return i + 1;
         }
         // Gather simple pieces sharing these props into one run.
@@ -388,7 +389,7 @@ impl Writer<'_> {
 
     /// The base text `pieces` under its phonetic guide (`w:ruby`), one run in the line. A tracked
     /// change of the whole goes around the guide, of a part of the base around that part.
-    fn ruby(&mut self, w: &mut W, pieces: &[(Piece, &CharProps)], rels: &mut PartRels, depth: usize) {
+    fn ruby(&mut self, w: &mut W, pieces: &[(Piece, &CharProps)], rels: &mut PartRels) {
         let Some((_, first)) = pieces.first() else { return };
         let first: &CharProps = first;
         let guide = marks::find(&first.sdt, WrapperKind::Ruby);
@@ -406,7 +407,7 @@ impl Writer<'_> {
         }
         let mut i = 0;
         while i < pieces.len() {
-            i = self.piece(w, pieces, i, rels, depth);
+            i = self.piece(w, pieces, i, rels);
         }
         if guide.is_some() {
             w.close("w:rubyBase");
@@ -506,7 +507,7 @@ impl Writer<'_> {
         }
     }
 
-    fn object(&mut self, w: &mut W, o: &InlineObject, props: &CharProps, rels: &mut PartRels, depth: usize) {
+    fn object(&mut self, w: &mut W, o: &InlineObject, props: &CharProps, rels: &mut PartRels) {
         match o {
             InlineObject::BookmarkStart { name } => {
                 let id = self.bookmark_id(name);
@@ -670,7 +671,7 @@ impl Writer<'_> {
             InlineObject::Shape { kind, w: sw, h: sh, float, effects, ink, uid, .. } => {
                 // A VML text box read from a file, still as read: its drawing around its text; VML
                 // Art text: its drawing with its string.
-                if let Some(pict) = self.vml_textbox(o, rels, depth).or_else(|| self.vml_art_text(o, rels)) {
+                if let Some(pict) = self.vml_textbox(o, rels).or_else(|| self.vml_art_text(o, rels)) {
                     self.rev_open(w, props);
                     w.open("w:r", &[]);
                     self.rpr(w, props);
@@ -697,7 +698,7 @@ impl Writer<'_> {
                 w.empty("wp:cNvGraphicFramePr", &[]);
                 w.open("a:graphic", &[]);
                 w.open("a:graphicData", &[("uri", "http://schemas.microsoft.com/office/word/2010/wordprocessingShape")]);
-                self.wsp(w, o, None, (0.0, 0.0), rels, depth);
+                self.wsp(w, o, None, (0.0, 0.0), rels);
                 w.close("a:graphicData");
                 w.close("a:graphic");
                 rel_size(w, float);
@@ -739,7 +740,7 @@ impl Writer<'_> {
                         InlineObject::Shape { uid, .. } => {
                             // A member keeps its id (DR2), as a shape on its own does.
                             let id = if *uid > 0 { uid.to_string() } else { self.next_docpr() };
-                            self.wsp(w, &c.obj, Some(&id), at, rels, depth);
+                            self.wsp(w, &c.obj, Some(&id), at, rels);
                         }
                         InlineObject::Graphic { w: fw, h: fh, alt, graphic, .. } => {
                             // A kept chart or diagram member: its frame around the kept graphic.
@@ -1054,7 +1055,7 @@ impl Writer<'_> {
     /// A text box read from a VML drawing, written back as that drawing (`w:pict`) at the box's
     /// size and place, holding its current text, while the box is still a text box with the fill
     /// and pen the drawing gives it and no effects VML can't draw. `None`: write it as DrawingML.
-    fn vml_textbox(&mut self, o: &InlineObject, rels: &mut PartRels, depth: usize) -> Option<String> {
+    fn vml_textbox(&mut self, o: &InlineObject, rels: &mut PartRels) -> Option<String> {
         let InlineObject::Shape { kind, w: sw, h: sh, fill, stroke, story, effects, float, vml, .. } = o else { return None };
         let src = vml.as_deref()?;
         if *kind != DrawingKind::TextBox || kition_doc_doc::effects::drawn(effects) {
@@ -1074,7 +1075,7 @@ impl Writer<'_> {
         let mut text = W::default();
         // Within the bounds layout shows boxes inside boxes with (past them, an empty box).
         if self.boxes.enter(id) {
-            self.blocks(&mut text, &blocks, rels, false, depth + 1);
+            self.blocks(&mut text, &blocks, rels, false, 0);
             self.boxes.leave();
         } else {
             text.empty("w:p", &[]);
@@ -1108,7 +1109,7 @@ impl Writer<'_> {
 
     /// A shape's or text box's `wps:wsp`, at `off` in its group (or 0, 0). In a group it carries
     /// its own `wps:cNvPr` with drawing id `id`.
-    fn wsp(&mut self, w: &mut W, o: &InlineObject, id: Option<&str>, off: (f32, f32), rels: &mut PartRels, depth: usize) {
+    fn wsp(&mut self, w: &mut W, o: &InlineObject, id: Option<&str>, off: (f32, f32), rels: &mut PartRels) {
         let InlineObject::Shape { kind, w: sw, h: sh, fill, stroke, story, effects, float, ink, geometry, connection, warp, text: body, .. } = o
         else {
             return;
@@ -1173,7 +1174,8 @@ impl Writer<'_> {
             w.open("wps:txbx", &[]);
             w.open("w:txbxContent", &[]);
             let blocks = part.blocks.clone();
-            self.blocks(w, &blocks, rels, false, depth + 1);
+            // Its tables are counted from here again, as they are read.
+            self.blocks(w, &blocks, rels, false, 0);
             w.close("w:txbxContent");
             w.close("wps:txbx");
             self.boxes.leave();

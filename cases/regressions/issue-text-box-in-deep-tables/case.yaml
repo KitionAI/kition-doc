@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-text-box-in-deep-tables
+feature: doc.file.docx
+intent: >-
+  A text box in a table nested as deep as a .docx is read keeps its text and its own tables through a
+  save, since a box counts the tables of its own text alone. Boxes and tables nested past what a file
+  can hold are written in no file, and the message says why.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: roundtrip
+      filter: a_text_box_in_the_deepest_table_keeps_its_text_and_tables
+  - cargo-test:
+      package: kition-doc-docx
+      test: roundtrip
+      filter: boxes_and_tables_deeper_than_a_file_is_read_write_no_file
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-29"

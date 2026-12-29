@@ -1876,3 +1876,58 @@ fn a_picture_without_its_image_round_trips_as_its_frame() {
     std::io::Read::read_to_string(&mut package.by_name("word/_rels/document.xml.rels").unwrap(), &mut rels).unwrap();
     assert!(rels.contains("media/held.png") && !rels.contains("sales.png"), "{rels}");
 }
+
+/// `inner` in the innermost cell of `levels` tables inside one another.
+fn in_tables(levels: usize, inner: Paragraph) -> Arc<Block> {
+    (0..levels).fold(para_block(inner), |block, _| {
+        let mut table = Table::new(1, 1, 200.0);
+        // A cell ends with a paragraph.
+        table.rows[0].cells[0].blocks = if block.as_table().is_some() { vec![block, para_block(Paragraph::new())] } else { vec![block] };
+        Arc::new(Block::Table(table))
+    })
+}
+
+/// A paragraph with a text box of `blocks` in it.
+fn with_box(d: &mut Document, blocks: Blocks) -> Paragraph {
+    let mut shape = InlineObject::new_shape(DrawingKind::TextBox, kition_doc_doc::drawing::rect(), 72.0, 36.0);
+    let part = d.add_part(PartKind::TextBox, blocks);
+    if let InlineObject::Shape { story, .. } = &mut shape {
+        *story = Some(part);
+    }
+    let mut p = Paragraph::with_text("Beside the box ", CharProps::default());
+    p.insert_object(0, shape, &CharProps::default()).unwrap();
+    p
+}
+
+/// A text box is read with tables of its own to the depth any story has, whatever tables it is in,
+/// and it is written so: its text and its tables stay in tables as deep as a file is read.
+#[test]
+fn a_text_box_in_the_deepest_table_keeps_its_text_and_tables() {
+    let deepest = kition_doc_doc::MAX_TABLE_DEPTH;
+    let mut d = Document::new();
+    let own = in_tables(deepest, Paragraph::with_text("In its own tables", CharProps::default()));
+    let beside = with_box(&mut d, vec![para_block(Paragraph::with_text("In the box", CharProps::default())), own, para_block(Paragraph::new())]);
+    d.body = vec![in_tables(deepest, beside), para_block(Paragraph::new())];
+    for back in [rt(&d), rt(&rt(&d))] {
+        assert!(back.plain_text(kition_doc_doc::StoryRef::Body).contains("Beside the box"));
+        let (id, _) = back.parts.iter().find(|(_, part)| part.kind == PartKind::TextBox).expect("the text box");
+        let text = back.plain_text(kition_doc_doc::StoryRef::Part(*id));
+        assert!(text.contains("In the box") && text.contains("In its own tables"), "{text}");
+    }
+}
+
+/// Boxes in tables in boxes past what a file can hold inside one another are written in no file, and
+/// the refusal says why.
+#[test]
+fn boxes_and_tables_deeper_than_a_file_is_read_write_no_file() {
+    let deepest = kition_doc_doc::MAX_TABLE_DEPTH;
+    let mut d = Document::new();
+    let mut inner = Paragraph::with_text("Innermost", CharProps::default());
+    for _ in 0..kition_doc_doc::MAX_TEXT_BOX_DEPTH {
+        let block = in_tables(deepest, inner);
+        inner = with_box(&mut d, vec![block, para_block(Paragraph::new())]);
+    }
+    d.body = vec![para_block(inner)];
+    let refused = kition_doc_docx::write(&d).unwrap_err().to_string();
+    assert!(refused.contains("no file was written") && refused.contains("nesting"), "{refused}");
+}
