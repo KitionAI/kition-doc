@@ -167,6 +167,69 @@ fn a_file_brings_its_faces_and_is_asked_for_no_more() {
     assert_eq!(db.add_package_font("arimo/Arial.ttf", Vec::new()), 0, "and only one of the package");
 }
 
+/// Each character as a page draws it for a font to come: a box half an em high, half an em wide.
+fn drawn(characters: &str) -> Vec<i32> {
+    let half = kition_fontbook::interim::EM / 2;
+    characters.chars().flat_map(|c| [u32::from(c) as i32, half, 1, 4, 0, 0, 0, half, half, half, half, 0]).collect()
+}
+
+/// Until a file came a text is set in what the page drew for it: at the file's widths and on its lines, bold at
+/// its own weight. Lookups answer as before, and the file is wanted as before.
+#[test]
+fn a_text_is_drawn_before_its_font_came() {
+    let db = FontDb::from_package();
+    let expected = answers(&db);
+    let text = |db: &FontDb, family: &str, style: &str, text: &str| {
+        let face = db.face(family, style);
+        let glyphs = shape(&face, text, &[], |c| c);
+        (face, glyphs)
+    };
+    text(&db, "Arimo", "Regular", "Hi");
+    text(&db, "Arimo", "Bold", "H");
+    text(&db, "Droid Sans Fallback", "Regular", "\u{4e09}");
+    let asked = |db: &FontDb| db.interim_text().into_iter().map(|text| (text.family, text.weight, text.characters)).collect::<Vec<_>>();
+    assert_eq!(asked(&db), [("Droid Sans Fallback", 400, "\u{4e09}".to_owned()), ("Arimo", 400, "Hi".to_owned()), ("Arimo", 700, "H".to_owned())]);
+
+    let (arimo, droid) = ("arimo/Arimo-Variable.ttf", "droid-sans-fallback/DroidSansFallbackFull.ttf");
+    let (before, revision) = (db.face("Arimo", "Regular"), db.revision());
+    assert!(
+        db.add_interim_glyphs(arimo, 400, &drawn("Hi"))
+            && db.add_interim_glyphs(arimo, 700, &drawn("H"))
+            && db.add_interim_glyphs(droid, 400, &drawn("\u{4e09}"))
+    );
+    assert!(!db.add_interim_glyphs("arimo/Arial.ttf", 400, &drawn("Hi")), "only for a font of the package");
+    assert!(db.revision() > revision, "layouts are made again");
+    assert_eq!(first_difference(&answers(&db), &expected), None, "a lookup answers as before");
+    assert!(asked(&db).is_empty());
+    assert_eq!(wants(&db), [droid, arimo], "the files are wanted as before");
+
+    let (face, glyphs) = text(&db, "Arimo", "Regular", "Hi");
+    assert!(face.id() != before.id(), "what was measured with the other shapes is not kept");
+    let font = &kition_fonts::ARIMO_VARIABLE;
+    let widths = |glyphs: &[crate::ShapedGlyph]| glyphs.iter().map(|glyph| glyph.x_advance).collect::<Vec<_>>();
+    assert_eq!(widths(&glyphs), ['H', 'i'].map(|c| i32::from(font.advance(c, 400).unwrap())), "as wide as the font has them");
+    let bounds = kurbo::Shape::bounding_box(&*db.outline(&face, glyphs[0].gid));
+    assert_eq!((bounds.y0, bounds.y1, bounds.x1), (-face.upem / 2.0, 0.0, f64::from(glyphs[0].x_advance)));
+    let (bold, heavy) = text(&db, "Arimo", "Bold", "H");
+    assert_eq!(widths(&heavy), [i32::from(font.advance('H', 700).unwrap())]);
+    assert!(bold.weight >= 700.0 && !db.outline(&bold, heavy[0].gid).elements().is_empty());
+    let (chinese, square) = text(&db, "Droid Sans Fallback", "Regular", "\u{4e09}");
+    assert_eq!(f64::from(square[0].x_advance), chinese.upem);
+
+    // What was not drawn keeps its room, and is asked for.
+    let (_, more) = text(&db, "Droid Sans Fallback", "Regular", "\u{4e09}\u{4e8c}");
+    assert!(more[1].x_advance == more[0].x_advance && db.outline(&chinese, more[1].gid).elements().is_empty());
+    assert_eq!(asked(&db), [("Droid Sans Fallback", 400, "\u{4e8c}".to_owned())]);
+
+    // Its lines and its width stay when the file comes, and it is drawn with that.
+    let lines = word::line_metrics(&face);
+    let Some(files) = files() else { return };
+    assert_eq!(db.add_package_font(arimo, files.iter().find(|(file, _)| *file == arimo).unwrap().1.clone()), 4);
+    let (real, set) = text(&db, "Arimo", "Regular", "Hi");
+    assert!(!real.is_to_come() && !db.add_interim_glyphs(arimo, 400, &drawn("x")), "too late for a drawing");
+    assert_eq!((word::line_metrics(&real), widths(&set)), (lines, widths(&glyphs)));
+}
+
 /// Chinese, Japanese and Korean text takes, before its font came, the room it takes in it: its lines
 /// and pages stay when it comes.
 #[test]

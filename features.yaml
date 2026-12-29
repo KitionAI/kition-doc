@@ -605,6 +605,7 @@ features:
       - regressions/issue-unnamed-east-asian-font
       - regressions/issue-host-fonts
       - regressions/issue-package-fonts
+      - regressions/issue-text-before-its-fonts
       - regressions/issue-headless-package-fonts
     since: "2026-11-17"
   - id: doc.platform.file-parameters

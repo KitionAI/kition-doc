@@ -330,6 +330,9 @@ the kit holds one; the host lends each when a text needs it (E9c):
   the difference, and it asks for nothing.
 - What needs the file (shaping, line metrics, an outline, axis settings) notes it as wanted
   (`FontFace::need_file`). `package_resources()` and `font_families()` of the kit answer what was noted.
+- Until a file is here the page draws the characters it is needed for (`FontFace::need_text`) with a font
+  of its system (`interim_text()`, `add_interim_glyphs()`): the face to come has those shapes at the file's own
+  widths and line height, so a person reads the document at once and its lines stay when the file comes.
   When the file is here, the faces to come give way to its own and the pages are laid out again.
 - A document that opens is not laid out twice for that: `layout::want_fonts` first goes through its
   text and looks each character's face up as the layout does, without shaping or breaking lines.

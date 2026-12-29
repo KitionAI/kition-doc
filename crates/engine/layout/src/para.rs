@@ -676,12 +676,12 @@ impl<'a> Builder<'a> {
     }
 
     /// Asks for the files of the faces `text` is set in that are not here
-    /// ([`kition_doc_fonts::FontFace::need_file`]), without shaping it.
+    /// ([`kition_doc_fonts::FontFace::need_text`]), without shaping it.
     fn want_fonts(&mut self, text: &str, rc: &Arc<ResolvedChar>) {
-        for (_, rc, key) in self.segments(text, 0, rc, false) {
+        for (piece, rc, key) in self.segments(text, 0, rc, false) {
             let style = self.style(&rc, key.face, key.small, key.filler);
-            if let Some(style) = self.styles.get(style as usize) {
-                style.face.need_file();
+            if let (Some(style), Some(piece)) = (self.styles.get(style as usize), text.get(piece)) {
+                style.face.need_text(piece.chars());
             }
         }
     }
