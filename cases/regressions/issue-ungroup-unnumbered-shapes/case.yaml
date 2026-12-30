@@ -2,9 +2,12 @@ format: 1
 id: regressions/issue-ungroup-unnumbered-shapes
 feature: doc.drawing.objects
 intent: >-
-  A file may give the shapes of a group no ids, or one that another drawing has. Each has an id of its
-  own once the document is open, a drawing in the text keeping its own, so describing the group lists each
-  of them and ungrouping it answers each. A chart in a group gets its id when it is ungrouped.
+  A .docx may give the shapes and pictures of a group no ids, or one that another drawing has. Each of them
+  has an id of its own while the document is open, and a drawing in the text keeps the one it shares with
+  them, so describing the group lists each and ungrouping it answers each. The file has the new ids once the
+  part they are in is written; a part nobody changed is saved as it was. A chart in a group is opened without
+  an id, whatever the file says, and pasted without one: describing the group does not list it, and it has
+  one from when it is ungrouped.
 layer: gate
 dimension: ai
 source:

@@ -1901,11 +1901,8 @@ fn a_files_unnumbered_grouped_shapes_have_ids_once_it_is_open() {
     assert_eq!(named(&mut reopened), shapes);
 }
 
-/// A file's group of a chart and a rectangle with one id: `drawing.ungroup` answers two, and the second is
-/// the rectangle's. It was the chart's, so deleting the rectangle by it deleted the chart.
-// regressions/issue-ungroup-unnumbered-shapes
-#[test]
-fn ungrouping_a_chart_and_a_shape_of_one_id_answers_each_its_own() {
+/// A document opened from a file whose group, `shape:1`, has a chart and a rectangle, both named `shape:2`.
+fn chart_and_rectangle_grouped() -> DocDocument {
     let mut charted = new_document();
     exec(&mut charted, "drawing.insert", json!({ "kind": "chart", "chart": { "kind": "line" } }));
     let package = charted.save(None).unwrap();
@@ -1915,16 +1912,57 @@ fn ungrouping_a_chart_and_a_shape_of_one_id_answers_each_its_own() {
     let members = format!(
         r#"<wpg:graphicFrame><wpg:cNvPr id="2" name="Chart"/><wpg:cNvFrPr/><wpg:xfrm>{size}</wpg:xfrm>{graphic}</wpg:graphicFrame><wps:wsp><wps:cNvPr id="2" name="Box"/><wps:cNvSpPr/><wps:spPr><a:xfrm>{size}</a:xfrm><a:prstGeom prst="rect"/></wps:spPr><wps:bodyPr/></wps:wsp>"#
     );
-    let mut doc = DocDocument::open(NAME, &with_group(&package, &members)).unwrap();
+    DocDocument::open(NAME, &with_group(&package, &members)).unwrap()
+}
+
+/// The kinds of the objects `ids` name.
+fn kinds(doc: &mut DocDocument, ids: &Value) -> Vec<Value> {
+    let objects = exec(doc, "drawing.describe", json!({ "ids": ids }));
+    objects["objects"].as_array().unwrap().iter().map(|o| o["kind"].clone()).collect()
+}
+
+/// A file's group of a chart and a rectangle with one id: `drawing.ungroup` answers two, and the second is
+/// the rectangle's. It was the chart's, so deleting the rectangle by it deleted the chart.
+// regressions/issue-ungroup-unnumbered-shapes
+#[test]
+fn ungrouping_a_chart_and_a_shape_of_one_id_answers_each_its_own() {
+    let mut doc = chart_and_rectangle_grouped();
     let freed = exec(&mut doc, "drawing.ungroup", json!({ "ids": ["shape:1"] }))["ids"].clone();
-    let kinds = |doc: &mut DocDocument, ids: &Value| -> Vec<Value> {
-        let objects = exec(doc, "drawing.describe", json!({ "ids": ids }));
-        objects["objects"].as_array().unwrap().iter().map(|o| o["kind"].clone()).collect()
-    };
     assert_eq!(kinds(&mut doc, &freed), [json!("chart"), json!("shape")], "{freed}");
     exec(&mut doc, "drawing.delete", json!({ "ids": [freed[1]] }));
     assert_eq!(kinds(&mut doc, &json!([freed[0]])), [json!("chart")]);
     assert!(doc.execute("drawing.describe", json!({ "ids": [freed[1]] })).is_err(), "the rectangle is gone");
+}
+
+/// A pasted group named its chart by an id the saved file does not have: once the file was opened again, that
+/// id could go to another chart as groups were ungrouped, and deleting by it deleted that one.
+// regressions/issue-ungroup-unnumbered-shapes
+#[test]
+fn a_pasted_groups_chart_has_no_id_until_it_is_ungrouped() {
+    let mut doc = chart_and_rectangle_grouped();
+    select(&mut doc, &[0], 0, 1);
+    exec(&mut doc, "edit.copy", json!({}));
+    caret(&mut doc, &[0], 1);
+    exec(&mut doc, "edit.paste", json!({}));
+    let groups = |doc: &mut DocDocument| -> Vec<Value> {
+        let objects = exec(doc, "drawing.describe", json!({}))["objects"].clone();
+        objects.as_array().unwrap().iter().filter(|o| o["kind"] == "group").cloned().collect()
+    };
+    let mut told = Vec::new();
+    for group in groups(&mut doc) {
+        assert_eq!(kinds(&mut doc, &group["members"]), [json!("shape")], "the rectangle alone: {group}");
+        told.extend(group["members"].as_array().unwrap().iter().chain([&group["id"]]).cloned());
+    }
+    assert_eq!(told.len(), 4, "{told:?}");
+    let mut reopened = DocDocument::open(NAME, &doc.save(None).unwrap()).unwrap();
+    let mut charts = Vec::new();
+    for group in groups(&mut reopened) {
+        let freed = exec(&mut reopened, "drawing.ungroup", json!({ "ids": [group["id"]] }))["ids"].clone();
+        assert_eq!(kinds(&mut reopened, &freed), [json!("chart"), json!("shape")], "{freed}");
+        charts.push(freed[0].clone());
+    }
+    assert!(charts.len() == 2 && charts[0] != charts[1], "{charts:?}");
+    assert!(charts.iter().all(|chart| !told.contains(chart)), "{charts:?} are new, not of {told:?}");
 }
 
 #[test]
