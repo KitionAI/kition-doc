@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-automatic-colour-in-pdf
+feature: doc.file.export-print
+intent: Text in the automatic colour on dark cell or paragraph shading is white in a PDF, as on the screen.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/pdf/src/tests_drawn.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-pdf
+      filter: automatic_text_on_dark_shading_is_white_in_a_file
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

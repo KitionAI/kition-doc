@@ -20,6 +20,9 @@
 - Rejecting a tracked move keeps the comments that moved with the text, with their replies. So does accepting a tracked deletion.
 - What a document says about its file as it opens (parts that could not be read, deep nesting) is in the answer of `file.open` as well, and follows the file when another program saves it.
 - A rectangle with words in it is still a shape, not a text box, after a .docx is saved and opened again.
+- An old text watermark is as large and turned in a PDF as on the screen. It was a few small letters in the middle of
+  the page. Art text in a PDF is bent and stretched as well, and what it says can still be found and copied.
+- Text in the automatic colour is white on dark shading in a PDF too, as on the screen. It was black.
 - A sloping straight line is drawn the way the document says, on the screen and in a PDF: it was upside down. A line
   drawn by a drag runs from where the drag began to where it ended, and a level line is level. A line that was drawn
   in Kition Doc before and looks upside down now has to be flipped once.

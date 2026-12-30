@@ -1,7 +1,7 @@
 //! Kition Doc PDF export, written with `krilla`.
 //!
 //! [`export`] lays the document out and draws each page's display list
-//! ([`kition_doc_layout::display::page_display`]) into a PDF page:
+//! ([`kition_doc_layout::display::together`]) into a PDF page:
 //!
 //! - **Text as real text:** glyph runs are written with embedded, subsetted fonts and a Unicode
 //!   mapping taken from the paragraph text, so text is selectable, searchable and extractable.
@@ -32,7 +32,7 @@ use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::{Document, Path as DocPath, Rgb, StoryRef};
 use kition_doc_fonts::FaceRef;
 use kition_doc_geom::Rect;
-use kition_doc_layout::display::{DisplayOptions, Draw, Stroke as LineStyle, page_display};
+use kition_doc_layout::display::{DisplayOptions, Draw, Stroke as LineStyle, change_bars, together, with_comment_spans};
 use kition_doc_layout::{DocLayout, LayoutCache, LayoutOptions, Page, Placed, layout};
 use kition_doc_metafile::{Picture, PlacedItem};
 use krilla::action::{Action, LinkAction};
@@ -633,32 +633,65 @@ impl Exporter<'_> {
             placeholders: false,
             ..Default::default()
         };
-        for it in page.header.iter().chain(page.footer.iter()) {
-            let draws = self.draws(page, it, &dopts);
+        let dopts = with_comment_spans(self.doc, &dopts);
+        for items in [&page.header, &page.footer].into_iter().filter(|items| !items.is_empty()) {
             self.tagged(s, Role::Artifact(ArtifactType::Other), None, |me, s| {
-                for d in &draws {
+                for one in together(items) {
+                    let mut draws = Vec::new();
+                    one.draw(me.doc, &dopts, 1.0, &mut draws);
+                    draws.extend(one.unseen_text(me.doc, &dopts).into_iter().flat_map(|(_, text)| text));
+                    for d in &draws {
+                        me.draw(s, d);
+                    }
+                }
+            });
+        }
+        self.items(s, &page.items, &dopts);
+        let bars = change_bars(self.doc, page, &dopts, 1.0);
+        if !bars.is_empty() {
+            self.tagged(s, Role::Artifact(ArtifactType::Other), None, |me, s| {
+                for d in &bars {
                     me.draw(s, d);
                 }
             });
         }
-        // A text box's text is clipped to the box (`Placed::Clip` and the items it covers).
-        let mut clip_end: Option<usize> = None;
-        for (i, it) in page.items.iter().enumerate() {
-            if clip_end == Some(i) {
-                s.pop();
-                clip_end = None;
-            }
-            if let Placed::Clip { rect, items: n } = it {
-                if clip_end.is_none()
-                    && *n > 0
-                    && let Some(clip) = rect_path(rect)
-                {
-                    s.push_clip_path(&clip, &FillRule::NonZero);
-                    clip_end = Some(i + 1 + n);
+    }
+
+    /// Placed items of the body, each with its place in the document's structure.
+    fn items(&mut self, s: &mut Surface, items: &[Placed], dopts: &DisplayOptions) {
+        for one in together(items) {
+            let Some((it, inside)) = one.items.split_first() else { continue };
+            match it {
+                // A text box's text is clipped to the box.
+                Placed::Clip { rect, .. } => {
+                    let clip = rect_path(rect);
+                    if let Some(clip) = &clip {
+                        s.push_clip_path(clip, &FillRule::NonZero);
+                    }
+                    self.items(s, inside, dopts);
+                    if clip.is_some() {
+                        s.pop();
+                    }
+                    continue;
                 }
-                continue;
+                // The text in a group stays text in the file.
+                Placed::Flat { .. } => {
+                    self.items(s, inside, dopts);
+                    continue;
+                }
+                _ => {}
             }
-            let draws = self.draws(page, it, &dopts);
+            let mut draws = Vec::new();
+            one.draw(self.doc, dopts, 1.0, &mut draws);
+            for (line, text) in one.unseen_text(self.doc, dopts) {
+                let Placed::Lines { story, path, para, .. } = line else { continue };
+                let idx = self.entry(*story, path, para);
+                self.tagged(s, Role::Para(idx), None, |me, s| {
+                    for d in &text {
+                        me.draw(s, d);
+                    }
+                });
+            }
             match it {
                 Placed::Lines { story, path, para, .. } => {
                     let idx = self.entry(*story, path, para);
@@ -709,16 +742,6 @@ impl Exporter<'_> {
                 }),
             }
         }
-        if clip_end.is_some() {
-            s.pop();
-        }
-    }
-
-    /// Display items for one placed item.
-    fn draws(&self, page: &Page, it: &Placed, dopts: &DisplayOptions) -> Vec<Draw> {
-        let one =
-            Page { w: page.w, h: page.h, section: page.section, number: page.number, items: vec![it.clone()], body: page.body, ..Default::default() };
-        page_display(self.doc, &one, dopts)
     }
 
     /// A heading's text for bookmarks and tags: what the pages show. That leaves out what its

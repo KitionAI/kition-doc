@@ -1,9 +1,9 @@
 //! What an exported page draws: its paths, where they are and with what they are painted.
 
 use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, solid_line};
-use kition_doc_doc::para::{Float, InlineObject, Wrap};
-use kition_doc_doc::{Document, Pos, Rgb, StoryRef};
-use kurbo::{Affine, BezPath, Point};
+use kition_doc_doc::para::{Anchor, Float, InlineObject, Wrap};
+use kition_doc_doc::{CharProps, Document, Paragraph, PartKind, Pos, Rgb, StoryRef, para_block};
+use kurbo::{Affine, BezPath, Point, Shape as _};
 
 use crate::{PdfOptions, export};
 
@@ -11,25 +11,52 @@ use crate::{PdfOptions, export};
 struct Drawn {
     path: BezPath,
     stroked: bool,
+    /// What it is painted with; `None` for a gradient.
+    color: Option<[u8; 4]>,
 }
 
-/// The paths the first page of `d`'s PDF draws, in order.
-fn drawn(d: &Document) -> Vec<Drawn> {
+/// What the first page of a PDF draws: its paths in order, and its text with what each piece of it
+/// is painted with.
+#[derive(Default)]
+struct Seen {
+    paths: Vec<Drawn>,
+    text: Vec<(String, Option<[u8; 4]>)>,
+}
+
+impl Seen {
+    fn words(&self) -> String {
+        self.text.iter().map(|(t, _)| t.as_str()).collect()
+    }
+}
+
+fn seen(d: &Document) -> Seen {
     use hayro_interpret::font::Glyph;
     use hayro_interpret::{
         BlendMode, ClipPath, Context, Device, GlyphDrawMode, Image, InterpreterCache, InterpreterSettings, Paint, PathDrawMode, SoftMask,
         interpret_page,
     };
-    struct Paths(Vec<Drawn>);
-    impl Device<'_> for Paths {
+    fn color(paint: &Paint<'_>) -> Option<[u8; 4]> {
+        match paint {
+            Paint::Color(c) => Some(c.to_rgba().to_rgba8()),
+            Paint::Pattern(_) => None,
+        }
+    }
+    impl Device<'_> for Seen {
         fn set_soft_mask(&mut self, _: Option<SoftMask<'_>>) {}
         fn set_blend_mode(&mut self, _: BlendMode) {}
-        fn draw_path(&mut self, path: &BezPath, at: Affine, _: &Paint<'_>, mode: &PathDrawMode) {
-            self.0.push(Drawn { path: at * path.clone(), stroked: matches!(mode, PathDrawMode::Stroke(_)) });
+        fn draw_path(&mut self, path: &BezPath, at: Affine, paint: &Paint<'_>, mode: &PathDrawMode) {
+            self.paths.push(Drawn { path: at * path.clone(), stroked: matches!(mode, PathDrawMode::Stroke(_)), color: color(paint) });
         }
         fn push_clip_path(&mut self, _: &ClipPath) {}
         fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'_>>, _: BlendMode) {}
-        fn draw_glyph(&mut self, _: &Glyph<'_>, _: Affine, _: Affine, _: &Paint<'_>, _: &GlyphDrawMode) {}
+        fn draw_glyph(&mut self, g: &Glyph<'_>, _: Affine, _: Affine, paint: &Paint<'_>, _: &GlyphDrawMode) {
+            let text = match g.as_unicode() {
+                Some(hayro_cmap::BfString::Char(c)) => c.to_string(),
+                Some(hayro_cmap::BfString::String(s)) => s,
+                None => '\u{FFFD}'.to_string(),
+            };
+            self.text.push((text, color(paint)));
+        }
         fn draw_image(&mut self, _: Image<'_, '_>, _: Affine) {}
         fn pop_clip_path(&mut self) {}
         fn pop_transparency_group(&mut self) {}
@@ -39,9 +66,9 @@ fn drawn(d: &Document) -> Vec<Drawn> {
     // A PDF page counts up from its bottom left corner.
     let down = Affine::new([1.0, 0.0, 0.0, -1.0, 0.0, f64::from(d.last_section.page_height)]);
     let mut ctx = Context::new(down, kurbo::Rect::new(0.0, 0.0, 1.0, 1.0), &cache, pdf.xref(), InterpreterSettings::default());
-    let mut paths = Paths(Vec::new());
-    interpret_page(&pdf.pages()[0], &mut ctx, &mut paths);
-    paths.0
+    let mut found = Seen::default();
+    interpret_page(&pdf.pages()[0], &mut ctx, &mut found);
+    found
 }
 
 /// A document whose first paragraph holds a shape of preset `preset`, 60 × 40 pt, over the text at
@@ -75,7 +102,7 @@ fn a_line_is_exported_from_the_top_left_corner_of_its_box() {
                 float.flip_v = flipped;
             }
         });
-        let paths = drawn(&d);
+        let paths = seen(&d).paths;
         assert_eq!(paths.iter().filter(|p| p.stroked).count(), 1, "{preset}: one line");
         let (a, b) = ends(&paths[paths.len() - 1].path);
         [a.x, a.y, b.x, b.y].map(|v| (v * 10.0).round() / 10.0)
@@ -85,4 +112,61 @@ fn a_line_is_exported_from_the_top_left_corner_of_its_box() {
         assert_eq!(line(preset, 40.0, true), [72.0, 112.0, 132.0, 72.0], "{preset} flipped runs up");
         assert_eq!(line(preset, 0.0, false), [72.0, 72.0, 132.0, 72.0], "{preset} of no height is level");
     }
+}
+
+/// Art text is stretched over its shape and turned with it, in the body and in a header, as the
+/// screen has it; what it says can still be found and copied, though none of that text is seen.
+#[test]
+fn art_text_fills_its_shape_in_a_file_and_can_be_found() {
+    let watermark = |turn: f32| {
+        let mut story = Paragraph::with_text("HOLD", CharProps { size: Some(12.0), color: Some(Rgb(255, 192, 0).into()), ..Default::default() });
+        story.props.align = Some(kition_doc_doc::props::Align::Center);
+        let mut d = Document::from_text("Body");
+        let id = d.add_part(PartKind::TextBox, vec![para_block(story)]);
+        let mut o = InlineObject::new_shape(DrawingKind::TextBox, Geom::preset("rect"), 200.0, 100.0);
+        if let InlineObject::Shape { story, warp, text, fill, stroke, float, .. } = &mut o {
+            (*story, *warp, *fill) = (Some(id), Some(Geom::preset("textPlain")), Fill::None);
+            *stroke = kition_doc_doc::drawing::no_line(0.0);
+            *text = Some(kition_doc_doc::graphic::TextFrame { insets: [0.0; 4], ..Default::default() });
+            *float = Float { wrap: Wrap::BehindText, h_rel: Anchor::Page, v_rel: Anchor::Page, x: 100.0, y: 300.0, rot: turn, ..Default::default() };
+        }
+        (d, o)
+    };
+    for in_header in [false, true] {
+        for (turn, wanted) in [(0.0, [100.0, 300.0, 300.0, 400.0]), (90.0, [150.0, 250.0, 250.0, 450.0])] {
+            let (mut d, o) = watermark(turn);
+            let mut p = Paragraph::new();
+            p.insert_object(0, o, &Default::default()).expect("inserted");
+            if in_header {
+                d.last_section.headers.default = Some(d.add_part(PartKind::Header, vec![para_block(p)]));
+            } else {
+                d.body.push(para_block(p));
+            }
+            let page = seen(&d);
+            let letters = page.paths.iter().filter(|p| p.color == Some([255, 192, 0, 255])).map(|p| p.path.bounding_box()).reduce(|a, b| a.union(b));
+            let b = letters.expect("the letters are drawn");
+            let found = [b.x0, b.y0, b.x1, b.y1];
+            assert!(found.iter().zip(wanted).all(|(f, w)| (f - w).abs() < 1.0), "in a header {in_header}, turned {turn}: {found:?}, not {wanted:?}");
+            let words = page.words();
+            assert!(words.contains("HOLD") && words.contains("Body"), "{words}");
+            let hidden: Vec<_> = page.text.iter().filter(|(t, _)| "HOLD".contains(t.as_str())).filter_map(|(_, c)| c.map(|c| c[3])).collect();
+            assert_eq!(hidden, [0; 4], "the text under the letters is not seen");
+        }
+    }
+}
+
+/// Text in the automatic colour is white on dark shading in a PDF too, as on the screen.
+#[test]
+fn automatic_text_on_dark_shading_is_white_in_a_file() {
+    let mut p = Paragraph::with_text("dark", CharProps::default());
+    p.props.shading = Some(Rgb(0x1F, 0x38, 0x64).into());
+    let mut d = Document::from_text("plain");
+    d.body.push(para_block(p));
+    let color = |word: &str, seen: &Seen| {
+        let at = seen.words().find(word).expect("the word is there");
+        seen.text[at].1
+    };
+    let page = seen(&d);
+    assert_eq!(color("plain", &page), Some([0, 0, 0, 255]));
+    assert_eq!(color("dark", &page), Some([255, 255, 255, 255]));
 }

@@ -397,16 +397,19 @@ fn stroke_of(u: Underline) -> Stroke {
     }
 }
 
+/// `opts` with the comment ranges that run across paragraphs, where comments show and they are not
+/// told yet: commented text is shaded across them.
+pub fn with_comment_spans<'a>(doc: &Document, opts: &'a DisplayOptions) -> std::borrow::Cow<'a, DisplayOptions> {
+    if opts.markup && opts.revisions.comments && !doc.comments.is_empty() && opts.comment_spans.is_empty() {
+        std::borrow::Cow::Owned(DisplayOptions { comment_spans: std::sync::Arc::new(comment_spans(doc)), ..opts.clone() })
+    } else {
+        std::borrow::Cow::Borrowed(opts)
+    }
+}
+
 /// Draw items for a page.
 pub fn page_display(doc: &Document, page: &Page, opts: &DisplayOptions) -> Vec<Draw> {
-    // Commented text is shaded across paragraphs: the ranges that run across them, once a page.
-    let spanned;
-    let opts = if opts.markup && opts.revisions.comments && !doc.comments.is_empty() && opts.comment_spans.is_empty() {
-        spanned = DisplayOptions { comment_spans: std::sync::Arc::new(comment_spans(doc)), ..opts.clone() };
-        &spanned
-    } else {
-        opts
-    };
+    let opts = &*with_comment_spans(doc, opts);
     let mut out = Vec::new();
     let ha = if opts.dim_header { 0.45 } else { 1.0 };
     let ba = if opts.dim_body { 0.45 } else { 1.0 };
@@ -418,9 +421,7 @@ pub fn page_display(doc: &Document, page: &Page, opts: &DisplayOptions) -> Vec<D
             crate::gridlines::draw(doc, items, alpha, &mut out);
         }
     }
-    if opts.markup && (opts.revisions.insertions_deletions || opts.revisions.formatting) && opts.revisions.changed_lines != ChangeBar::None {
-        change_bars(doc, page, &opts.revisions, ba, &mut out);
-    }
+    out.extend(change_bars(doc, page, opts, ba));
     out
 }
 
@@ -429,7 +430,12 @@ pub const CHANGE_BAR: Rgb = Rgb(0x50, 0x50, 0x50);
 
 /// Bars in the margin beside body lines with tracked insertions or deletions, or (when shown)
 /// tracked formatting changes of their text, paragraph or paragraph mark.
-fn change_bars(doc: &Document, page: &Page, m: &MarkupOptions, alpha: f32, out: &mut Vec<Draw>) {
+pub fn change_bars(doc: &Document, page: &Page, opts: &DisplayOptions, alpha: f32) -> Vec<Draw> {
+    let m = &opts.revisions;
+    let mut out = Vec::new();
+    if !opts.markup || !(m.insertions_deletions || m.formatting) || m.changed_lines == ChangeBar::None {
+        return out;
+    }
     // Outside: the left margin, or the outer one of a right-hand page with mirrored margins.
     let right = match m.changed_lines {
         ChangeBar::Right => true,
@@ -462,6 +468,7 @@ fn change_bars(doc: &Document, page: &Page, m: &MarkupOptions, alpha: f32, out: 
             }
         }
     }
+    out
 }
 
 fn border_stroke(s: BorderStyle) -> Stroke {
@@ -500,8 +507,25 @@ fn char_box(pal: &Palette, b: &Border, x0: f32, x1: f32, top: f32, bottom: f32, 
     out.push(rule(pal, r, top - half, r, bottom + half, b, alpha));
 }
 
-/// The draws of placed items in order, art text bent by its warp.
+/// The draws of placed items in order.
 fn placed(doc: &Document, items: &[Placed], opts: &DisplayOptions, alpha: f32, out: &mut Vec<Draw>) {
+    for one in together(items) {
+        one.draw(doc, opts, alpha, out);
+    }
+}
+
+/// A placed item with the ones that are drawn with it: art text with the lines it bends, a box
+/// that cuts off its text or a group drawn as ink with what is in them. Any other item is alone.
+pub struct Together<'a> {
+    pub items: &'a [Placed],
+    /// The shading under each of `items`, for automatic text colour; not told for the items in a
+    /// box or a group, which have their own ([`together`]).
+    backgrounds: Vec<Option<Rgb>>,
+}
+
+/// `items` as they are drawn, in order. Every output goes through here, so that an item is drawn
+/// the same whether the page is drawn at once or, as in a PDF with its tags, piece by piece.
+pub fn together(items: &[Placed]) -> impl Iterator<Item = Together<'_>> {
     // Shading drawn so far (cell and paragraph shading come before their text): what automatic
     // text colour is drawn on.
     let mut fills: Vec<(Rect, Rgb)> = Vec::new();
@@ -517,44 +541,83 @@ fn placed(doc: &Document, items: &[Placed], opts: &DisplayOptions, alpha: f32, o
         }
         _ => None,
     };
-    let mut i = 0;
-    while let Some(it) = items.get(i) {
-        i += 1;
+    let mut i = 0usize;
+    std::iter::from_fn(move || {
+        let it = items.get(i)?;
         if let Placed::Fill { rect, color } = it {
             fills.push((*rect, *color));
         }
-        if let Placed::Warp { rect, warp, items: n, spin } = it {
-            let end = (i + n).min(items.len());
-            let mut flat = Vec::new();
-            for it in items.get(i..end).unwrap_or(&[]) {
-                item(doc, it, opts, alpha, background(&fills, it), &mut flat);
+        let inside = match it {
+            Placed::Warp { items, .. } | Placed::Flat { items, .. } | Placed::Clip { items, .. } => *items,
+            _ => 0,
+        };
+        let end = (i + 1).saturating_add(inside).min(items.len());
+        let items = items.get(i..end)?;
+        i = end;
+        let backgrounds = match it {
+            Placed::Flat { .. } | Placed::Clip { .. } => Vec::new(),
+            _ => items.iter().map(|it| background(&fills, it)).collect(),
+        };
+        Some(Together { items, backgrounds })
+    })
+}
+
+impl Together<'_> {
+    /// Its draws, added to `out`.
+    pub fn draw(&self, doc: &Document, opts: &DisplayOptions, alpha: f32, out: &mut Vec<Draw>) {
+        let Some((it, inside)) = self.items.split_first() else { return };
+        match it {
+            Placed::Warp { rect, warp, spin, .. } => {
+                let mut flat = Vec::new();
+                for (it, background) in inside.iter().zip(self.backgrounds.iter().skip(1)) {
+                    item(doc, it, opts, alpha, *background, &mut flat);
+                }
+                let adjust: Vec<(String, f64)> = match warp {
+                    Geom::Preset { adjust, .. } => adjust.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+                    Geom::Custom { .. } => Vec::new(),
+                };
+                spun(*spin, *rect, warp_draws(&flat, *rect, warp.preset_name().unwrap_or(""), &adjust), out);
             }
-            let adjust: Vec<(String, f64)> = match warp {
-                Geom::Preset { adjust, .. } => adjust.iter().map(|(k, v)| (k.clone(), *v)).collect(),
-                Geom::Custom { .. } => Vec::new(),
-            };
-            spun(*spin, *rect, warp_draws(&flat, *rect, warp.preset_name().unwrap_or(""), &adjust), out);
-            i = end;
-            continue;
+            Placed::Flat { .. } => {
+                let mut drawn = Vec::new();
+                placed(doc, inside, opts, alpha, &mut drawn);
+                out.extend(inked(drawn));
+            }
+            Placed::Clip { rect, .. } => {
+                let mut drawn = Vec::new();
+                placed(doc, inside, opts, alpha, &mut drawn);
+                out.push(Draw::Clipped { rect: *rect, items: drawn });
+            }
+            _ => item(doc, it, opts, alpha, self.backgrounds.first().copied().flatten(), out),
         }
-        if let Placed::Flat { items: n, .. } = it {
-            let end = (i + n).min(items.len());
-            let mut drawn = Vec::new();
-            placed(doc, items.get(i..end).unwrap_or(&[]), opts, alpha, &mut drawn);
-            out.extend(inked(drawn));
-            i = end;
-            continue;
-        }
-        if let Placed::Clip { rect, items: n } = it {
-            let end = (i + n).min(items.len());
-            let mut drawn = Vec::new();
-            placed(doc, items.get(i..end).unwrap_or(&[]), opts, alpha, &mut drawn);
-            out.push(Draw::Clipped { rect: *rect, items: drawn });
-            i = end;
-            continue;
-        }
-        item(doc, it, opts, alpha, background(&fills, it), out);
     }
+
+    /// The text of the lines art text bends, where it was laid out before it was bent and turned
+    /// with it, drawn so that nothing of it is seen: what is found and copied in a file whose
+    /// letters are outlines. Each line's item with its draws.
+    pub fn unseen_text(&self, doc: &Document, opts: &DisplayOptions) -> Vec<(&Placed, Vec<Draw>)> {
+        let Some((Placed::Warp { rect, spin, .. }, lines)) = self.items.split_first() else { return Vec::new() };
+        let unseen = |it: &Placed| {
+            let (mut drawn, mut out) = (Vec::new(), Vec::new());
+            item(doc, it, opts, 0.0, None, &mut drawn);
+            spun(*spin, *rect, glyphs_only(drawn), &mut out);
+            out
+        };
+        lines.iter().map(|it| (it, unseen(it))).collect()
+    }
+}
+
+/// The glyph runs of `draws`, turned as they are.
+fn glyphs_only(draws: Vec<Draw>) -> Vec<Draw> {
+    draws
+        .into_iter()
+        .filter_map(|d| match d {
+            Draw::Glyphs { .. } => Some(d),
+            Draw::Turned { x, y, turn, items } => Some(Draw::Turned { x, y, turn, items: glyphs_only(items) }),
+            Draw::Rotated { cx, cy, spin, items } => Some(Draw::Rotated { cx, cy, spin, items: glyphs_only(items) }),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Art text (KitDrawing 1.3 DR26): the glyphs of `flat` (a text box's text as laid out) as
@@ -707,7 +770,7 @@ fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, backgrou
             spun(*spin, *rect, items, out)
         }
         Placed::Graphic { rect, graphic, spin, .. } => spun(*spin, *rect, graphic_draws(doc, graphic, *rect, alpha, opts.placeholders), out),
-        // Drawn with the items it bends (`placed`).
+        // Drawn with the items they hold ([`Together::draw`]).
         Placed::Cell { .. } | Placed::Object { .. } | Placed::Warp { .. } | Placed::Flat { .. } | Placed::Clip { .. } => {}
         Placed::Lines { story, path, para, l0, l1, x, y, turn } if turn.is_turned() => {
             let mut items = Vec::new();

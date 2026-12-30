@@ -20,7 +20,7 @@ features:
     status: partial
     paths: [crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/formats/docx/tests/fixtures.rs, crates/engine/layout/src/display.rs, crates/engine/layout/src/lib.rs]
     gap: Only plain stretched text paths are drawn (no VML text path shapes other than the plain one), the fill's opacity is shown over a white page, and picture watermarks' washout is not applied.
-    cases: [regressions/issue-vml-art-text, regressions/issue-art-text-turn]
+    cases: [regressions/issue-vml-art-text, regressions/issue-art-text-turn, regressions/issue-watermark-in-pdf]
     since: "2026-11-17"
   - id: doc.layout.section-pages
     title: Section and page breaks start their pages - no blank page for an empty section mark, no empty line after a paragraph-ending page break, and blank even or odd filler pages without headers or footers
@@ -832,7 +832,7 @@ features:
     target: "Word"
     gap: File › Export… (the editor frame's export dialog) writes PDF, PNG and DOCX through the host (regressions/issue-export-through-host); Print… runs through the host's print (`file.print` answers the PDF) and has no editor case, and no case reopens an exported PDF.
     since: "2026-11-17"
-    cases: [regressions/issue-export-bytes, regressions/issue-export-kdoc-as-docx, regressions/issue-export-through-host, regressions/issue-agent-export-handoff, regressions/issue-pdf-pages-without-deletions]
+    cases: [regressions/issue-export-bytes, regressions/issue-export-kdoc-as-docx, regressions/issue-export-through-host, regressions/issue-agent-export-handoff, regressions/issue-pdf-pages-without-deletions, regressions/issue-automatic-colour-in-pdf]
   - id: doc.file.info
     title: "Properties, info, options, user name, encryption, protection, accessibility, inspection, compatibility and sharing"
     dimension: [function, security]
