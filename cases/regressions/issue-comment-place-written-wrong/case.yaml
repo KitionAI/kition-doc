@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-comment-place-written-wrong
+feature: doc.agent.act
+intent: >-
+  The place comment.add and comment.move are given is the text it says and no other. One that names
+  half a range, characters its paragraphs do not have, or members a place does not have is refused
+  with the form to write, and no comment is made or moved. An anchor comment.list or comment.anchor
+  answered is found by its words, given back after the text before them changed.
+layer: gate
+source:
+  kind: issue
+  from: Places of a comment written without a range (2026-12-29)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: a_comments_place }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-29"

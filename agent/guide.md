@@ -166,7 +166,8 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 
 - **Where**: `comment.add` and `comment.move` take the place as `anchor`: whole paragraphs,
   `{"ids": ["para:1A2B3C4D"]}`; characters of one, `{"ids": ["para:1A2B3C4D"], "range": {"start":
-  0, "end": 5}}`; or the anchor `comment.list` answers, whole. The selection and `on` are not used.
+  0, "end": 5}}`, both ends given and within the paragraphs named; or the anchor `comment.list`
+  answers, whole. Any other place is refused. The selection and `on` are not used.
 - **What**: `id` names it, as `comment.list` answers it: a thread (`thread:…`) in `comment.reply`,
   `comment.resolve` and `comment.move`, a comment (`comment:…`) in `comment.edit`, either in
   `comment.delete`. You edit only your own comments; answer the others with `comment.reply`.

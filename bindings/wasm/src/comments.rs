@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 const ANCHOR: &str = "{ ids: [paragraph id], range?: { start, end }, quote?: string }";
 
 /// Where a thread may be in a document, for the comment commands' catalogue. The engine finds the
-/// place in the text itself (`cmd::anchors::range_of`).
+/// place in the text itself (`cmd::anchors::given`).
 struct DocAnchors;
 
 impl Anchors for DocAnchors {
@@ -33,7 +33,7 @@ impl Anchors for DocAnchors {
             "properties": {
                 "ids": { "type": "array", "items": { "type": "string" }, "description": "The paragraphs the text is in, in order, by their ids (para:<id>, as doc_inspect lists them). Without `range` the thread is on all of their text." },
                 "field": { "type": "string", "description": "Always \"text\"." },
-                "range": { "type": "object", "additionalProperties": false, "description": "The characters [start, end) the thread is on, counted from the start of the first paragraph; a paragraph's end counts one.", "properties": { "start": { "type": "integer", "required": true }, "end": { "type": "integer", "required": true } } },
+                "range": { "type": "object", "additionalProperties": false, "description": "The characters [start, end) the thread is on, counted from the start of the first paragraph, both within the paragraphs `ids` names; a paragraph's end counts one.", "properties": { "start": { "type": "integer", "required": true }, "end": { "type": "integer", "required": true } } },
                 "quote": { "type": "string", "description": "The words the thread is on, as comment.anchor and comment.list give them: they find the place again when text before it changed." },
                 "page": { "type": "string", "description": "The page it is on, as comment.list gives it; not read." },
                 "label": { "type": "string", "description": "The place's name while the comment is written; not kept." }

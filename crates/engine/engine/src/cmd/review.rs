@@ -1742,10 +1742,7 @@ fn body(v: &Value) -> Result<String, CmdError> {
 fn anchored_range(s: &Session, v: &Value) -> Result<Option<(Pos, Pos)>, CmdError> {
     match v.get("anchor").filter(|a| !a.is_null()) {
         None => Ok(None),
-        Some(anchor) if anchor.is_object() => {
-            super::anchors::range_of(s, anchor).map(Some).ok_or_else(|| CmdError::Params("`anchor`: no such place in the document".into()))
-        }
-        Some(_) => Err(CmdError::Params("`anchor` is an object: {ids, range?, quote?, page?}".into())),
+        Some(anchor) => super::anchors::given(s, anchor).map(Some).map_err(CmdError::Params),
     }
 }
 

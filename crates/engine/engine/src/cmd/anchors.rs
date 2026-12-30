@@ -36,6 +36,11 @@ const CUT_UNITS: usize = 499;
 /// At most this many anchors are found in one call, or one for each of the document's comments
 /// when it has more: every thread of a document is found at once.
 const MAX_ANCHORS: usize = 1024;
+/// The members of an anchor: `ids` and `range` a caller writes, the others `comment.anchor` and
+/// `comment.list` answer beside them (`label` is the place's name while a comment is written).
+const MEMBERS: [&str; 7] = ["ids", "range", "field", "quote", "page", "at", "label"];
+/// How a caller writes a place.
+const FORM: &str = r#"{"ids": ["para:1A2B3C4D"], "range": {"start": 0, "end": 3}} (`ids` the paragraphs in order, as doc_inspect lists them; `range` the characters from the first one's start, a paragraph's end counted as one, left out for all of their text), or the whole anchor comment.list or comment.anchor answers"#;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -270,6 +275,100 @@ pub fn range_of(s: &Session, anchor: &Value) -> Option<(Pos, Pos)> {
     Some((flow.pos(s, from)?, flow.pos(s, to)?))
 }
 
+/// Where the `anchor` a caller gives a comment is, or why it is no place. One that has its words (as
+/// `comment.list` and `comment.anchor` answer it) is found by them as [`range_of`] finds it. Any
+/// other is where its `ids` and `range` say and nowhere else: what it leaves out or gets wrong is not
+/// filled in, and a range that does not fit is not cut. So is one whose words are gone.
+pub fn given(s: &Session, anchor: &Value) -> Result<(Pos, Pos), String> {
+    let refuse = |why: String| format!("`anchor`: {why}; write {FORM}");
+    let range = written(anchor).map_err(refuse)?;
+    let mut flows = Flows::default();
+    let (story, from, to) = if words_of(anchor).is_empty() {
+        within(s, &mut flows, anchor, range).map_err(refuse)?
+    } else {
+        let gone = |why: &str| refuse(format!("the document does not have its `quote`{why}"));
+        let (story, from, to, fit) = resolve(s, &mut flows, anchor).ok_or_else(|| gone(""))?;
+        if fit == Fit::Gone {
+            range.ok_or_else(|| gone(""))?;
+            within(s, &mut flows, anchor, range).map_err(|why| gone(&format!(", and {why}")))?;
+        }
+        (story, from, to)
+    };
+    let flow = flows.of(s, story);
+    flow.pos(s, from).zip(flow.pos(s, to)).ok_or_else(|| refuse("no such place in the document".into()))
+}
+
+/// The `range` of an anchor a caller gives, checked with the anchor's other members: only those an
+/// anchor has, `ids` a list of ids, and both ends of a range, the end after the start. A range that
+/// is a caret is one a comment without words was listed with (`page` tells it from a written one).
+fn written(anchor: &Value) -> Result<Option<(usize, usize)>, String> {
+    let members = anchor.as_object().ok_or("it is an object")?;
+    if let Some(other) = members.keys().find(|name| !MEMBERS.contains(&name.as_str())) {
+        return Err(format!("it has no `{other}`"));
+    }
+    if let Some(ids) = members.get("ids")
+        && !ids.as_array().is_some_and(|ids| ids.iter().all(Value::is_string))
+    {
+        return Err(format!("`ids` is {ids}: a list of ids"));
+    }
+    let Some(range) = members.get("range").filter(|range| !range.is_null()) else { return Ok(None) };
+    let end = |name: &str| range.get(name).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
+    let (Some(start), Some(stop), Some(2)) = (end("start"), end("end"), range.as_object().map(serde_json::Map::len)) else {
+        return Err(format!("`range` is {range}: it has a `start` and an `end`, characters counted from 0"));
+    };
+    if stop < start || stop == start && !members.contains_key("page") {
+        return Err(format!("`range` starts at {start} and ends at {stop}: the end is after the start"));
+    }
+    Ok(Some((start, stop)))
+}
+
+/// Where the paragraphs `anchor` names, or characters `range` of them, are in their story's flow, or
+/// why there is no such place: every id is a paragraph's, each paragraph follows the one before it,
+/// and the range ends in their text.
+fn within<'s>(s: &'s Session, flows: &mut Flows<'s>, anchor: &Value, range: Option<(usize, usize)>) -> Result<(StoryRef, usize, usize), String> {
+    let ids: Vec<&str> = anchor.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    let first = *ids.first().ok_or("`ids` names no paragraph")?;
+    // The first paragraph, how far into it `range` counts from (an object merged into another
+    // paragraph starts inside it), and the last.
+    let (story, a, before, b) = if let Some(story) = story_of(first).filter(|_| ids.len() == 1) {
+        let last = flows.of(s, story).paths.len().checked_sub(1).ok_or_else(|| format!("`{first}` is not in the document"))?;
+        (story, 0, 0, last)
+    } else {
+        let mut places = Vec::with_capacity(ids.len());
+        for id in &ids {
+            let place = object_named(s, id).and_then(|object| flows.positions(s)?.view_position(&object, 0));
+            let place = place.and_then(|(part, path, before)| {
+                let story = part.map_or(StoryRef::Body, StoryRef::Part);
+                Some((story, flows.of(s, story).para(&Path(path))?, before))
+            });
+            places.push(place.ok_or_else(|| format!("`{id}` is no paragraph of the document"))?);
+        }
+        for (pair, id) in places.windows(2).zip(ids.iter().skip(1)) {
+            if let [(story, at, _), (next_story, next, _)] = pair
+                && (story != next_story || !(*at..=at.saturating_add(1)).contains(next))
+            {
+                return Err(format!("`{id}` is not the paragraph after the one named before it"));
+            }
+        }
+        let (Some(&(story, a, before)), Some(&(_, b, _))) = (places.first(), places.last()) else { return Err("`ids` names no paragraph".into()) };
+        (story, a, before, b)
+    };
+    let flow = flows.of(s, story);
+    let start_of = |para: usize| flow.starts.get(para).copied().unwrap_or(0);
+    let end = start_of(b).saturating_add(flow.lens.get(b).copied().unwrap_or(0));
+    let from = start_of(a).saturating_add(before);
+    let (from, to) = match range {
+        None => (start_of(a), end),
+        Some((start, stop)) if from.saturating_add(stop) <= end => (from.saturating_add(start), from.saturating_add(stop)),
+        Some((_, stop)) => {
+            let count = end.saturating_sub(from);
+            return Err(format!("`range` ends at {stop}, and the text `ids` names has {count} characters"));
+        }
+    };
+    let at = |chars: usize| story_offset(s, flow, chars).map(|(para, off)| flow.index(para, off));
+    at(from).zip(at(to)).map(|(from, to)| (story, from, to)).ok_or_else(|| "no such place in the document".into())
+}
+
 /// `pos` as a count of its story's characters before it, comment markers and objects left out
 /// (what [`pos_at`] reads back after markers are taken out or put in).
 pub fn index_of(s: &Session, pos: &Pos) -> usize {
@@ -379,12 +478,29 @@ fn nearest(found: &[usize], near: Option<usize>) -> Option<usize> {
     }
 }
 
+/// How the place an anchor is found at fits what it says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fit {
+    /// Its quote is where its range says (or it has none).
+    Exact,
+    /// Its quote is elsewhere, or was edited.
+    Moved,
+    /// Its quote is nowhere: the place is only the one its range gives.
+    Gone,
+}
+
+/// The words an anchor quotes, as a story's flow reads them.
+fn words_of(anchor: &Value) -> Vec<char> {
+    let quoted = anchor.get("quote").and_then(Value::as_str).unwrap_or("");
+    quoted.chars().filter(|&c| !left_out(c) && c != OBJ).collect()
+}
+
 /// Where `value` (an anchor) is in this view: its story, and the start and end in the story's
-/// flow, and whether its quote is still exactly where its range says.
-fn resolve<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(StoryRef, usize, usize, bool)> {
+/// flow, and how they fit what it says.
+fn resolve<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(StoryRef, usize, usize, Fit)> {
     let quoted = value.get("quote").and_then(Value::as_str).unwrap_or("");
     let cut = quoted.chars().count() >= MAX_QUOTE || quoted.encode_utf16().count() >= CUT_UNITS;
-    let quote: Vec<char> = quoted.chars().filter(|&c| !left_out(c) && c != OBJ).collect();
+    let quote = words_of(value);
     let place = expected(s, flows, value);
     let story = place.map_or(StoryRef::Body, |(story, _, _)| story);
     let (at, to) = place.map_or((None, None), |(_, at, to)| (at, to));
@@ -392,7 +508,7 @@ fn resolve<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(
     let len = flow.chars.len();
     if quote.is_empty() {
         let at = at?.min(len);
-        return Some((story, at, to.unwrap_or(at).clamp(at, len), true));
+        return Some((story, at, to.unwrap_or(at).clamp(at, len), Fit::Exact));
     }
     let n = quote.len();
     // A cut quote can have more after it. Count the original range from where the quote
@@ -416,12 +532,12 @@ fn resolve<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(
     if let Some(at) = at
         && flow.chars.get(at..at.saturating_add(n)) == Some(quote.as_slice())
     {
-        return Some((story, at, end(at, at + n), true));
+        return Some((story, at, end(at, at + n), Fit::Exact));
     }
     // The quote moved (edits before it, or offsets from a KDM state that has seen other edits):
     // its occurrence nearest where the range says.
     if let Some(i) = nearest(&flow.find_all(&quote), at) {
-        return Some((story, i, end(i, i + n), false));
+        return Some((story, i, end(i, i + n), Fit::Moved));
     }
     // Edited inside: its start and its end, around the edit, near where it was: the longest of
     // the quote's first and last characters (half of it, then fewer, at least 3) still there.
@@ -440,9 +556,9 @@ fn resolve<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(
             k /= 2;
         }
         match (head, tail) {
-            (Some((h, _)), Some((t, l))) if t >= h && t + l <= h + 2 * n + 32 => return Some((story, h, end(h, t + l), false)),
-            (Some((h, l)), _) => return Some((story, h, h + l, false)),
-            (None, Some((t, l))) => return Some((story, t, t + l, false)),
+            (Some((h, _)), Some((t, l))) if t >= h && t + l <= h + 2 * n + 32 => return Some((story, h, end(h, t + l), Fit::Moved)),
+            (Some((h, l)), _) => return Some((story, h, h + l, Fit::Moved)),
+            (None, Some((t, l))) => return Some((story, t, t + l, Fit::Moved)),
             (None, None) => {}
         }
     }
@@ -450,7 +566,7 @@ fn resolve<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(
     let at = at?.min(len);
     let to = to.unwrap_or(at).clamp(at, len);
     let end = flow.chars.get(at..to).and_then(|c| c.iter().position(|&c| c == '\n')).map_or(to, |p| at + p);
-    Some((story, at, end, false))
+    Some((story, at, end, Fit::Gone))
 }
 
 /// `comment.locate`: where each host comment anchor is in this view now.
@@ -463,7 +579,7 @@ fn locate(s: &mut Session, v: &Value) -> CmdResult {
     let mut out = Vec::with_capacity(anchors.len().min(most));
     let missing = || json!({ "found": false, "exact": false, "text": "", "page": null, "at": null, "rects": [] });
     for value in anchors.iter().take(most) {
-        let Some((story, from, to, exact)) = resolve(s, &mut flows, value) else {
+        let Some((story, from, to, fit)) = resolve(s, &mut flows, value) else {
             out.push(missing());
             continue;
         };
@@ -485,7 +601,7 @@ fn locate(s: &mut Session, v: &Value) -> CmdResult {
         };
         out.push(json!({
             "found": true,
-            "exact": exact,
+            "exact": fit == Fit::Exact,
             "text": text,
             "page": caret.as_ref().map(|c| kition_doc_doc::ids::page(c.page + 1)),
             "at": caret.map(|c| json!({ "page": kition_doc_doc::ids::page(c.page + 1), "x": c.x, "y": c.top, "height": c.height })),

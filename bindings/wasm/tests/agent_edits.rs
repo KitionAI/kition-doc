@@ -565,3 +565,88 @@ fn a_table_asked_for_as_a_drawing_is_refused() {
         assert!(doc.save(None).unwrap() == before, "{params}: the file changed");
     }
 }
+
+/// The place of a comment that is written, not read, is the text it says and no other: one with a
+/// member an anchor does not have, half a range, or a range the paragraphs do not have is refused
+/// with the form to write, by comment.add and comment.move, an agent's call and a person's.
+#[test]
+fn a_comments_place_written_wrong_is_refused() {
+    let mut doc = written(&["Alpha beta.", "Gamma.", "Delta."]);
+    let [first, second, third] = ids(&doc).try_into().unwrap();
+    let thread =
+        agent(&mut doc, "comment.add", json!({ "anchor": { "ids": [first], "range": { "start": 0, "end": 5 } }, "body": "Kept" }))["id"].clone();
+    let threads = doc.execute("comment.list", json!({})).unwrap();
+    for (anchor, why) in [
+        (json!({ "ids": [first], "start": 0, "end": 2 }), "no `end`"),
+        (json!({ "para": first, "start": 0, "end": 2 }), "no `end`"),
+        (json!({ "ids": [first], "range": { "start": 24, "end": 30 } }), "has 11 characters"),
+        (json!({ "ids": [first], "range": { "start": 0, "end": 12 } }), "has 11 characters"),
+        (json!({ "ids": [first, second], "range": { "start": 0, "end": 19 } }), "has 18 characters"),
+        (json!({ "ids": [first], "range": { "start": 5, "end": 5 } }), "the end is after the start"),
+        (json!({ "ids": [first], "range": { "start": 5, "end": 2 } }), "the end is after the start"),
+        (json!({ "ids": [first], "range": { "end": 2 } }), "`start`"),
+        (json!({ "ids": [first], "range": { "start": 0 } }), "`end`"),
+        (json!({ "ids": [second, first] }), "not the paragraph after"),
+        (json!({ "ids": [first, third] }), "not the paragraph after"),
+        (json!({ "ids": [] }), "names no paragraph"),
+        (json!({ "ids": ["para:00000001"] }), "`para:00000001` is no paragraph"),
+        (json!({ "range": { "start": 0, "end": 5 } }), "names no paragraph"),
+    ] {
+        for (command, params) in
+            [("comment.add", json!({ "anchor": anchor, "body": "Where?" })), ("comment.move", json!({ "anchor": anchor, "id": thread }))]
+        {
+            for who in [Origin::agent("agent:test"), Origin::person("person:local")] {
+                let Err(refused) = doc.execute_as(command, params.clone(), &who) else { panic!("{command} {anchor} ran") };
+                assert!(refused.contains(why) && refused.contains(r#""range": {"start": 0, "end": 3}"#), "{command} {anchor}: {refused}");
+                assert_eq!(doc.execute("comment.list", json!({})).unwrap(), threads, "{command} {anchor}");
+            }
+        }
+    }
+    // Written right, it is there: whole paragraphs, or characters of them, each end between two counted.
+    let two = json!([first, second]);
+    for (anchor, quote) in [
+        (json!({ "ids": [first] }), "Alpha beta."),
+        (json!({ "ids": [first], "range": { "start": 0, "end": 11 } }), "Alpha beta."),
+        (json!({ "ids": [first], "range": { "start": 6, "end": 10 } }), "beta"),
+        (json!({ "ids": two }), "Alpha beta.\nGamma."),
+        (json!({ "ids": two, "range": { "start": 6, "end": 18 } }), "beta.\nGamma."),
+        (json!({ "ids": two, "range": { "start": 12, "end": 17 } }), "Gamma"),
+    ] {
+        agent(&mut doc, "comment.move", json!({ "anchor": anchor, "id": thread }));
+        assert_eq!(doc.execute("comment.list", json!({})).unwrap()[0]["anchor"]["quote"], quote, "{anchor}");
+    }
+}
+
+/// An anchor comment.list or comment.anchor answered goes back whole after the text before its words
+/// changed: they are found where they are now, though its range is past the end of the paragraph. Its
+/// words gone as well, there is no such place.
+#[test]
+fn a_comments_place_given_back_later_is_found_by_its_words() {
+    let mut doc = written(&["Alpha beta."]);
+    let id = ids(&doc)[0].clone();
+    let range = |from: usize, to: usize| json!({ "anchor": { "para": id, "off": from }, "focus": { "para": id, "off": to } });
+    agent(&mut doc, "select.range", range(6, 10));
+    let mut anchor = agent(&mut doc, "comment.anchor", json!({}));
+    assert!(anchor["at"].is_object() && anchor["page"] == "page:1", "{anchor}");
+    anchor["label"] = json!("Page 1");
+    agent(&mut doc, "select.range", range(0, 6));
+    agent(&mut doc, "text.delete", json!({}));
+    let made = agent(&mut doc, "comment.add", json!({ "anchor": anchor, "body": "Why?" }));
+    let listed = agent(&mut doc, "comment.list", json!({}))["threads"][0]["anchor"].clone();
+    assert_eq!((&listed["quote"], &listed["range"]), (&json!("beta"), &json!({ "start": 0, "end": 4 })), "{listed}");
+    agent(&mut doc, "comment.move", json!({ "anchor": listed, "id": made["id"] }));
+    assert_eq!(agent(&mut doc, "comment.list", json!({}))["threads"][0]["anchor"], listed);
+    // On an empty paragraph a comment has no words, and its anchor goes back too.
+    agent(&mut doc, "paragraph.insert", json!({ "after": id, "text": "" }));
+    let empty = ids(&doc)[1].clone();
+    agent(&mut doc, "comment.move", json!({ "anchor": { "ids": [empty] }, "id": made["id"] }));
+    let nowhere = agent(&mut doc, "comment.list", json!({}))["threads"][0]["anchor"].clone();
+    assert!(nowhere.get("quote").is_none(), "{nowhere}");
+    agent(&mut doc, "comment.move", json!({ "anchor": nowhere, "id": made["id"] }));
+    assert_eq!(agent(&mut doc, "comment.list", json!({}))["threads"][0]["anchor"], nowhere);
+
+    agent(&mut doc, "select.range", range(0, 5));
+    agent(&mut doc, "text.insert", json!({ "text": "One." }));
+    let refused = doc.execute_as("comment.move", json!({ "anchor": anchor, "id": made["id"] }), &Origin::agent("agent:test")).unwrap_err();
+    assert!(refused.contains("does not have its `quote`") && refused.contains("has 4 characters"), "{refused}");
+}
