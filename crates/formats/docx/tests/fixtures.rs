@@ -1167,7 +1167,6 @@ fn chart_inside_a_group_round_trips_with_its_parts() {
     let InlineObject::Graphic { w: w2, graphic: g2, .. } = &again[1].obj else { panic!("{:?}", again[1].obj) };
     assert_eq!((again[1].x, *w2), (72.0, 216.0));
     assert!(g2.items == graphic.items && g2.source.is_some());
-    assert_eq!((graphic.uid, g2.uid), (2, 2), "the chart has the id the file gives it, and keeps it");
 }
 
 #[test]
@@ -2488,6 +2487,35 @@ fn a_group_of_thousands_of_members_is_kept_whole() {
     let saved = kition_doc_docx::write(&doc).unwrap();
     assert!(package_part(&saved, "word/document.xml").unwrap().contains("Label"));
     assert_eq!(members(&kition_doc_docx::read(&saved).unwrap()), 2001);
+}
+
+/// Frames of a group that show one chart share what is drawn of it, whatever ids they have, as the file is
+/// read and once its objects are numbered: a file's many frames are not as many copies of a large chart, and
+/// leave the charts after them their part of what one file may draw.
+#[test]
+fn grouped_frames_of_one_chart_share_its_drawing() {
+    let frame = |id: u32| {
+        format!(
+            r#"<wpg:graphicFrame><wpg:cNvPr id="{id}" name="Chart"/><wpg:cNvFrPr/><wpg:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></wpg:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId7"/></a:graphicData></a:graphic></wpg:graphicFrame>"#
+        )
+    };
+    let body = inline_drawing(&format!("<wpg:wgp>{}{}{}</wpg:wgp>", frame(2), frame(3), frame(4)));
+    let original = unzip(&chart_docx());
+    let doc = format!(r#"<w:document {W_NS}><w:body>{body}</w:body></w:document>"#);
+    let mut entries: Vec<(&str, &[u8])> =
+        original.iter().filter(|(name, _)| *name != "word/document.xml").map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();
+    entries.push(("word/document.xml", doc.as_bytes()));
+    let mut d = kition_doc_docx::read(&zip(&entries)).unwrap();
+    let shared = |d: &Document| {
+        let InlineObject::Group { children, .. } = &paras(d)[0].objects[0] else { panic!("no group") };
+        let drawn: Vec<_> =
+            children.iter().map(|c| if let InlineObject::Graphic { graphic, .. } = &c.obj { graphic } else { panic!("{c:?}") }).collect();
+        assert!(drawn.len() == 3 && !drawn[0].items.is_empty(), "{drawn:?}");
+        drawn.iter().all(|graphic| std::sync::Arc::ptr_eq(graphic, drawn[0]))
+    };
+    assert!(shared(&d), "as read");
+    d.assign_object_ids();
+    assert!(shared(&d), "once numbered");
 }
 
 /// A group of more members than a file is opened with was written without the last ones.

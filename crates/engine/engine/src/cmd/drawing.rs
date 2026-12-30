@@ -385,7 +385,8 @@ fn group(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({ "id": id_of(uid) }))
 }
 
-/// `drawing.ungroup` (DR22): Layout › Arrange › Ungroup on each group named; answers the members.
+/// `drawing.ungroup` (DR22): Layout › Arrange › Ungroup on each group named; answers the objects that were
+/// in it, by the ids they have now.
 fn ungroup(s: &mut Session, v: &Value) -> CmdResult {
     const CMD: &str = "drawing.ungroup";
     let named = kition_office_core::arrange::group_ids(v, 1).map_err(|e| fail(CMD, e))?;
@@ -393,16 +394,18 @@ fn ungroup(s: &mut Session, v: &Value) -> CmdResult {
     for id in &named {
         let uid: u32 = uid_of_id(id).map_err(|e| fail(CMD, e))?;
         let (pos, o) = find(s, CMD, uid)?;
-        let InlineObject::Group { children, .. } = &o else {
+        if !matches!(o, InlineObject::Group { .. }) {
             return Err(fail(CMD, DrawingError::unsupported("kind", format!("object {id} is not a group"))));
-        };
-        members.extend(children.iter().filter_map(|c| c.obj.tool_uid()).filter(|u| *u > 0));
+        }
         let len = kition_doc_doc::para::OBJ.len_utf8();
         s.sel = Selection { anchor: pos.clone(), focus: Pos { off: pos.off + len, ..pos } };
         s.also_selected.clear();
         s.run("arrange.ungroup", &json!({}))?;
+        // They are selected. A chart has its id only now.
+        s.doc.assign_object_ids();
+        let freed: HashSet<&Pos> = std::iter::once(&s.sel.anchor).chain(&s.also_selected).collect();
+        members.extend(s.doc.numbered().into_iter().filter(|(pos, _)| freed.contains(pos)).map(|(_, o)| uid_of(o)));
     }
-    s.doc.assign_object_ids();
     Ok(json!({ "ids": members.into_iter().map(id_of).collect::<Vec<_>>() }))
 }
 

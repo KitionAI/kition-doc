@@ -746,8 +746,7 @@ impl Writer<'_> {
                             let Some(src) = graphic.source.as_deref() else { continue };
                             let edited = self.edited_chart(graphic);
                             let Some(inner) = self.embedded_xml(src, rels, None, None, edited.as_ref()) else { continue };
-                            // A chart keeps its id (DR2), as a shape does.
-                            let id = if graphic.uid > 0 { graphic.uid.to_string() } else { self.next_docpr() };
+                            let id = self.next_docpr();
                             let name = match graphic.kind {
                                 kition_doc_doc::graphic::GraphicKind::Chart => format!("Chart {id}"),
                                 kition_doc_doc::graphic::GraphicKind::Diagram => format!("Diagram {id}"),

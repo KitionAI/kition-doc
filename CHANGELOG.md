@@ -4,8 +4,8 @@
 
 - Grouping objects that together have more than 20,000 shapes is refused, and they stay as they are. Saving left out the
   shapes past the limit.
-- Describing the shapes of a large group no longer takes minutes, and shapes a file gives no ids have them once it is open:
-  ungrouping answers each.
+- Describing the shapes of a large group no longer takes minutes. Shapes in a group that a file gives no ids, or one that
+  another drawing has, have their own once it is open, and ungrouping answers every object it frees, a chart too.
 - Word Count with text boxes and notes ticked counts those in the selection too. The status bar shows words selected in a
   text box alone while text boxes do not count.
 - A scatter chart's trendline ends at the sides of the plot.

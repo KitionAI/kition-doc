@@ -1845,9 +1845,18 @@ fn drawing_groups_survive_save_and_reopen() {
     assert_survives_save_and_reopen(&mut doc);
 }
 
-/// A new document's file with `body` as its text.
-fn file_of(body: &str) -> Vec<u8> {
-    let package = new_document().save(None).unwrap();
+/// The text of the package's `word/document.xml`.
+fn document_xml(package: &[u8]) -> String {
+    let mut xml = String::new();
+    zip::ZipArchive::new(Cursor::new(package)).unwrap().by_name("word/document.xml").unwrap().read_to_string(&mut xml).unwrap();
+    xml
+}
+
+/// The file `package` with a group as its text: `shape:1`, of `members`.
+fn with_group(package: &[u8], members: &str) -> Vec<u8> {
+    let body = format!(
+        r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="1270000"/><wp:docPr id="1" name="Plan"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="1270000"/><a:chOff x="0" y="0"/><a:chExt cx="1270000" cy="1270000"/></a:xfrm></wpg:grpSpPr>{members}</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+    );
     let mut parts = zip::ZipArchive::new(Cursor::new(package)).unwrap();
     let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for i in 0..parts.len() {
@@ -1856,7 +1865,7 @@ fn file_of(body: &str) -> Vec<u8> {
         part.read_to_end(&mut bytes).unwrap();
         if part.name() == "word/document.xml" {
             bytes = format!(
-                r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><w:body>{body}</w:body></w:document>"#
+                r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>{body}</w:body></w:document>"#
             )
             .into_bytes();
         }
@@ -1867,20 +1876,15 @@ fn file_of(body: &str) -> Vec<u8> {
 }
 
 /// A file's group whose shapes have no ids, most of them in groups inside it: once the file is open,
-/// each has one, which `drawing.describe` lists, `drawing.ungroup` answers and the saved file keeps.
+/// each has one, which `drawing.describe` lists and `drawing.ungroup` answers, and which the file has once
+/// they are saved.
 // regressions/issue-ungroup-unnumbered-shapes
 #[test]
 fn a_files_unnumbered_grouped_shapes_have_ids_once_it_is_open() {
     let shape = r#"<wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="127000" cy="127000"/></a:xfrm><a:prstGeom prst="rect"/></wps:spPr><wps:bodyPr/></wps:wsp>"#;
     let inner = format!("<wpg:grpSp>{}</wpg:grpSp>", shape.repeat(20));
-    let mut doc = DocDocument::open(
-        NAME,
-        &file_of(&format!(
-            r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="1270000"/><wp:docPr id="1" name="Plan"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="1270000"/><a:chOff x="0" y="0"/><a:chExt cx="1270000" cy="1270000"/></a:xfrm></wpg:grpSpPr>{}{shape}</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#,
-            inner.repeat(2)
-        )),
-    )
-    .unwrap();
+    let file = with_group(&new_document().save(None).unwrap(), &format!("{}{shape}", inner.repeat(2)));
+    let mut doc = DocDocument::open(NAME, &file).unwrap();
     let ids_of = |value: &Value| -> Vec<String> { serde_json::from_value(value.clone()).unwrap() };
     let group = described(&mut doc, "shape:1");
     let members = ids_of(&group["members"]);
@@ -1895,6 +1899,32 @@ fn a_files_unnumbered_grouped_shapes_have_ids_once_it_is_open() {
     assert_eq!(named(&mut doc), shapes, "each names a shape of the document");
     let mut reopened = DocDocument::open(NAME, &doc.save(None).unwrap()).unwrap();
     assert_eq!(named(&mut reopened), shapes);
+}
+
+/// A file's group of a chart and a rectangle with one id: `drawing.ungroup` answers two, and the second is
+/// the rectangle's. It was the chart's, so deleting the rectangle by it deleted the chart.
+// regressions/issue-ungroup-unnumbered-shapes
+#[test]
+fn ungrouping_a_chart_and_a_shape_of_one_id_answers_each_its_own() {
+    let mut charted = new_document();
+    exec(&mut charted, "drawing.insert", json!({ "kind": "chart", "chart": { "kind": "line" } }));
+    let package = charted.save(None).unwrap();
+    let xml = document_xml(&package);
+    let graphic = &xml[xml.find("<a:graphic").unwrap()..xml.find("</a:graphic>").unwrap() + "</a:graphic>".len()];
+    let size = r#"<a:off x="0" y="0"/><a:ext cx="635000" cy="635000"/>"#;
+    let members = format!(
+        r#"<wpg:graphicFrame><wpg:cNvPr id="2" name="Chart"/><wpg:cNvFrPr/><wpg:xfrm>{size}</wpg:xfrm>{graphic}</wpg:graphicFrame><wps:wsp><wps:cNvPr id="2" name="Box"/><wps:cNvSpPr/><wps:spPr><a:xfrm>{size}</a:xfrm><a:prstGeom prst="rect"/></wps:spPr><wps:bodyPr/></wps:wsp>"#
+    );
+    let mut doc = DocDocument::open(NAME, &with_group(&package, &members)).unwrap();
+    let freed = exec(&mut doc, "drawing.ungroup", json!({ "ids": ["shape:1"] }))["ids"].clone();
+    let kinds = |doc: &mut DocDocument, ids: &Value| -> Vec<Value> {
+        let objects = exec(doc, "drawing.describe", json!({ "ids": ids }));
+        objects["objects"].as_array().unwrap().iter().map(|o| o["kind"].clone()).collect()
+    };
+    assert_eq!(kinds(&mut doc, &freed), [json!("chart"), json!("shape")], "{freed}");
+    exec(&mut doc, "drawing.delete", json!({ "ids": [freed[1]] }));
+    assert_eq!(kinds(&mut doc, &json!([freed[0]])), [json!("chart")]);
+    assert!(doc.execute("drawing.describe", json!({ "ids": [freed[1]] })).is_err(), "the rectangle is gone");
 }
 
 #[test]

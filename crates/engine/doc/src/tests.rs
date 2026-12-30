@@ -577,7 +577,8 @@ fn a_new_group_leaves_later_shapes_their_ids() {
     }
 }
 
-/// The members a file gives no id have none in a group: an ungroup had no id to answer for them.
+/// The members a file gives no id have none in a group: an ungroup had no id to answer for them. A chart
+/// goes without until it is ungrouped, so that the frames of one chart share what they draw.
 #[test]
 fn members_of_a_group_without_an_id_get_their_own() {
     use para::GroupChild;
@@ -605,8 +606,59 @@ fn members_of_a_group_without_an_id_get_their_own() {
     let InlineObject::Group { uid, children, .. } = objects[0].1 else { panic!() };
     let members: Vec<u32> = children.iter().map(|c| c.obj.tool_uid().unwrap()).collect();
     assert_eq!((*uid, members[1]), (3, 7), "a file's ids stay");
+    assert_eq!(members[2], 0, "the chart");
     let all: std::collections::BTreeSet<u32> = members.iter().copied().chain([*uid, objects[1].1.tool_uid().unwrap()]).collect();
-    assert!(all.len() == 7 && !all.contains(&0), "{members:?}");
+    assert_eq!(all.len(), 7, "{members:?}");
+    assert!(!doc.assign_object_ids(), "numbered once");
+}
+
+/// An id two drawings have is the one's in the text, also when the group with the other comes before it:
+/// a connector to it goes on naming it. Two members do not share one either, of whatever kinds they are,
+/// and a connector in the group stays with the member it is glued to.
+#[test]
+fn an_id_a_member_shares_is_the_others() {
+    use graphic::Connection;
+    use para::GroupChild;
+
+    let shape = |id| {
+        let mut obj = InlineObject::new_shape(drawing::DrawingKind::Shape, drawing::rect(), 10.0, 10.0);
+        obj.set_tool_uid(id);
+        obj
+    };
+    let line = |id, from, to| {
+        let mut obj = shape(id);
+        if let InlineObject::Shape { connection, .. } = &mut obj {
+            *connection = Some(Connection { start: Some((from, 1)), end: Some((to, 2)) });
+        }
+        obj
+    };
+    let ends = |obj: &InlineObject| {
+        let InlineObject::Shape { connection: Some(c), .. } = obj else { panic!("{obj:?}") };
+        (c.start.unwrap(), c.end.unwrap())
+    };
+    let chart = InlineObject::Graphic {
+        w: 10.0,
+        h: 10.0,
+        alt: String::new(),
+        float: Default::default(),
+        graphic: Arc::new(graphic::Graphic { kind: graphic::GraphicKind::Chart, uid: 8, ..Default::default() }),
+    };
+    let children = [shape(7), line(9, 7, 8), shape(8), chart, shape(8)].map(|obj| GroupChild { x: 0.0, y: 0.0, obj }).to_vec();
+    let group = InlineObject::Group { w: 20.0, h: 10.0, float: Default::default(), ch_w: 20.0, ch_h: 10.0, children, uid: 3 };
+    let mut doc = Document::new();
+    for object in [line(5, 7, 3), shape(7), group] {
+        doc.insert_object(&Pos::body(0, 0), object, &Default::default()).unwrap();
+    }
+    assert!(doc.assign_object_ids());
+    let objects = doc.numbered();
+    let ids: Vec<u32> = objects.iter().map(|(_, o)| o.tool_uid().unwrap()).collect();
+    assert_eq!((ids, ends(objects[2].1)), (vec![3, 7, 5], ((7, 1), (3, 2))), "those in the text stay");
+    let InlineObject::Group { children, .. } = objects[0].1 else { panic!() };
+    let members: Vec<u32> = children.iter().map(|c| c.obj.tool_uid().unwrap()).collect();
+    assert_eq!([members[1], members[2]], [9, 8], "{members:?}");
+    let all: std::collections::BTreeSet<u32> = members.iter().copied().chain([3, 5, 7]).collect();
+    assert_eq!(all.len(), 8, "{members:?}");
+    assert_eq!(ends(&children[1].obj), ((members[0], 1), (8, 2)));
     assert!(!doc.assign_object_ids(), "numbered once");
 }
 
