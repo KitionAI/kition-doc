@@ -20,6 +20,9 @@ steps:
       package: kition-doc-docx
       test: fixtures
       filter: a_group_too_large_to_open_again_is_not_written
+  - cargo-test:
+      package: kition-doc-engine
+      filter: a_file_with_a_group_in_a_group_is_not_opened
 expected:
   - actual: exit
     compare: exit

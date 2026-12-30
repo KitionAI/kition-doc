@@ -1754,6 +1754,37 @@ fn a_notes_number_selected_in_it_does_not_bring_the_whole_note() {
     }
 }
 
+/// The writer, the drawing and the ungrouping of a group leave out a group in it, however many shapes that
+/// one has. No command makes one, and a file with one is not opened.
+#[test]
+fn a_file_with_a_group_in_a_group_is_not_opened() {
+    use base64::Engine;
+    use kition_doc_doc::InlineObject;
+    use kition_doc_doc::para::GroupChild;
+    let group = |obj| InlineObject::Group {
+        w: 50.0,
+        h: 50.0,
+        float: Default::default(),
+        ch_w: 50.0,
+        ch_h: 50.0,
+        children: vec![GroupChild { x: 0.0, y: 0.0, obj }],
+        uid: 0,
+    };
+    let shape = InlineObject::new_shape(kition_doc_doc::drawing::DrawingKind::Shape, kition_doc_doc::drawing::rect(), 10.0, 10.0);
+    let file = |object| {
+        let mut doc = kition_doc_doc::Document::new();
+        doc.insert_object(&Pos::body(0, 0), object, &Default::default()).unwrap();
+        crate::io::save_bytes("Plan.json", &doc).unwrap()
+    };
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Kept"}));
+    let nested = base64::engine::general_purpose::STANDARD.encode(file(group(group(shape.clone()))));
+    assert!(s.run("file.open", &json!({"path": "Plan.json", "data": nested})).is_err());
+    assert_eq!(text(&s), "Kept");
+    // The same with the shape in one group is opened: it is the group in the group that is refused.
+    assert!(crate::io::open_bytes("Plan.json", &file(group(shape))).is_ok());
+}
+
 /// The laid-out area of the only text box.
 fn box_area(s: &mut Session) -> kition_doc_layout::hit::ObjectHit {
     let l = s.layout();
