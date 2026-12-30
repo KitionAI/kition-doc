@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-ink-page-none-or-two
+feature: doc.drawing.objects
+intent: >-
+  drawing.ink and drawing.erase refuse a `page` that is no page, a negative one too, and one beside a
+  `placement.page` that names another page. No ink is drawn or erased, not on the page of the caret
+  either. The same page named both ways is that page.
+layer: gate
+source:
+  kind: issue
+  from: Ink on a page written wrong (2026-12-29)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: ink_stays_when_the_page_named_is_none_or_two }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-29"

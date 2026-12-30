@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-picture-rests-on-its-page
+feature: doc.drawing.objects
+intent: >-
+  A picture from a file of the workspace, put on a page an agent names, rests on the text it goes to
+  there. When that text was changed since the agent read it, by the server or by another program, the
+  insert is refused; a change elsewhere does not hold it back.
+layer: gate
+source:
+  kind: issue
+  from: A picture put beside text someone changed (2026-12-29)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "independent::a_drawing_insert_of_a_picture_rests" }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 600
+since: "2026-12-29"

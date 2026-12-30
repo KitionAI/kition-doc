@@ -48,7 +48,6 @@ const EXTRA: &[(&str, &[(&str, Kind)])] = &[
     ("ink.state", &[("x", Kind::Number), ("y", Kind::Number), ("page", Kind::Integer)]),
     ("drawing.erase", &[("page", Kind::Integer)]),
     ("drawing.ink", &[("page", Kind::Integer)]),
-    ("drawing.insert", &[("page", Kind::Integer)]),
     ("edit.advancedFind", &[("replacement", Kind::String)]),
     ("edit.find", &[("replacement", Kind::String)]),
     ("equation.insertStructure", &[("builtin", Kind::String)]),

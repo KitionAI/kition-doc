@@ -137,10 +137,9 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `chart` object, {kind?, grouping?, title?, categories? (a scatter chart's X values, numbers as texts), series?: [{name, values, color?}], legend?, labels?: {value?, position?, numberFormat?}, axes?: [{id (1 the category axis, 2 the value axis), title?, majorGridlines?, min?, max?, major?}]}; a scatter chart's X values, numbers as texts; 1 the category axis, 2 the value axis
   - `effects` object, read by the command beside its listed parameters
   - `fill` object, the fill as drawing.describe reads it: {"color": {"rgb": "#1F6F54"}}, {"gradient": {"stops": [{"position", "color"}], "angle"?}}, {"pattern": {"preset", "fg", "bg"}}, {"background": true} or {"none": true}
-  - `frame` object, {x,y,width,height,rotation?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret); points on page "placement.page"; without x/y the object goes in line at the caret
+  - `frame` object, {x,y,width,height,rotation?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret, or at the top left of the text of "placement.page" when the caret is on another page); points on page "placement.page"; without x/y the object goes in line at the caret, or at the top left of the text of "placement.page" when the caret is on another page
   - `geometry` object, {"preset", "adjust"?}
-  - `kind` string, one of `shape` | `textBox` | `chart` | `picture`
-  - `page` integer, read by the command beside its listed parameters
+  - `kind` string, one of `shape` | `textBox` | `chart` | `picture`, a table is text of the document: table.insert {"cells": [["Region", "Sales"], ["North", "1.2M"]]}
   - `picture` object, kind picture: the image file to insert
   - `placement` object, the page's id, from 1
   - `stroke` object, the outline: {color?, width? (pt), dash?, cap?, join?, head?, tail?} or {none: true}; head and tail are the arrowheads of a line, each with its kind (none, triangle, stealth, diamond, oval, arrow) and its width and length (small, medium, large)
@@ -162,7 +161,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `geometry` object, {preset, adjust?: {adj…: value}}
   - `ids` string[], the objects by the ids drawing.describe lists, such as ["shape:1"]
   - `picture` object, a picture's alternative text: {"description": "…"}
-  - `placement` object, where it sits and how text wraps around it, as drawing.describe reads it: {"kind", "page", "wrap"}
+  - `placement` object, how text wraps around it, as drawing.describe reads it: {"wrap"}; its page is that of the character that anchors it in the text, which edit.cut and edit.paste take to another
   - `stroke` object, the outline: {color?, width? (pt), dash?, cap?, join?, head?, tail?} or {none: true}; head and tail are the arrowheads of a line, each with its kind (none, triangle, stealth, diamond, oval, arrow) and its width and length (small, medium, large)
 - `drawing.text` (writes): Replaces the text of the drawing objects in `ids`, as plain text or as formatted paragraphs (the text object drawing.describe reads), lists too: a paragraph's `bullet` and `level`.
   - `ids` string[], the shapes or text boxes, by the ids drawing.describe lists, such as ["shape:1"]

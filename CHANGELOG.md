@@ -19,6 +19,24 @@
 - What a document says about its file as it opens (parts that could not be read, deep nesting) is in the answer of `file.open` as well, and follows the file when another program saves it.
 - A rectangle with words in it is still a shape, not a text box, after a .docx is saved and opened again.
 - A document fetches and keeps six pictures at a time. One the app does not answer for gives its place to the next after 20 seconds, and still goes in when it comes later.
+- `drawing.insert` of kind `table` names `table.insert`, which puts a table in the document's text.
+- `drawing.insert` names what an object of its `kind` does not take: `chart` without `kind: "chart"`, and the text or the
+  look of a shape on a chart or a picture. Nothing goes in then.
+- The place a comment is given is the text it says: whole paragraphs, or a range with both ends within them. Any other is
+  refused with the form to write, also with a `quote` beside it. An anchor that `comment.list` answered is still found by
+  its words. A comment goes on the document's text, and an answer to a comment is `comment.reply`.
+- Charts and pictures go to the page `placement.page` names, as shapes and text boxes do, also without a place on it. A
+  page the document does not have is refused, and so is an object in line that the page has no room for at its size.
+- An agent's picture for a page is held back when someone changed the text it goes to since the agent read it.
+- `drawing.ink` and `drawing.erase` refuse a page the document does not have, by the id they are given, and a `page` that
+  is not the one `placement.page` names.
+- `drawing.format` sets how text wraps around a chart. Effects are refused, as a chart takes none.
+- `drawing.format` with another page in its `placement` says how an object goes there: with the character that anchors it,
+  cut and pasted in a paragraph of that page.
+- An agent says where `text.move` puts the text as it says any place: by the paragraph's id, `{"para", "off"}`.
+- A comment on a picture alone stays on it when its anchor is given back, and so does one on words beside a picture, also
+  in paragraphs that were joined.
+- After a refused command, objects are placed on the pages of the document as it is.
 
 ## 0.2.2026122913
 

@@ -596,6 +596,12 @@ impl Session {
         session
     }
 
+    /// A new session on a copy of this one's document, which reaches files as this one does: for
+    /// running a command to see what it would do.
+    pub fn beside(&self) -> Self {
+        Session { host_files: self.host_files, ..Session::new(self.doc.clone()) }
+    }
+
     /// Whether the host owns every file ([`Session::for_host`]).
     pub fn host_files_only(&self) -> bool {
         self.host_files.is_some()
@@ -1550,6 +1556,7 @@ impl Session {
         }
         // The undo stacks are snapshotted whole, not as a length: commands run nested commands,
         // whose checkpoints, undos and redos (and evictions at the limit) must be put back too.
+        let rev = self.rev;
         let before_doc = if mutates {
             Some((
                 self.doc.clone(),
@@ -1679,6 +1686,10 @@ impl Session {
                     // The steps the command pushed out are back, so they no longer count as gone.
                     self.undo_evicted = ev;
                     self.column = c;
+                    // What was laid out while it ran is not the document that is back.
+                    if self.rev != rev {
+                        self.rev = self.rev.wrapping_add(1);
+                    }
                 }
                 self.status = e.to_string();
             }

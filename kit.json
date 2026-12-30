@@ -170,6 +170,7 @@
       "arrange.bounds": "drawing.transform {\"ids\", \"frame\": {\"x\", \"y\", \"width\", \"height\"}} (a frame in part keeps what it leaves out)",
       "image.size": "drawing.transform {\"ids\", \"frame\": {\"width\", \"height\"}} (a frame in part keeps x and y)",
       "drawing.describe#id": "drawing.describe {\"ids\": [\"shape:5\"]} (the objects as a list of the ids drawing.describe answers)",
+      "drawing.insert#table": "table.insert {\"cells\": [[\"Region\", \"Sales\"], [\"North\", \"1.2M\"]]}: a table is text of the document",
       "drawing.delete#id": "drawing.delete {\"ids\": [\"shape:5\"]} (the objects as a list of the ids drawing.describe answers)",
       "drawing.transform#id": "drawing.transform {\"ids\": [\"shape:5\"]} (the objects as a list of the ids drawing.describe answers)",
       "drawing.format#id": "drawing.format {\"ids\": [\"shape:5\"]} (the objects as a list of the ids drawing.describe answers)",

@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-comment-on-a-point
+feature: doc.agent.act
+intent: >-
+  A file can have a comment on a point between two words. The anchor comment.list answers for it is a
+  place for comment.add and comment.move. A point no comment is on, and the point without its page,
+  are refused, and every thread stays.
+layer: gate
+source:
+  kind: issue
+  from: The anchor of a comment on a point, given back (2026-12-29)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: comment_anchors, filter: an_anchor_on_a_point_goes_back_where_a_comment_is_on_it }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-29"

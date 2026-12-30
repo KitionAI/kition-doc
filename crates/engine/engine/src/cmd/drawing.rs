@@ -36,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
             Ok(r)
         })
         .params(
-            r#"{"kind"?: "shape"|"textBox"|"chart"|"picture", "picture"?: {path, description?} (an image file of the workspace, for a picture), "geometry"?: {"preset", "adjust"?}, "frame"?: {x,y,width,height,rotation?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret), "placement"?: {"page"?: "page:<n>" (the page's id, from 1), "wrap"?: "inline"|"square"|"tight"|"through"|"topAndBottom"|"behindText"|"inFrontOfText"}, "fill"?, "stroke"?, "text"?, "chart"?: {kind?, grouping?, title?, categories? (a scatter chart's X values, numbers as texts), series?: [{name, values, color?}], legend?, labels?: {value?, position?, numberFormat?}, axes?: [{id (1 the category axis, 2 the value axis), title?, majorGridlines?, min?, max?, major?}]}}"#,
+            r#"{"kind"?: "shape"|"textBox"|"chart"|"picture", "picture"?: {path, description?} (an image file of the workspace, for a picture), "geometry"?: {"preset", "adjust"?}, "frame"?: {x,y,width,height,rotation?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret, or at the top left of the text of "placement.page" when the caret is on another page), "placement"?: {"page"?: "page:<n>" (the page's id, from 1), "wrap"?: "inline"|"square"|"tight"|"through"|"topAndBottom"|"behindText"|"inFrontOfText"}, "fill"?, "stroke"?, "text"?, "chart"?: {kind?, grouping?, title?, categories? (a scatter chart's X values, numbers as texts), series?: [{name, values, color?}], legend?, labels?: {value?, position?, numberFormat?}, axes?: [{id (1 the category axis, 2 the value axis), title?, majorGridlines?, min?, max?, major?}]}}"#,
         ),
         CommandSpec::new("drawing.delete", "Delete Drawing Objects", "", |s, v| apply(s, "drawing.delete", v)).params(r#"{"ids": [id]}"#),
         CommandSpec::new("drawing.transform", "Transform Drawing Objects", "", |s, v| apply(s, "drawing.transform", v))
@@ -911,16 +911,90 @@ fn doc_underline(u: kition_office_core::stored::Underline) -> kition_doc_doc::pr
 const PAGE_FORM: &str =
     "`placement.page` is the page's id, \"page:<n>\" counted from 1 (as `drawing.describe` and `doc_inspect` give it), not a number";
 
+/// How an object that is in the document goes to another page.
+const TO_ANOTHER_PAGE: &str = "an object goes to another page with the character that anchors it in the text: in one call, edit.cut `on` that character ({\"para\", \"start\", \"end\"}: `doc_inspect` gives its `off` in the paragraph's `objects`), then edit.paste `on` a place in a paragraph of that page";
+
 /// The page (counted from 0, as layout counts) that `placement.page` names: the page's id,
 /// `page:<n>` counted from 1. A number names no page.
 pub fn placement_page(v: &Value) -> Option<usize> {
     kition_doc_doc::ids::parse_page(v.as_str()?).map(|n| n - 1)
 }
 
+/// The page (counted from 0) `placement.page` of `cmd`'s parameters `v` names, if it names one: a
+/// page the document has.
+pub(super) fn named_page(s: &mut Session, cmd: &str, v: &Value) -> Result<Option<usize>, CmdError> {
+    let Some(given) = v.get("placement").and_then(|p| p.get("page")) else { return Ok(None) };
+    let index = placement_page(given).ok_or_else(|| fail(cmd, DrawingError::invalid(PAGE_FORM)))?;
+    let count = s.layout().pages.len();
+    if index >= count {
+        let [id, last] = [index + 1, count].map(kition_doc_doc::ids::page);
+        return Err(fail(cmd, DrawingError::invalid(format!("`placement.page` is {id}, and the document's last page is {last}"))));
+    }
+    Ok(Some(index))
+}
+
 /// The frame of an object of `w` × `h` at (`x`, `y`), turned and flipped as its placement `float` says.
 fn spun(x: f64, y: f64, w: f32, h: f32, float: &Float) -> Xfrm {
     let spin = float.spin();
     Xfrm { x, y, width: f64::from(w), height: f64::from(h), rotation: f64::from(spin.deg), flip_h: spin.flip_h, flip_v: spin.flip_v }
+}
+
+/// The page `placement.page` sends a new object to.
+struct NamedPage {
+    /// Its id, as `placement.page` gives it.
+    id: String,
+    /// Where an object with no place of its own on it goes: the top left corner of its text.
+    corner: (f64, f64),
+    /// The object was to go in on another page.
+    elsewhere: bool,
+}
+
+impl NamedPage {
+    /// The page `drawing.insert`'s parameters `v` name, if they name one. `y`: how far down the page
+    /// the object goes, when it has a place of its own. When the selection is on another page, it
+    /// goes to the paragraph the object will be anchored to there: put in where the selection was
+    /// and moved, it would push text from one page to the other, and that text go back without it.
+    fn of(s: &mut Session, v: &Value, y: Option<f64>) -> Result<Option<Self>, CmdError> {
+        let Some(index) = named_page(s, "drawing.insert", v)? else { return Ok(None) };
+        let layout = s.layout();
+        let Some(page) = layout.pages.get(index) else { return Ok(None) };
+        let id = kition_doc_doc::ids::page(index + 1);
+        let corner = (f64::from(page.body.x), f64::from(page.body.y));
+        let elsewhere = layout.caret_on(&s.sel.ordered().0, s.page_hint).is_none_or(|caret| caret.page != index);
+        if elsewhere {
+            let y = y.unwrap_or(corner.1) as f32;
+            let paragraph = super::objects::anchor_paragraph(&layout, index, y).map(|path| Pos::new(StoryRef::Body, path, 0));
+            let at = paragraph.or_else(|| super::objects::nearest_line(&layout, index, y));
+            let at = at.ok_or_else(|| fail("drawing.insert", DrawingError::invalid(format!("{id} has no text to anchor an object to"))))?;
+            s.sel = Selection::caret(at);
+        }
+        Ok(Some(Self { id, corner, elsewhere }))
+    }
+
+    /// Sends `object`, as it went in, to this page: at the place it was given (`placed`), else at
+    /// the corner of the page's text, unless it is in line at the caret there. Answers whether it moves.
+    fn send(&self, object: &mut DrawingObject, placed: bool) -> bool {
+        object.placement.extra.insert("page".into(), json!(self.id));
+        if !placed && self.elsewhere {
+            (object.frame.x, object.frame.y) = self.corner;
+        }
+        placed || self.elsewhere
+    }
+}
+
+/// Refuses an object that is not on the page `drawing.insert`'s parameters `v` name now that it has its
+/// size and its wrap: one in line goes where its line has room for it, and text goes around another.
+fn stays_on_its_page(s: &mut Session, v: &Value, made: &Value) -> Result<(), CmdError> {
+    let Some(named) = v.get("placement").and_then(|p| p.get("page")).and_then(placement_page) else { return Ok(()) };
+    let at = made.get("id").and_then(Value::as_str).and_then(kition_doc_doc::ids::parse_shape).and_then(|uid| place_of(s, uid));
+    let Some(at) = at else { return Ok(()) };
+    s.touch();
+    let Some(page) = s.layout().object(&at, s.page_hint).map(|hit| hit.page).filter(|page| *page != named) else { return Ok(()) };
+    let [named, page] = [named + 1, page + 1].map(kition_doc_doc::ids::page);
+    let why = format!(
+        "`placement.page` is {named}, and with this size and place the object goes to {page}: give it a smaller `frame`, or the `x` and `y` of a place on {named}"
+    );
+    Err(fail("drawing.insert", DrawingError::invalid(why)))
 }
 
 /// Where layout puts an object: its frame in points on its page, and its placement.
@@ -947,6 +1021,17 @@ pub(super) fn rgb_of(c: &dm::Color, property: &str) -> Result<Rgb, DrawingError>
 }
 
 fn insert(s: &mut Session, v: &Value) -> CmdResult {
+    let made = put_in(s, v)?;
+    stays_on_its_page(s, v, &made)?;
+    Ok(made)
+}
+
+fn put_in(s: &mut Session, v: &Value) -> CmdResult {
+    // A document's table is a block of its text, no drawing object.
+    if v.get("kind").and_then(Value::as_str) == Some("table") {
+        let form = r#"a table in a document is table.insert {"cells": [["Region", "Sales"], ["North", "1.2M"]]}"#;
+        return Err(fail("drawing.insert", DrawingError::unsupported("kind", form)));
+    }
     let DrawingOp::Insert(o) = DrawingOp::parse("drawing.insert", v).map_err(|e| fail("drawing.insert", e))? else {
         return Err(CmdError::Params("drawing.insert: not an insert".into()));
     };
@@ -970,6 +1055,7 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
     if (placed || wrap.is_some_and(|wrap| wrap != Wrap::Inline)) && s.sel.anchor != s.sel.focus {
         s.sel = Selection::caret(s.sel.ordered().0);
     }
+    let page = NamedPage::of(s, v, placed.then_some(o.frame.y))?;
     let has_frame = v.get("frame").is_some();
     let (w, h) = if has_frame {
         (o.frame.width, o.frame.height)
@@ -978,20 +1064,14 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
             dm::ObjectKind::TextBox => (144.0, 72.0),
             // A new one is 6 by 3.5 inches, narrowed to fit the column later by layout.
             dm::ObjectKind::Chart => (432.0, 252.0),
-            dm::ObjectKind::Shape | dm::ObjectKind::Ink | dm::ObjectKind::Group | dm::ObjectKind::Picture => (108.0, 72.0),
-            dm::ObjectKind::Table => {
-                return Err(fail(
-                    "drawing.insert",
-                    DrawingError::unsupported("kind", "a table in a document is table.insert {rows, columns, cells}"),
-                ));
-            }
+            dm::ObjectKind::Shape | dm::ObjectKind::Ink | dm::ObjectKind::Group | dm::ObjectKind::Picture | dm::ObjectKind::Table => (108.0, 72.0),
         }
     };
     if o.kind == dm::ObjectKind::Ink {
         return Err(fail("drawing.insert", DrawingError::unsupported("kind", "ink is drawn with drawing.ink")));
     }
     if o.kind == dm::ObjectKind::Picture {
-        return insert_picture(s, &o, v, wrap);
+        return insert_picture(s, &o, v, wrap, page.as_ref());
     }
     let created = if let Some(spec) = o.chart.as_ref().filter(|_| o.kind == dm::ObjectKind::Chart) {
         if o.frame.rotation != 0.0 || o.frame.flip_h || o.frame.flip_v {
@@ -1040,12 +1120,16 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
         .cloned()
         .ok_or_else(|| CmdError::Failed("drawing.insert: the new shape vanished".into()))?;
     let uid = uid_of(&obj);
+    if placed || page.is_some() {
+        s.touch(); // lay out the object just put in: its place is measured from there
+    }
     let before = to_drawing(s, &pos, &obj);
     let mut after = before.clone();
     if o.kind == dm::ObjectKind::Chart {
-        if has_frame && v.get("frame").is_some_and(|f| f.get("x").is_some() || f.get("y").is_some()) {
+        if placed {
             after.frame = o.frame;
-            s.touch(); // lay out the chart just put in: its place is measured from there
+        }
+        if page.map_or(placed, |page| page.send(&mut after, placed)) {
             write_back(s, "drawing.insert", uid, &before, &after, true)?;
         }
         if let Some(wrap) = wrap {
@@ -1083,12 +1167,8 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
         after.frame = o.frame;
         after.frame.rotation = o.frame.rotation;
     }
-    // The page the frame is on, when named (a shape drawn with the pointer on a later page).
-    if let Some(page) = v.get("placement").and_then(|p| p.get("page")) {
-        placement_page(page).ok_or_else(|| fail("drawing.insert", DrawingError::invalid(PAGE_FORM)))?;
-        after.placement.extra.insert("page".into(), page.clone());
-    }
-    write_back(s, "drawing.insert", uid, &before, &after, has_frame)?;
+    let moves = page.map_or(has_frame, |page| page.send(&mut after, has_frame));
+    write_back(s, "drawing.insert", uid, &before, &after, moves)?;
     if let Some(wrap) = wrap {
         set_wrap(s, uid, wrap)?;
     }
@@ -1101,7 +1181,7 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
 /// image file of the workspace (through the host in a hosted session, KHP A29) as a picture at
 /// the selection, as wide as `frame.width` (its own size fitted to the column without one), then
 /// placed and sized as the frame says.
-fn insert_picture(s: &mut Session, o: &DrawingObject, v: &Value, wrap: Option<Wrap>) -> CmdResult {
+fn insert_picture(s: &mut Session, o: &DrawingObject, v: &Value, wrap: Option<Wrap>, page: Option<&NamedPage>) -> CmdResult {
     const CMD: &str = "drawing.insert";
     let picture = o.picture.clone().unwrap_or_default();
     let path = picture.path.as_deref().map(str::trim).unwrap_or_default();
@@ -1121,11 +1201,12 @@ fn insert_picture(s: &mut Session, o: &DrawingObject, v: &Value, wrap: Option<Wr
         .ok_or_else(|| CmdError::Failed(format!("{CMD}: the new picture vanished")))?;
     let before = to_drawing(s, &pos, &obj);
     let mut after = before.clone();
-    let moved = given("x") || given("y");
-    if moved {
+    let placed = given("x") || given("y");
+    if placed {
         after.frame.x = o.frame.x;
         after.frame.y = o.frame.y;
     }
+    let moved = page.map_or(placed, |page| page.send(&mut after, placed));
     if given("height") {
         after.frame.height = o.frame.height;
     }
@@ -1160,6 +1241,11 @@ fn apply(s: &mut Session, cmd: &str, v: &Value) -> CmdResult {
         let before = to_drawing(s, &pos, &o);
         let mut after = before.clone();
         op.apply(&mut after).map_err(|e| fail(cmd, e))?;
+        // Its page is that of its anchor, the character it has in the text.
+        let page = |o: &DrawingObject| o.placement.extra.get("page").cloned();
+        if page(&after).is_some_and(|page_named| Some(page_named) != page(&before)) {
+            return Err(fail(cmd, DrawingError::unsupported("placement.page", TO_ANOTHER_PAGE)));
+        }
         changes.push((*uid, before, after));
     }
     if let DrawingOp::Delete(_) = op {
@@ -1462,33 +1548,34 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         }
         s.run("arrange.bounds", &params)?;
     }
-    // How text wraps around it (`drawing.format {placement}`): through the editor's Wrap Text, on
-    // the object selected. Its page moves with its frame (`drawing.transform`).
-    let wrap_of = |p: &dm::Placement| p.extra.get("wrap").cloned();
-    if wrap_of(&after.placement) != wrap_of(&before.placement) {
-        let Some(wrap) = wrap_of(&after.placement) else {
-            return Err(fail(
-                cmd,
-                DrawingError::invalid(
-                    "`placement.wrap` is how text wraps around it: inline, square, tight, through, topAndBottom, behindText or inFrontOfText",
-                ),
-            ));
-        };
-        let (pos, _) = find(s, cmd, uid)?;
-        let end = Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos.clone() };
-        s.sel = Selection { anchor: pos, focus: end };
-        s.run("arrange.wrap", &json!({ "wrap": wrap }))?;
-    } else if after.placement.extra.get("page") != before.placement.extra.get("page") && !moved {
+    wrap_back(s, cmd, uid, before, after)
+}
+
+/// How text wraps around object `uid` (`drawing.format {placement}`), when it differs: through the
+/// editor's Wrap Text, on the object selected.
+fn wrap_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, after: &DrawingObject) -> Result<(), CmdError> {
+    let wrap_of = |o: &DrawingObject| o.placement.extra.get("wrap").cloned();
+    if wrap_of(after) == wrap_of(before) {
+        return Ok(());
+    }
+    let Some(wrap) = wrap_of(after) else {
         return Err(fail(
             cmd,
-            DrawingError::unsupported("placement.page", "an object goes to another page with drawing.transform {frame: {x, y}} and placement.page"),
+            DrawingError::invalid(
+                "`placement.wrap` is how text wraps around it: inline, square, tight, through, topAndBottom, behindText or inFrontOfText",
+            ),
         ));
-    }
+    };
+    let (pos, _) = find(s, cmd, uid)?;
+    let end = Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos.clone() };
+    s.sel = Selection { anchor: pos, focus: end };
+    s.run("arrange.wrap", &json!({ "wrap": wrap }))?;
     Ok(())
 }
 
 /// Writes what differs between `before` and `after` into chart `uid`: its frame (a chart does not
-/// turn, and has no fill, outline, outline shape or text of a shape's) and its part.
+/// turn, and has no fill, outline, outline shape, text or effects of a shape's), how text wraps
+/// around it, and its part.
 fn chart_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, after: &DrawingObject, moved: bool) -> Result<(), CmdError> {
     if (after.frame.rotation, after.frame.flip_h, after.frame.flip_v) != (before.frame.rotation, before.frame.flip_h, before.frame.flip_v) {
         return Err(fail(cmd, DrawingError::unsupported("frame.rotation", "a chart does not turn")));
@@ -1502,6 +1589,9 @@ fn chart_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         if changed {
             return Err(fail(cmd, DrawingError::unsupported(property, "a chart's look is changed with drawing.chart")));
         }
+    }
+    if after.effects != before.effects {
+        return Err(fail(cmd, DrawingError::unsupported("effects", "a chart takes no effects: its look is changed with drawing.chart")));
     }
     let (pos, o) = find(s, cmd, uid)?;
     let InlineObject::Graphic { graphic, .. } = &o else { return Err(fail(cmd, DrawingError::not_found(&id_of(uid)))) };
@@ -1545,7 +1635,7 @@ fn chart_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
             }
         })?;
     }
-    Ok(())
+    wrap_back(s, cmd, uid, before, after)
 }
 
 fn edit(s: &mut Session, pos: &Pos, f: impl FnOnce(&mut InlineObject)) -> Result<(), CmdError> {

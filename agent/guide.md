@@ -166,7 +166,8 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 
 - **Where**: `comment.add` and `comment.move` take the place as `anchor`: whole paragraphs,
   `{"ids": ["para:1A2B3C4D"]}`; characters of one, `{"ids": ["para:1A2B3C4D"], "range": {"start":
-  0, "end": 5}}`; or the anchor `comment.list` answers, whole. The selection and `on` are not used.
+  0, "end": 5}}`, both ends given and within the paragraphs named; or the anchor `comment.list`
+  answers, whole. Any other place is refused. The selection and `on` are not used.
 - **What**: `id` names it, as `comment.list` answers it: a thread (`thread:…`) in `comment.reply`,
   `comment.resolve` and `comment.move`, a comment (`comment:…`) in `comment.edit`, either in
   `comment.delete`. You edit only your own comments; answer the others with `comment.reply`.
@@ -288,10 +289,13 @@ ratios are from 0 to 1 (`view.zoom` takes `zoom`, 1 is 100%). A drawing object's
 `drawing.describe` gives (`fill`, `stroke`, `effects`, `geometry`, `text`, and `frame` as
 `{x, y, width, height, rotation?, flipH?, flipV?}` in points and degrees; a turn is
 `drawing.transform {"ids", "rotateBy"}` or `{"ids", "frame": {"rotation"}}`); `placement.page` is the
-page's id (`page:2`), as every page an answer names is. Four sides are named: `{"left", "top",
-"right", "bottom"}` (a table's `cellInsets`, a section's `margins`). A width is points or
-`{"share": 0.5}` (a table's of the text column), a row's height `{"points"}` or `{"atLeast"}`; a
-section's page is `pageSize {"width", "height"}` and `orientation`.
+page's id (`page:2`), as every page an answer names is, and one the document has: a new object goes
+to that page, without `x` and `y` in line at the caret when it is there, else at the top left of the
+page's text, and one in the document goes to another page with the character that anchors it
+(`edit.cut` `on` it, then `edit.paste`). Four sides are named: `{"left", "top", "right",
+"bottom"}` (a table's `cellInsets`, a section's `margins`). A width is points or `{"share": 0.5}` (a
+table's of the text column), a row's height `{"points"}` or `{"atLeast"}`; a section's page is
+`pageSize {"width", "height"}` and `orientation`.
 
 ## Pitfalls
 

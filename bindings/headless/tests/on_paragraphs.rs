@@ -290,6 +290,71 @@ async fn a_table_goes_after_the_paragraph_it_is_inserted_on() {
     ws.close().await;
 }
 
+/// It is not drawn: `drawing.insert` of kind table names `table.insert`, and the file stays as it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_table_is_not_drawn_on_the_paragraph_it_is_asked_for_on() {
+    let ws = Workspace::new().await;
+    let (named, before) = (ws.blocks().await[1]["id"].clone(), std::fs::read(ws.root.join(ws.file())).unwrap());
+    let (cells, frame) = (json!({ "cells": [["Region", "Sales"], ["North", "1.2M"]] }), json!({ "x": 72, "y": 300, "width": 200, "height": 60 }));
+    for params in [
+        json!({ "kind": "table" }),
+        json!({ "kind": "table", "frame": frame }),
+        json!({ "kind": "table", "table": cells }),
+        json!({ "kind": "table", "table": cells, "frame": frame }),
+    ] {
+        let refused = ws.run("drawing.insert", params.clone(), json!([named])).await.unwrap_err();
+        assert!(refused.contains(r#"table.insert {"cells": "#), "{params}: {refused}");
+        assert!(std::fs::read(ws.root.join(ws.file())).unwrap() == before, "{params}: the file changed");
+    }
+    ws.close().await;
+}
+
+/// An object goes to another page with the character that anchors it in the text, cut and pasted in one
+/// call as the refusal of `drawing.format` with another page says: it is the same object, on that page.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_object_goes_to_another_page_with_its_character() {
+    let ws = Workspace::new().await;
+    for (kind, listed_as) in [("shape", "shape"), ("textBox", "textBox"), ("chart", "graphic")] {
+        ws.create().await;
+        let ids: Vec<Value> = ws.blocks().await.iter().map(|block| block["id"].clone()).collect();
+        ws.run("page.break", json!({}), json!([{ "para": ids[3], "start": 0, "end": 0 }])).await.unwrap();
+        let frame = json!({ "x": 150, "y": 200, "width": 120, "height": 60 });
+        let params = json!({ "kind": kind, "frame": frame, "placement": { "page": "page:1", "wrap": "square" } });
+        let id = ws.run("drawing.insert", params, json!([{ "para": ids[1], "start": 0, "end": 0 }])).await.unwrap()["id"].clone();
+        let described = async || ws.run("drawing.describe", json!({ "ids": [id] }), Value::Null).await.unwrap()["objects"][0].clone();
+        let before = described().await;
+        assert_eq!(before["placement"]["page"], "page:1", "{before}");
+        let refused = ws.run("drawing.format", json!({ "ids": [id], "placement": { "page": "page:2" } }), Value::Null).await.unwrap_err();
+        assert!(refused.contains("edit.cut `on` that character") && refused.contains("edit.paste `on`"), "{kind}: {refused}");
+
+        let blocks = ws.blocks().await;
+        let character = blocks.iter().find_map(|block| {
+            let object = block["objects"].as_array()?.iter().find(|object| object["kind"] == listed_as)?;
+            Some((block["id"].clone(), object["off"].as_u64()?))
+        });
+        let (holder, off) = character.unwrap_or_else(|| panic!("{kind}: {blocks:?}"));
+        let last = blocks.last().unwrap();
+        assert!(last["text"].as_str().unwrap().ends_with(TEXTS[3]), "{blocks:?}");
+        let end = last["text"].as_str().unwrap().chars().count();
+        let steps = json!([
+            { "command": "edit.cut", "on": [{ "para": holder, "start": off, "end": off + 1 }] },
+            { "command": "edit.paste", "on": [{ "para": last["id"], "start": end, "end": end }] },
+        ]);
+        ws.ok("doc_run", json!({ "path": ws.file(), "steps": steps })).await;
+        let after = described().await;
+        assert_eq!((&after["id"], &after["placement"]["page"]), (&id, &json!("page:2")), "{kind}: {after}");
+        for member in ["width", "height"] {
+            assert_eq!(after["frame"][member], before["frame"][member], "{kind}: {after}");
+        }
+        // Its place there is then set as on any page.
+        ws.run("drawing.transform", json!({ "ids": [id], "frame": { "x": 90, "y": 400 } }), Value::Null).await.unwrap();
+        let placed = described().await;
+        assert_eq!((placed["frame"]["x"].as_f64(), placed["frame"]["y"].as_f64()), (Some(90.0), Some(400.0)), "{kind}: {placed}");
+        assert_eq!(placed["placement"]["page"], "page:2", "{kind}: {placed}");
+    }
+    ws.close().await;
+}
+
 /// So does every other command that puts something new in the document: the text of the paragraph
 /// (or paragraphs) `on` names stays, and what is new comes after it.
 #[tokio::test(flavor = "multi_thread")]

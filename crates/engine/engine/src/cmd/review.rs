@@ -254,6 +254,16 @@ fn edited_blocks(blocks: &[std::sync::Arc<kition_doc_doc::Block>], text: &str) -
     Some(out)
 }
 
+/// Refuses `at` as a comment's place when it is in the text of a comment.
+fn outside_comments(s: &Session, at: &Pos) -> Result<(), CmdError> {
+    match at.story {
+        StoryRef::Part(part) if s.doc.parts.get(&part).is_some_and(|part| part.kind == PartKind::Comment) => {
+            Err(CmdError::Params("a comment is on the document's text, not on a comment's: answer a comment with comment.reply".into()))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// A new comment by `who` (shown name, principal id, time), the first of a thread on `a`..`b`
 /// (`range`), or a reply to `parent`.
 fn insert_comment(
@@ -287,6 +297,7 @@ fn insert_comment(
     };
     s.doc.comments.insert(id, comment);
     if let Some((a, b)) = range {
+        outside_comments(s, &a)?;
         let props = Default::default();
         s.doc.insert_object(&b, InlineObject::CommentEnd { id }, &props)?;
         s.doc.insert_object(&a, InlineObject::CommentStart { id }, &props)?;
@@ -1455,6 +1466,21 @@ fn comment_ends(s: &Session) -> std::collections::HashMap<u32, (Option<Pos>, Opt
     out
 }
 
+/// Where a thread with these markers is ([`comment_ends`]): with one of them alone, the point it is at.
+fn between(ends: &(Option<Pos>, Option<Pos>)) -> Option<(Pos, Pos)> {
+    match ends.clone() {
+        (Some(a), Some(b)) if a.story == b.story && a <= b => Some((a, b)),
+        (Some(a), _) | (None, Some(a)) => Some((a.clone(), a)),
+        (None, None) => None,
+    }
+}
+
+/// Where each thread is that has a place in the text, as `comment.list` answers it.
+pub(super) fn thread_places(s: &Session) -> Vec<(Pos, Pos)> {
+    let ends = comment_ends(s);
+    comment_list_from(s, &ends).iter().filter_map(|(root, _)| between(ends.get(root)?)).collect()
+}
+
 /// `comment.list`: each thread (in the order of its range in the document, then the ones without
 /// a range) with its comments, as KitCommon's `comment.list` answers them. A thread's anchor is
 /// one structure (`{ ids, field, range, page, quote }`, as `comment.anchor` makes one for the
@@ -1474,14 +1500,9 @@ fn threads(s: &mut Session, v: &Value) -> CmdResult {
     let mut flows = super::anchors::Flows::default();
     let mut anchors: Vec<(u32, Option<Value>)> = Vec::new();
     for (root, _) in comment_list_from(s, &ends) {
-        let (start, end) = ends.get(&root).cloned().unwrap_or_default();
-        let (a, b) = match (start, end) {
-            (Some(a), Some(b)) if a.story == b.story && a <= b => (a, b),
-            (Some(a), _) | (None, Some(a)) => (a.clone(), a),
-            (None, None) => {
-                anchors.push((root, None));
-                continue;
-            }
+        let Some((a, b)) = ends.get(&root).and_then(between) else {
+            anchors.push((root, None));
+            continue;
         };
         let page = layout.caret_on(&a, s.page_hint).map_or(s.page_hint, |c| c.page);
         anchors.push((root, super::anchors::anchor_in(s, &mut flows, &a, &b, page)));
@@ -1750,10 +1771,7 @@ fn body(v: &Value) -> Result<String, CmdError> {
 fn anchored_range(s: &Session, v: &Value) -> Result<Option<(Pos, Pos)>, CmdError> {
     match v.get("anchor").filter(|a| !a.is_null()) {
         None => Ok(None),
-        Some(anchor) if anchor.is_object() => {
-            super::anchors::range_of(s, anchor).map(Some).ok_or_else(|| CmdError::Params("`anchor`: no such place in the document".into()))
-        }
-        Some(_) => Err(CmdError::Params("`anchor` is an object: {ids, range?, quote?, page?}".into())),
+        Some(anchor) => super::anchors::given(s, anchor).map(Some).map_err(CmdError::Params),
     }
 }
 
@@ -2135,6 +2153,7 @@ fn move_thread(s: &mut Session, v: &Value) -> CmdResult {
     if a.story != b.story || b < a {
         return Err(CmdError::Params("`anchor`: the range must run forward in one story".into()));
     }
+    outside_comments(s, &a)?;
     // Where the range goes, counted in the story's text without this thread's markers.
     let (from, to) = (super::anchors::index_of(s, &a), super::anchors::index_of(s, &b));
     // A commenter moves a thread only when every comment in it is theirs.

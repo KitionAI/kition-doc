@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-comment-on-a-picture
+feature: doc.agent.act
+intent: >-
+  An anchor comment.anchor or comment.list answered goes back, to comment.add and to comment.move, to
+  the pictures it was given for as to the text: to a picture alone, and to one at either end of the
+  words, with a KDM state and without one, and with other comments there.
+layer: gate
+source:
+  kind: issue
+  from: A comment on a picture alone (2026-12-29)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: comment_anchors, filter: an_anchor_given_back_keeps_the_picture_at_its_end }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-29"

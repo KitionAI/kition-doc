@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-object-to-another-page
+feature: doc.drawing.objects
+intent: >-
+  A shape, a text box and a chart go to another page, under the same id, when the character that
+  anchors them is cut and pasted there. drawing.format with another page is refused and says so, with
+  a new wrap beside the page too, and changes nothing; a placement without a page sets the wrap alone.
+layer: gate
+source:
+  kind: issue
+  from: An object sent to another page (2026-12-29)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: an_object_is_not_sent_to_another_page_by_its_placement }
+  - cargo-test: { package: kition-doc, test: on_paragraphs, filter: an_object_goes_to_another_page_with_its_character }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-29"

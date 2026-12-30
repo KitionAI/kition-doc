@@ -41,12 +41,18 @@ fn not_a_person(s: &Session) -> bool {
 fn page_of(s: &mut Session, v: &Value, cmd: &str) -> Result<usize, CmdError> {
     // `placement.page` is the page's id (`page:<n>`, from 1); the editor's `ink.stroke` and
     // `ink.erase` name the page they draw on by its index (`page`, from 0).
-    let named = match v.get("placement").and_then(|p| p.get("page")) {
-        Some(page) => Some(
-            super::drawing::placement_page(page)
-                .ok_or_else(|| CmdError::Params(format!("{cmd}: `placement.page` is the page's id, \"page:<n>\" counted from 1, not {page}")))?,
-        ),
-        None => v.get("page").and_then(Value::as_u64).map(|p| usize::try_from(p).unwrap_or(usize::MAX)),
+    let count = s.layout().pages.len();
+    let index = |page: &Value| page.as_u64().and_then(|page| usize::try_from(page).ok()).filter(|index| *index < count);
+    let by_index = v.get("page").filter(|page| !page.is_null());
+    let by_index = by_index.map(|page| index(page).ok_or_else(|| CmdError::Params(format!("{cmd}: no page {page}")))).transpose()?;
+    let named = match (super::drawing::named_page(s, cmd, v)?, by_index) {
+        (Some(named), Some(index)) if named != index => {
+            let [named, index] = [named + 1, index + 1].map(kition_doc_doc::ids::page);
+            return Err(CmdError::Params(format!(
+                "{cmd}: `placement.page` is {named}, and `page` is {index}, counted from 0: give `placement.page` alone"
+            )));
+        }
+        (named, by_index) => named.or(by_index),
     };
     if named.is_none() && not_a_person(s) {
         return Err(CmdError::Params(format!("{cmd}: give `placement.page` (the page the points are on, its id \"page:<n>\" counted from 1)")));

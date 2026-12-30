@@ -543,3 +543,328 @@ fn an_anchor_given_back_is_the_place_it_came_from() {
     agent(&mut doc, "comment.move", json!({ "id": made["id"], "anchor": listed }));
     assert_eq!(at(&mut doc, &made["id"])["ids"], second["ids"], "and back, as comment.list answered it");
 }
+
+/// A table is text of the document. Asked for as a drawing object, with a frame or without one and with
+/// its cells or without them, it is refused, an agent told the call that makes one; nothing is put in.
+#[test]
+fn a_table_asked_for_as_a_drawing_is_refused() {
+    let mut doc = written(&["Alpha beta."]);
+    let id = ids(&doc)[0].clone();
+    agent(&mut doc, "select.range", caret(&id, 5));
+    let before = doc.save(None).unwrap();
+    let (cells, frame) = (json!({ "cells": [["Region", "Sales"], ["North", "1.2M"]] }), json!({ "x": 72, "y": 300, "width": 200, "height": 60 }));
+    for params in [
+        json!({ "kind": "table" }),
+        json!({ "kind": "table", "frame": frame }),
+        json!({ "kind": "table", "table": cells }),
+        json!({ "kind": "table", "table": cells, "frame": frame }),
+    ] {
+        let refused = doc.execute_as("drawing.insert", params.clone(), &Origin::agent("agent:test")).unwrap_err();
+        assert!(refused.contains(r#"table.insert {"cells": "#), "{params}: {refused}");
+        assert!(doc.execute_as("drawing.insert", params.clone(), &Origin::person("person:local")).is_err(), "{params}");
+        assert!(doc.save(None).unwrap() == before, "{params}: the file changed");
+    }
+}
+
+/// The place of a comment that is written, not read, is the text it says and no other: one with a
+/// member an anchor does not have, half a range, or a range the paragraphs do not have is refused
+/// with the form to write, by comment.add and comment.move, an agent's call and a person's.
+#[test]
+fn a_comments_place_written_wrong_is_refused() {
+    let mut doc = written(&["Alpha beta.", "Gamma.", "Delta."]);
+    let [first, second, third] = ids(&doc).try_into().unwrap();
+    let thread =
+        agent(&mut doc, "comment.add", json!({ "anchor": { "ids": [first], "range": { "start": 0, "end": 5 } }, "body": "Kept" }))["id"].clone();
+    let threads = doc.execute("comment.list", json!({})).unwrap();
+    for (anchor, why) in [
+        (json!({ "ids": [first], "start": 0, "end": 2 }), "no `end`"),
+        (json!({ "para": first, "start": 0, "end": 2 }), "no `end`"),
+        (json!({ "ids": [first], "range": { "start": 24, "end": 30 } }), "has 11 characters"),
+        (json!({ "ids": [first], "range": { "start": 0, "end": 12 } }), "has 11 characters"),
+        (json!({ "ids": [first, second], "range": { "start": 0, "end": 19 } }), "has 18 characters"),
+        (json!({ "ids": [first], "range": { "start": 5, "end": 5 } }), "the end is after the start"),
+        (json!({ "ids": [first], "range": { "start": 5, "end": 2 } }), "the end is after the start"),
+        (json!({ "ids": [first], "range": { "end": 2 } }), "`start`"),
+        (json!({ "ids": [first], "range": { "start": 0 } }), "`end`"),
+        (json!({ "ids": [second, first] }), "not the paragraph after"),
+        (json!({ "ids": [first, third] }), "not the paragraph after"),
+        (json!({ "ids": [] }), "names no paragraph"),
+        (json!({ "ids": ["para:00000001"] }), "`para:00000001` is no paragraph"),
+        (json!({ "range": { "start": 0, "end": 5 } }), "names no paragraph"),
+    ] {
+        for (command, params) in
+            [("comment.add", json!({ "anchor": anchor, "body": "Where?" })), ("comment.move", json!({ "anchor": anchor, "id": thread }))]
+        {
+            for who in [Origin::agent("agent:test"), Origin::person("person:local")] {
+                let Err(refused) = doc.execute_as(command, params.clone(), &who) else { panic!("{command} {anchor} ran") };
+                assert!(refused.contains(why) && refused.contains(r#""range": {"start": 0, "end": 3}"#), "{command} {anchor}: {refused}");
+                assert_eq!(doc.execute("comment.list", json!({})).unwrap(), threads, "{command} {anchor}");
+            }
+        }
+    }
+    // Written right, it is there: whole paragraphs, or characters of them, each end between two counted.
+    let two = json!([first, second]);
+    for (anchor, quote) in [
+        (json!({ "ids": [first] }), "Alpha beta."),
+        (json!({ "ids": [first], "range": { "start": 0, "end": 11 } }), "Alpha beta."),
+        (json!({ "ids": [first], "range": { "start": 6, "end": 10 } }), "beta"),
+        (json!({ "ids": two }), "Alpha beta.\nGamma."),
+        (json!({ "ids": two, "range": { "start": 6, "end": 18 } }), "beta.\nGamma."),
+        (json!({ "ids": two, "range": { "start": 12, "end": 17 } }), "Gamma"),
+    ] {
+        agent(&mut doc, "comment.move", json!({ "anchor": anchor, "id": thread }));
+        assert_eq!(doc.execute("comment.list", json!({})).unwrap()[0]["anchor"]["quote"], quote, "{anchor}");
+    }
+}
+
+/// An anchor comment.list or comment.anchor answered goes back whole after the text before its words
+/// changed: they are found where they are now, though its range is past the end of the paragraph. Its
+/// words gone as well, there is no such place.
+#[test]
+fn a_comments_place_given_back_later_is_found_by_its_words() {
+    let mut doc = written(&["Alpha beta."]);
+    let id = ids(&doc)[0].clone();
+    let range = |from: usize, to: usize| json!({ "anchor": { "para": id, "off": from }, "focus": { "para": id, "off": to } });
+    agent(&mut doc, "select.range", range(6, 10));
+    let mut anchor = agent(&mut doc, "comment.anchor", json!({}));
+    assert!(anchor["at"].is_object() && anchor["page"] == "page:1", "{anchor}");
+    anchor["label"] = json!("Page 1");
+    agent(&mut doc, "select.range", range(0, 6));
+    agent(&mut doc, "text.delete", json!({}));
+    let made = agent(&mut doc, "comment.add", json!({ "anchor": anchor, "body": "Why?" }));
+    let listed = agent(&mut doc, "comment.list", json!({}))["threads"][0]["anchor"].clone();
+    assert_eq!((&listed["quote"], &listed["range"]), (&json!("beta"), &json!({ "start": 0, "end": 4 })), "{listed}");
+    agent(&mut doc, "comment.move", json!({ "anchor": listed, "id": made["id"] }));
+    assert_eq!(agent(&mut doc, "comment.list", json!({}))["threads"][0]["anchor"], listed);
+    // On an empty paragraph a comment has no words, and its anchor goes back too.
+    agent(&mut doc, "paragraph.insert", json!({ "after": id, "text": "" }));
+    let empty = ids(&doc)[1].clone();
+    agent(&mut doc, "comment.move", json!({ "anchor": { "ids": [empty] }, "id": made["id"] }));
+    let nowhere = agent(&mut doc, "comment.list", json!({}))["threads"][0]["anchor"].clone();
+    assert!(nowhere.get("quote").is_none(), "{nowhere}");
+    agent(&mut doc, "comment.move", json!({ "anchor": nowhere, "id": made["id"] }));
+    assert_eq!(agent(&mut doc, "comment.list", json!({}))["threads"][0]["anchor"], nowhere);
+
+    agent(&mut doc, "select.range", range(0, 5));
+    agent(&mut doc, "text.insert", json!({ "text": "One." }));
+    let refused = doc.execute_as("comment.move", json!({ "anchor": anchor, "id": made["id"] }), &Origin::agent("agent:test")).unwrap_err();
+    assert!(refused.contains("does not have its `quote`") && refused.contains("has 4 characters"), "{refused}");
+}
+
+/// The page a new object goes to is its placement's. `page` beside it, which the command does not
+/// read, is refused, and nothing is put in.
+#[test]
+fn a_new_object_takes_its_page_from_its_placement() {
+    let mut doc = written(&["Alpha beta."]);
+    let id = ids(&doc)[0].clone();
+    agent(&mut doc, "select.range", caret(&id, 5));
+    let kept = doc.execute("drawing.describe", json!({})).unwrap();
+    for who in [Origin::agent("agent:test"), Origin::person("person:local")] {
+        let refused = doc.execute_as("drawing.insert", json!({ "kind": "shape", "page": 2 }), &who).unwrap_err();
+        assert!(refused.contains("no parameter `page`") && refused.contains("placement"), "{refused}");
+        assert_eq!(doc.execute("drawing.describe", json!({})).unwrap(), kept);
+    }
+}
+
+/// A document of two pages: "One." on the first and "Two." on the second.
+fn two_pages() -> DocDocument {
+    let mut doc = written(&["One."]);
+    doc.execute("page.break", json!({})).unwrap();
+    doc.execute("text.insert", json!({ "text": "Two." })).unwrap();
+    doc
+}
+
+/// Ink is drawn and erased on a page the document has. Another is refused as `drawing.insert` refuses it,
+/// by the id the call gave, and nothing is drawn or erased.
+#[test]
+fn ink_goes_on_a_page_the_document_has() {
+    let mut doc = two_pages();
+    let stroke = json!({ "tool": "pen", "color": { "rgb": "#C00000" }, "width": 2, "points": [[100, 100], [200, 100]] });
+    let ink = |page: Value| json!({ "placement": { "page": page }, "strokes": [stroke] });
+    let erase = |page: Value| json!({ "placement": { "page": page }, "path": [[150, 80], [150, 120]] });
+    let point = |page: Value| json!({ "placement": { "page": page }, "x": 150, "y": 100 });
+    agent(&mut doc, "drawing.ink", ink(json!("page:2")));
+    let kept = doc.execute("drawing.describe", json!({})).unwrap();
+    for who in [Origin::agent("agent:test"), Origin::person("person:local")] {
+        for (page, why) in [
+            (json!("page:99"), "`placement.page` is page:99, and the document's last page is page:2"),
+            (json!("page:3"), "`placement.page` is page:3, and the document's last page is page:2"),
+            (json!("page:0"), "page:<n>"),
+        ] {
+            let insert = json!({ "kind": "shape", "placement": { "page": page } });
+            for (command, params) in [
+                ("drawing.insert", insert),
+                ("drawing.ink", ink(page.clone())),
+                ("drawing.erase", erase(page.clone())),
+                ("drawing.erase", point(page.clone())),
+            ] {
+                let refused = doc.execute_as(command, params.clone(), &who).map_or_else(|error| error, |made| panic!("{command} {params}: {made}"));
+                assert!(refused.contains(command) && refused.contains(why), "{command} {params}: {refused}");
+                assert_eq!(doc.execute("drawing.describe", json!({})).unwrap(), kept, "{command} {params}");
+            }
+        }
+    }
+    // The editor names the page it draws on by its place, from 0.
+    let person = Origin::person("person:local");
+    let refused = doc.execute_as("drawing.erase", json!({ "page": 2, "x": 150, "y": 100 }), &person).unwrap_err();
+    assert!(refused.contains("no page 2"), "{refused}");
+    assert_eq!(agent(&mut doc, "drawing.erase", erase(json!("page:1")))["erased"], 0);
+    assert_eq!(agent(&mut doc, "drawing.erase", erase(json!("page:2")))["erased"], 1);
+}
+
+/// The page of an object in the document is that of its character in the text: a placement with another
+/// page is refused with the way to take it there, and changes nothing, its wrap neither. One that names
+/// the page the object is on, or none, is for the wrap alone.
+#[test]
+fn an_object_is_not_sent_to_another_page_by_its_placement() {
+    for kind in ["shape", "textBox", "chart"] {
+        let mut doc = two_pages();
+        let frame = json!({ "x": 150, "y": 200, "width": 120, "height": 60 });
+        let made = agent(&mut doc, "drawing.insert", json!({ "kind": kind, "frame": frame, "placement": { "page": "page:1", "wrap": "square" } }));
+        let describe = |doc: &mut DocDocument| doc.execute("drawing.describe", json!({ "ids": [made["id"]] })).unwrap()["objects"][0].clone();
+        let before = describe(&mut doc);
+        assert_eq!((&before["placement"]["page"], &before["placement"]["wrap"]), (&json!("page:1"), &json!("square")), "{before}");
+        for placement in
+            [json!({ "page": "page:2" }), json!({ "page": "page:2", "wrap": "square" }), json!({ "page": "page:2", "wrap": "topAndBottom" })]
+        {
+            let params = json!({ "ids": [made["id"]], "placement": placement });
+            let refused = doc.execute_as("drawing.format", params, &Origin::agent("agent:test"));
+            let refused = refused.map_or_else(|error| error, |done| panic!("{kind} {placement}: {done}"));
+            for word in ["placement.page", "edit.cut", "edit.paste", "doc_inspect"] {
+                assert!(refused.contains(word), "{kind} {placement}: {refused}");
+            }
+            assert_eq!(describe(&mut doc), before, "{kind} {placement}");
+        }
+        for placement in [json!({ "wrap": "square" }), json!({ "page": "page:1", "wrap": "square" })] {
+            agent(&mut doc, "drawing.format", json!({ "ids": [made["id"]], "placement": placement }));
+            assert_eq!(describe(&mut doc), before, "{kind} {placement}");
+        }
+    }
+}
+
+/// A page that is none (a negative one, or one counted from 0 past the last), and a `page` beside another
+/// `placement.page`, are refused, and no ink of the caret's page is drawn or erased. The same page
+/// named both ways is that page.
+#[test]
+fn ink_stays_when_the_page_named_is_none_or_two() {
+    let mut doc = two_pages();
+    let person = Origin::person("person:local");
+    let stroke = json!({ "tool": "pen", "color": { "rgb": "#C00000" }, "width": 2, "points": [[100, 100], [200, 100]] });
+    for page in ["page:1", "page:2"] {
+        agent(&mut doc, "drawing.ink", json!({ "placement": { "page": page }, "strokes": [stroke] }));
+    }
+    let kept = doc.execute("drawing.describe", json!({})).unwrap();
+    for (page, placement) in [
+        (json!(-1), Value::Null),
+        (json!(99), Value::Null),
+        (json!(-1), json!({ "page": "page:1" })),
+        (json!(99), json!({ "page": "page:1" })),
+        (json!(0), json!({ "page": "page:2" })),
+        (json!(1), json!({ "page": "page:1" })),
+    ] {
+        for (command, mut params) in [
+            ("drawing.ink", json!({ "strokes": [stroke] })),
+            ("drawing.erase", json!({ "x": 150, "y": 100 })),
+            ("drawing.erase", json!({ "path": [[150, 80], [150, 120]] })),
+        ] {
+            params["page"] = page.clone();
+            if !placement.is_null() {
+                params["placement"] = placement.clone();
+            }
+            let refused = doc.execute_as(command, params.clone(), &person).map_or_else(|error| error, |made| panic!("{command} {params}: {made}"));
+            assert!(refused.contains("page"), "{command} {params}: {refused}");
+            assert_eq!(doc.execute("drawing.describe", json!({})).unwrap(), kept, "{command} {params}");
+        }
+    }
+    let both = json!({ "page": 0, "placement": { "page": "page:1" }, "x": 150, "y": 100 });
+    assert_eq!(doc.execute_as("drawing.erase", both, &person).unwrap()["erased"], 1);
+}
+
+/// The words of an anchor do not mend what is wrong beside them: `ids` that name nothing, or not one
+/// paragraph after the other, and a range the paragraphs do not have. The text itself, a comment's text
+/// and a caret in the middle of words are no place for a comment either. An anchor given back whole still
+/// finds its words where they went, though its paragraph is gone.
+#[test]
+fn a_comments_place_is_checked_before_its_words() {
+    let mut doc = written(&["Say abc.", "Then abc again.", "Last."]);
+    let [first, second, last] = [0, 1, 2].map(|i| ids(&doc)[i].clone());
+    let who = [Origin::agent("agent:test"), Origin::person("person:local")];
+    let thread = agent(&mut doc, "comment.add", json!({ "anchor": { "ids": [last] }, "body": "Why not?" }))["id"].clone();
+    let threads = doc.execute("comment.list", json!({})).unwrap();
+    let range = |start: usize, end: usize| json!({ "start": start, "end": end });
+    // The comment's own text: its story is the document's first part.
+    let in_comment = json!({ "story": { "part": 1 }, "path": [0], "off": 0 });
+    let in_comment_end = json!({ "story": { "part": 1 }, "path": [0], "off": 3 });
+    doc.execute("select.range", json!({ "anchor": in_comment, "focus": in_comment_end })).unwrap();
+    let comments_words = doc.execute("comment.anchor", json!({})).unwrap();
+    assert_eq!(comments_words["quote"], "Why", "{comments_words}");
+    let refused = doc.execute("comment.add", json!({ "body": "On the selection" })).unwrap_err();
+    assert!(refused.contains("not on a comment's"), "{refused}");
+    for (anchor, why) in [
+        (json!({ "ids": [], "range": range(0, 3), "quote": "abc" }), "names no paragraph"),
+        (json!({ "ids": [], "range": range(0, 3), "quote": "abc", "page": "page:1" }), "names no paragraph"),
+        (json!({ "range": range(0, 3), "quote": "abc" }), "names no paragraph"),
+        (json!({ "ids": ["para:00000001"], "range": range(0, 3), "quote": "abc" }), "no paragraph of the document"),
+        (json!({ "ids": [second, first], "range": range(5, 8), "quote": "abc" }), "not the paragraph after"),
+        (json!({ "ids": [first], "range": range(4, 70), "quote": "abc" }), "has 8 characters"),
+        (json!({ "ids": [first], "range": range(4, 7), "quote": "abc", "page": "garbage" }), "a page's id"),
+        (json!({ "ids": ["doc:body"] }), "no paragraph of the document"),
+        (json!({ "ids": ["doc:body"], "range": range(0, 3) }), "no paragraph of the document"),
+        (json!({ "ids": ["doc:part:1"], "range": range(0, 1) }), "no paragraph of the document"),
+        (json!({ "ids": ["doc:part:1"], "range": range(0, 1), "page": "page:1" }), "not on a comment's"),
+        (comments_words, "not on a comment's"),
+        (json!({ "ids": [first], "range": range(5, 5), "page": "garbage" }), "a page's id"),
+        (json!({ "ids": [first], "range": range(5, 5), "page": "page:1" }), "the end is after the start"),
+        (json!({ "ids": [first], "range": range(5, 5), "page": "page:1", "quote": "abc" }), "the end is after the start"),
+    ] {
+        for who in &who {
+            for (command, params) in
+                [("comment.add", json!({ "anchor": anchor, "body": "Here" })), ("comment.move", json!({ "anchor": anchor, "id": thread }))]
+            {
+                let refused = doc.execute_as(command, params, who).map_or_else(|error| error, |made| panic!("{command} {anchor}: {made}"));
+                assert!(refused.contains(why), "{command} {anchor}: {refused}");
+                assert_eq!(doc.execute("comment.list", json!({})).unwrap(), threads, "{command} {anchor}");
+            }
+        }
+    }
+    let to = |id: &str, from: usize, to: usize| json!({ "anchor": { "para": id, "off": from }, "focus": { "para": id, "off": to } });
+    agent(&mut doc, "select.range", to(&second, 5, 14));
+    let whole = agent(&mut doc, "comment.anchor", json!({}));
+    assert_eq!(whole["quote"], "abc again", "{whole}");
+    agent(&mut doc, "paragraph.insert", json!({ "after": last, "text": "Now abc again." }));
+    agent(&mut doc, "select.range", to(&second, 0, 15));
+    agent(&mut doc, "paragraph.delete", json!({}));
+    let made = agent(&mut doc, "comment.add", json!({ "anchor": whole, "body": "Here" }));
+    let listed = agent(&mut doc, "comment.list", json!({}))["threads"].clone();
+    let listed = listed.as_array().unwrap().iter().find(|thread| thread["id"] == made["id"]).unwrap()["anchor"].clone();
+    assert_eq!((&listed["range"], &listed["quote"]), (&range(4, 13), &json!("abc again")), "{listed}");
+    assert_ne!(listed["ids"], whole["ids"], "{listed}");
+}
+
+/// Text goes where `text.move` says as `select.range` says a position: a paragraph by its id. An agent
+/// names it no other way; a person's editor counts blocks too.
+#[test]
+fn text_goes_to_a_paragraph_named_by_its_id() {
+    let mut doc = written(&["Alpha beta.", "Gamma.", "Delta."]);
+    let [first, second] = [0, 1].map(|i| ids(&doc)[i].clone());
+    let select = |doc: &mut DocDocument| {
+        agent(doc, "select.range", json!({ "anchor": { "para": first, "off": 5 }, "focus": { "para": first, "off": 10 } }));
+    };
+    let before = texts(&doc);
+    for to in [json!({ "block": 1, "off": 5 }), json!({ "story": "body", "path": [1], "off": 5 }), json!({ "para": second, "block": 1, "off": 5 })] {
+        select(&mut doc);
+        let refused = doc.execute_as("text.move", json!({ "to": to }), &Origin::agent("agent:test"));
+        let refused = refused.map_or_else(|error| error, |done| panic!("{to}: {done}"));
+        assert!(refused.contains("names its paragraph by id"), "{to}: {refused}");
+        assert_eq!(texts(&doc), before, "{to}");
+    }
+    select(&mut doc);
+    let refused = doc.execute_as("text.move", json!({ "to": { "para": "para:00000001", "off": 0 } }), &Origin::agent("agent:test")).unwrap_err();
+    assert!(refused.contains("which the document does not have"), "{refused}");
+    agent(&mut doc, "text.move", json!({ "to": { "para": second, "off": 5 } }));
+    assert_eq!(texts(&doc), ["Alpha.", "Gamma beta.", "Delta."]);
+    doc.execute("text.move", json!({ "to": { "block": 2, "off": 5 } })).unwrap();
+    assert_eq!(texts(&doc), ["Alpha.", "Gamma.", "Delta beta."]);
+    doc.execute("text.move", json!({ "to": { "para": first, "off": 5 }, "copy": true })).unwrap();
+    assert_eq!(texts(&doc), ["Alpha beta.", "Gamma.", "Delta beta."]);
+}

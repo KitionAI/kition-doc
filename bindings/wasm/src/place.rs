@@ -60,7 +60,9 @@ pub(crate) fn parse(doc: &Document, value: &Value) -> Option<(Pos, bool)> {
 /// Rewrites every `{para: <id>, off}` position of `params` into the `{story, path, off}` the
 /// engine reads. A position naming no paragraph is left for the command to refuse.
 pub(crate) fn resolve(doc: &Document, command: &str, params: &mut Value) {
-    for name in positions(command) {
+    // `text.move` acts on the selection, and names where its text goes.
+    let destination: &[&str] = if command == "text.move" { &["to"] } else { &[] };
+    for name in positions(command).iter().chain(destination) {
         let Some(value) = params.get_mut(*name) else { continue };
         if value.get("para").is_none() {
             continue;

@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-drawing-page-named
+feature: doc.drawing.objects
+intent: >-
+  drawing.insert puts a shape, a text box, a chart and a picture on the page `placement.page` names,
+  the second one or the last, with a place on it or without, and each is there when the file is
+  opened again. A page the document does not have is refused by its name, and nothing is put in.
+  A write to the text it goes to is held, and a `page` beside the placement is refused.
+layer: gate
+source:
+  kind: issue
+  from: Charts and pictures sent to a later page (2026-12-29)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: floating_objects, filter: page_it_names }
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: a_new_object_takes_its_page_from_its_placement }
+  - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "independent::a_drawing_insert_rests" }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 600
+since: "2026-12-29"

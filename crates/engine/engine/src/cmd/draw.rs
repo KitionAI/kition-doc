@@ -297,7 +297,7 @@ fn stroke(s: &mut Session, v: &Value) -> CmdResult {
         .collect();
     let (first, _) = *pts.first().ok_or_else(|| CmdError::Params("`points` has no usable point".into()))?;
     if ink_on(s, &layout, page).len() >= MAX_INK_PER_PAGE {
-        return Err(CmdError::Failed(format!("page {page} already has {MAX_INK_PER_PAGE} ink strokes")));
+        return Err(CmdError::Failed(format!("{} already has {MAX_INK_PER_PAGE} ink strokes", kition_doc_doc::ids::page(page + 1))));
     }
     // The frame: the points' bounds, grown by half the width so the stroke's ends fit.
     let pad = width / 2.0;
