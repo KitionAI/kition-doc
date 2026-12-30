@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-tables-too-deep-to-save
+feature: doc.file.docx
+intent: >-
+  24 tables, one directly inside another, are saved whole. A table inside 24 others stops the save,
+  which quotes the words the table begins with and says what to do, whether the document is new or
+  was opened from a file.
+layer: gate
+source:
+  kind: synthetic
+  from: a document the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      lib: true
+      filter: a_table_too_deep_to_be_read_again_is_not_written
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"
