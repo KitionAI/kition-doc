@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A .docx whose text is inside 250 elements (tables, tracked changes, links, content controls and the like) opens on a small
+  stack too, and so does one with hundreds of headers that name one another.
+
 ## 0.2.2026123020
 
 - A Markdown file with formulas ($...$ and $$...$$), footnotes, task lists and quotes in quotes opens with equations,
