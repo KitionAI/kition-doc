@@ -20,6 +20,7 @@
 - `drawing.ink` and `drawing.erase` refuse a page the document does not have, by the id they are given.
 - `drawing.format` with another page in its `placement` says how an object goes there: with the character that anchors it,
   cut and pasted in a paragraph of that page.
+- A comment on a picture alone stays on it when its anchor is given back, and so does one on words beside a picture.
 
 ## 0.2.2026122913
 

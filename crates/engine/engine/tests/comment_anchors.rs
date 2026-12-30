@@ -339,3 +339,51 @@ fn a_long_selection_with_a_picture_in_it_ends_where_it_ended() {
         assert_eq!(s.doc.plain_text(StoryRef::Body), "Digits. X");
     }
 }
+
+/// An anchor goes back to the text and the pictures it was given for: to a picture alone, which has no
+/// words to find it by, and to one at either end of the words; and with the comments already there.
+#[test]
+fn an_anchor_given_back_keeps_the_picture_at_its_end() {
+    let mut picture = Vec::new();
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 30, 30, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut picture), image::ImageFormat::Png)
+        .unwrap();
+    let mut made = Session::new(Document::new());
+    run(&mut made, "text.insert", json!({ "text": "abcdef" }));
+    caret_at(&mut made, 0, 3);
+    run(&mut made, "image.insert", json!({ "data": kition_doc_engine::cmd::insert::base64_encode(&picture) }));
+    let start = made.doc.clone();
+    let threads = |s: &mut Session| -> Vec<Value> {
+        let listed = run(s, "comment.list", json!({}));
+        listed.as_array().or_else(|| listed["threads"].as_array()).unwrap().clone()
+    };
+    let place = |anchor: &Value| (anchor["range"].clone(), anchor["quote"].clone());
+    for (from, to, quote) in
+        [(3, 4, Value::Null), (0, 3, json!("abc")), (0, 4, json!("abc")), (3, 7, json!("def")), (4, 7, json!("def")), (2, 5, json!("cd"))]
+    {
+        let mut plain = Session::new(start.clone());
+        assert!(made.kdm().is_some() && plain.kdm().is_none(), "with a KDM state, and without one");
+        for s in [&mut made, &mut plain] {
+            run(s, "select.range", json!({ "anchor": { "block": 0, "off": from }, "focus": { "block": 0, "off": to } }));
+            let anchor = run(s, "comment.anchor", json!({}));
+            assert_eq!(place(&anchor), (json!({ "start": from, "end": to }), quote.clone()), "{anchor}");
+            let body = format!("{from} to {to}");
+            run(s, "comment.add", json!({ "anchor": anchor, "body": body }));
+            let listed = threads(s);
+            let thread = listed.iter().find(|thread| thread["comments"][0]["body"] == body).unwrap();
+            assert_eq!(place(&thread["anchor"]), place(&anchor), "{thread}");
+        }
+    }
+    // Moved to where another is, and back: each of them is where it was.
+    let given = threads(&mut made);
+    assert_eq!(given.len(), 6);
+    for (thread, other) in given.iter().flat_map(|thread| given.iter().map(move |other| (thread, other))) {
+        for to in [other, thread] {
+            run(&mut made, "comment.move", json!({ "id": thread["id"], "anchor": to["anchor"] }));
+            for now in threads(&mut made) {
+                let wanted = if now["id"] == thread["id"] { to } else { given.iter().find(|thread| thread["id"] == now["id"]).unwrap() };
+                assert_eq!(place(&now["anchor"]), place(&wanted["anchor"]), "{now}");
+            }
+        }
+    }
+}

@@ -18,7 +18,7 @@
 
 use kdm_model::kition_kit::kdm::ObjectId;
 use kition_doc_doc::para::OBJ;
-use kition_doc_doc::{Path, Pos, StoryRef};
+use kition_doc_doc::{InlineObject, Path, Pos, StoryRef};
 use serde_json::{Value, json};
 
 use super::presence::{part_of, to_bytes, to_chars};
@@ -136,6 +136,24 @@ impl Flow {
         Some(s.doc.clamp(&Pos { story: self.story, path, off }))
     }
 
+    /// The characters before byte offset `off` of paragraph `para`, counted as a range counts them:
+    /// KDM state characters (objects included, comment anchors not) and one per paragraph break.
+    fn count(&self, s: &Session, para: usize, off: usize) -> usize {
+        let before = self.paths.get(para).and_then(|path| s.doc.para(self.story, path)).map_or(0, |p| to_chars(p, off));
+        self.starts.get(para).copied().unwrap_or(0).saturating_add(before)
+    }
+
+    /// The position `count` such characters into the story, after the comment anchors there.
+    fn place(&self, s: &Session, count: usize) -> Option<Pos> {
+        let (para, mut off) = story_offset(s, self, count)?;
+        let path = self.paths.get(para)?.clone();
+        let p = s.doc.para(self.story, &path)?;
+        while p.object_at(off).is_some_and(InlineObject::is_comment_marker) {
+            off += OBJ.len_utf8();
+        }
+        Some(s.doc.clamp(&Pos { story: self.story, path, off }))
+    }
+
     fn text(&self, from: usize, to: usize) -> String {
         self.chars.get(from.min(to)..to.min(self.chars.len())).map(|c| c.iter().collect()).unwrap_or_default()
     }
@@ -151,20 +169,11 @@ impl Flow {
             .collect()
     }
 
-    /// Characters from `from` to `to`, counted as a range counts them: KDM state characters (objects
-    /// included, comment anchors not) and one per paragraph break.
+    /// Characters from `from` to `to`, counted as a range counts them ([`Self::count`]).
     fn range_len(&self, s: &Session, from: &Pos, to: &Pos) -> usize {
         let Some(a) = self.para(&from.path) else { return 0 };
         let Some(b) = self.para(&to.path) else { return 0 };
-        let para = |i: usize| self.paths.get(i).and_then(|path| s.doc.para(self.story, path));
-        if a == b {
-            return para(a).map_or(0, |p| to_chars(p, to.off).saturating_sub(to_chars(p, from.off)));
-        }
-        // Through the paragraphs' running counts, not each paragraph between.
-        let start = |i: usize| self.starts.get(i).copied().unwrap_or(0);
-        let from_at = start(a).saturating_add(para(a).map_or(0, |p| to_chars(p, from.off)));
-        let to_at = start(b).saturating_add(para(b).map_or(0, |p| to_chars(p, to.off)));
-        to_at.saturating_sub(from_at)
+        self.count(s, b, to.off).saturating_sub(self.count(s, a, from.off))
     }
 }
 
@@ -280,22 +289,31 @@ pub fn range_of(s: &Session, anchor: &Value) -> Option<(Pos, Pos)> {
 /// other is where its `ids` and `range` say and nowhere else: what it leaves out or gets wrong is not
 /// filled in, and a range that does not fit is not cut. So is one whose words are gone.
 pub fn given(s: &Session, anchor: &Value) -> Result<(Pos, Pos), String> {
-    let refuse = |why: String| format!("`anchor`: {why}; write {FORM}");
-    let range = written(anchor).map_err(refuse)?;
+    named(s, anchor).map_err(|why| format!("`anchor`: {why}; write {FORM}"))
+}
+
+fn named(s: &Session, anchor: &Value) -> Result<(Pos, Pos), String> {
+    let nowhere = || "no such place in the document".to_owned();
+    let range = written(anchor)?;
     let mut flows = Flows::default();
-    let (story, from, to) = if words_of(anchor).is_empty() {
-        within(s, &mut flows, anchor, range).map_err(refuse)?
-    } else {
-        let gone = |why: &str| refuse(format!("the document does not have its `quote`{why}"));
+    let mut said = within(s, &mut flows, anchor, range);
+    if !words_of(anchor).is_empty() {
+        let gone = |why: &str| format!("the document does not have its `quote`{why}");
         let (story, from, to, fit) = resolve(s, &mut flows, anchor).ok_or_else(|| gone(""))?;
+        let flow = flows.of(s, story);
+        let index = |count: usize| story_offset(s, flow, count).map(|(para, off)| flow.index(para, off));
         if fit == Fit::Gone {
             range.ok_or_else(|| gone(""))?;
-            within(s, &mut flows, anchor, range).map_err(|why| gone(&format!(", and {why}")))?;
+            said = said.map_err(|why| gone(&format!(", and {why}")));
+        } else if !matches!(said, Ok((at, a, b)) if at == story && index(a) == Some(from) && index(b) == Some(to)) {
+            // Its range has other words now, or more of them.
+            return flow.pos(s, from).zip(flow.pos(s, to)).ok_or_else(nowhere);
         }
-        (story, from, to)
-    };
+    }
+    // Its range counts the objects in it and beside its words, which the words do not tell.
+    let (story, from, to) = said?;
     let flow = flows.of(s, story);
-    flow.pos(s, from).zip(flow.pos(s, to)).ok_or_else(|| refuse("no such place in the document".into()))
+    flow.place(s, from).zip(flow.place(s, to)).ok_or_else(nowhere)
 }
 
 /// The `range` of an anchor a caller gives, checked with the anchor's other members: only those an
@@ -322,9 +340,9 @@ fn written(anchor: &Value) -> Result<Option<(usize, usize)>, String> {
     Ok(Some((start, stop)))
 }
 
-/// Where the paragraphs `anchor` names, or characters `range` of them, are in their story's flow, or
-/// why there is no such place: every id is a paragraph's, each paragraph follows the one before it,
-/// and the range ends in their text.
+/// Where the paragraphs `anchor` names, or characters `range` of them, are in their story, counted as
+/// a range counts ([`Flow::count`]), or why there is no such place: every id is a paragraph's, each
+/// paragraph follows the one before it, and the range ends in their text.
 fn within<'s>(s: &'s Session, flows: &mut Flows<'s>, anchor: &Value, range: Option<(usize, usize)>) -> Result<(StoryRef, usize, usize), String> {
     let ids: Vec<&str> = anchor.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     let first = *ids.first().ok_or("`ids` names no paragraph")?;
@@ -357,28 +375,26 @@ fn within<'s>(s: &'s Session, flows: &mut Flows<'s>, anchor: &Value, range: Opti
     let start_of = |para: usize| flow.starts.get(para).copied().unwrap_or(0);
     let end = start_of(b).saturating_add(flow.lens.get(b).copied().unwrap_or(0));
     let from = start_of(a).saturating_add(before);
-    let (from, to) = match range {
-        None => (start_of(a), end),
-        Some((start, stop)) if from.saturating_add(stop) <= end => (from.saturating_add(start), from.saturating_add(stop)),
+    match range {
+        None => Ok((story, start_of(a), end)),
+        Some((start, stop)) if from.saturating_add(stop) <= end => Ok((story, from.saturating_add(start), from.saturating_add(stop))),
         Some((_, stop)) => {
             let count = end.saturating_sub(from);
-            return Err(format!("`range` ends at {stop}, and the text `ids` names has {count} characters"));
+            Err(format!("`range` ends at {stop}, and the text `ids` names has {count} characters"))
         }
-    };
-    let at = |chars: usize| story_offset(s, flow, chars).map(|(para, off)| flow.index(para, off));
-    at(from).zip(at(to)).map(|(from, to)| (story, from, to)).ok_or_else(|| "no such place in the document".into())
+    }
 }
 
-/// `pos` as a count of its story's characters before it, comment markers and objects left out
-/// (what [`pos_at`] reads back after markers are taken out or put in).
+/// `pos` as a count of its story's characters before it, comment markers left out (what
+/// [`pos_at`] reads back after markers are taken out or put in).
 pub fn index_of(s: &Session, pos: &Pos) -> usize {
     let flow = Flow::new(s, pos.story);
-    flow.para(&pos.path).map_or(0, |para| flow.index(para, pos.off))
+    flow.para(&pos.path).map_or(0, |para| flow.count(s, para, pos.off))
 }
 
 /// The place `index` characters into `story` (as [`index_of`] counts them).
 pub fn pos_at(s: &Session, story: StoryRef, index: usize) -> Option<Pos> {
-    Flow::new(s, story).pos(s, index)
+    Flow::new(s, story).place(s, index)
 }
 
 /// `comment.anchor`: the selection as an anchor for a new comment thread a host keeps, with where
