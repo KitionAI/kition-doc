@@ -1012,16 +1012,9 @@ impl Exporter<'_> {
         };
         s.set_fill(None);
         match style {
-            LineStyle::Solid => {
-                s.set_stroke(Some(stroke(w, None, LineCap::Butt)));
-                seg(s, 0.0, 0.0);
-            }
-            LineStyle::Dotted => {
-                s.set_stroke(Some(stroke(w, Some(StrokeDash { array: vec![w, w * 2.0], offset: 0.0 }), LineCap::Butt)));
-                seg(s, 0.0, 0.0);
-            }
-            LineStyle::Dashed => {
-                s.set_stroke(Some(stroke(w, Some(StrokeDash { array: vec![w * 4.0, w * 2.0], offset: 0.0 }), LineCap::Butt)));
+            LineStyle::Solid | LineStyle::Dotted | LineStyle::Dashed | LineStyle::LongDashed | LineStyle::DotDash | LineStyle::DotDotDash => {
+                let dash = style.dashes(w).map(|array| StrokeDash { array, offset: 0.0 });
+                s.set_stroke(Some(stroke(w, dash, LineCap::Butt)));
                 seg(s, 0.0, 0.0);
             }
             LineStyle::Double => {
@@ -1033,23 +1026,26 @@ impl Exporter<'_> {
                 seg(s, nx, ny);
                 seg(s, -nx, -ny);
             }
-            LineStyle::Wave => {
+            LineStyle::Wave | LineStyle::DoubleWave => {
                 let (a, b) = (x0.min(x1), x0.max(x1));
                 let amp = (w * 1.2).max(0.8);
                 let step = amp * 2.0;
-                let mut pb = PathBuilder::new();
-                pb.move_to(a, y0);
-                let mut x = a;
-                let mut up = true;
-                while x < b && x - a < 20_000.0 {
-                    let nx = (x + step).min(b);
-                    pb.quad_to((x + nx) / 2.0, if up { y0 - amp } else { y0 + amp }, nx, y0);
-                    x = nx;
-                    up = !up;
-                }
+                let second = (style == LineStyle::DoubleWave).then(|| y0 + LineStyle::wave_gap(w));
                 s.set_stroke(Some(stroke(w * 0.8, None, LineCap::Round)));
-                if let Some(p) = pb.finish() {
-                    s.draw_path(&p);
+                for y in std::iter::once(y0).chain(second) {
+                    let mut pb = PathBuilder::new();
+                    pb.move_to(a, y);
+                    let mut x = a;
+                    let mut up = true;
+                    while x < b && x - a < 20_000.0 {
+                        let nx = (x + step).min(b);
+                        pb.quad_to((x + nx) / 2.0, if up { y - amp } else { y + amp }, nx, y);
+                        x = nx;
+                        up = !up;
+                    }
+                    if let Some(p) = pb.finish() {
+                        s.draw_path(&p);
+                    }
                 }
             }
         }

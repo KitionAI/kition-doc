@@ -568,10 +568,8 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             let w = *width as f64;
             // Lines end where they are said to, as in the exported PDF.
             let mut st = kurbo::Stroke::new(w).with_caps(kurbo::Cap::Butt);
-            match stroke {
-                Stroke::Dotted => st = st.with_dashes(0.0, [w, w * 2.0]),
-                Stroke::Dashed => st = st.with_dashes(0.0, [w * 4.0, w * 2.0]),
-                _ => {}
+            if let Some(dashes) = stroke.dashes(*width) {
+                st = st.with_dashes(0.0, dashes.into_iter().map(f64::from));
             }
             let line = |ctx: &mut RenderContext, dy: f64| {
                 let mut p = BezPath::new();
@@ -579,12 +577,14 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                 p.line_to((*x1 as f64, *y1 as f64 + dy));
                 ctx.stroke_path(&p);
             };
-            if *stroke == Stroke::Wave {
+            if matches!(stroke, Stroke::Wave | Stroke::DoubleWave) {
                 let (a, b) = ((*x0).min(*x1) as f64, (*x0).max(*x1) as f64);
                 let amp = (w * 1.2).max(0.8);
-                let p = wave_path(a, b, *y0 as f64, amp);
                 ctx.set_stroke(kurbo::Stroke::new(w * 0.8));
-                ctx.stroke_path(&p);
+                ctx.stroke_path(&wave_path(a, b, *y0 as f64, amp));
+                if *stroke == Stroke::DoubleWave {
+                    ctx.stroke_path(&wave_path(a, b, *y0 as f64 + f64::from(Stroke::wave_gap(*width)), amp));
+                }
                 return;
             }
             if *stroke == Stroke::Double {

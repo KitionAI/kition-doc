@@ -187,25 +187,39 @@ pub enum Underline {
     Double,
     Thick,
     Dotted,
+    DottedThick,
     Dashed,
+    DashedThick,
+    LongDashed,
+    LongDashedThick,
     DotDash,
+    DotDashThick,
     DotDotDash,
+    DotDotDashThick,
     Wavy,
+    WavyThick,
     WavyDouble,
 }
 
 impl Underline {
-    pub const ALL: [Underline; 11] = [
+    pub const ALL: [Underline; 18] = [
         Underline::None,
         Underline::Single,
         Underline::Words,
         Underline::Double,
         Underline::Thick,
         Underline::Dotted,
+        Underline::DottedThick,
         Underline::Dashed,
+        Underline::DashedThick,
+        Underline::LongDashed,
+        Underline::LongDashedThick,
         Underline::DotDash,
+        Underline::DotDashThick,
         Underline::DotDotDash,
+        Underline::DotDotDashThick,
         Underline::Wavy,
+        Underline::WavyThick,
         Underline::WavyDouble,
     ];
     /// Its name, as stored and as commands take it: the shared underline's words (`double`,
@@ -218,10 +232,17 @@ impl Underline {
             Underline::Double => "double",
             Underline::Thick => "thick",
             Underline::Dotted => "dotted",
+            Underline::DottedThick => "dottedThick",
             Underline::Dashed => "dashed",
+            Underline::DashedThick => "dashedThick",
+            Underline::LongDashed => "longDashed",
+            Underline::LongDashedThick => "longDashedThick",
             Underline::DotDash => "dotDash",
+            Underline::DotDashThick => "dotDashThick",
             Underline::DotDotDash => "dotDotDash",
+            Underline::DotDotDashThick => "dotDotDashThick",
             Underline::Wavy => "wavy",
+            Underline::WavyThick => "wavyThick",
             Underline::WavyDouble => "wavyDouble",
         }
     }
@@ -238,22 +259,30 @@ impl Underline {
             Underline::Double => "double",
             Underline::Thick => "thick",
             Underline::Dotted => "dotted",
+            Underline::DottedThick => "dottedHeavy",
             Underline::Dashed => "dash",
+            Underline::DashedThick => "dashedHeavy",
+            Underline::LongDashed => "dashLong",
+            Underline::LongDashedThick => "dashLongHeavy",
             Underline::DotDash => "dotDash",
+            Underline::DotDashThick => "dashDotHeavy",
             Underline::DotDotDash => "dotDotDash",
+            Underline::DotDotDashThick => "dashDotDotHeavy",
             Underline::Wavy => "wave",
+            Underline::WavyThick => "wavyHeavy",
             Underline::WavyDouble => "wavyDouble",
         }
     }
     pub fn from_ooxml(s: &str) -> Underline {
         Underline::ALL.iter().copied().find(|u| u.ooxml() == s).unwrap_or(match s {
-            "thickDash" | "dashLong" | "dashedHeavy" | "dashLongHeavy" => Underline::Dashed,
-            "dottedHeavy" => Underline::Dotted,
-            "wavyHeavy" => Underline::Wavy,
-            "dashDotHeavy" => Underline::DotDash,
-            "dashDotDotHeavy" => Underline::DotDotDash,
+            "thickDash" => Underline::DashedThick,
             _ => Underline::Single,
         })
+    }
+    /// Whether it is the thick form of its line.
+    pub fn is_thick(self) -> bool {
+        use Underline::*;
+        matches!(self, Thick | DottedThick | DashedThick | LongDashedThick | DotDashThick | DotDotDashThick | WavyThick)
     }
 }
 

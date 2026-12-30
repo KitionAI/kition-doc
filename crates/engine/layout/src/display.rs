@@ -22,8 +22,32 @@ pub enum Stroke {
     Solid,
     Dotted,
     Dashed,
+    LongDashed,
+    DotDash,
+    DotDotDash,
     Double,
     Wave,
+    DoubleWave,
+}
+
+impl Stroke {
+    /// The lengths of its dashes and gaps in turn, for a line `width` wide; `None` for a line
+    /// without gaps.
+    pub fn dashes(self, width: f32) -> Option<Vec<f32>> {
+        let lengths: &[f32] = match self {
+            Stroke::Dotted => &[1.0, 2.0],
+            Stroke::Dashed => &[4.0, 2.0],
+            Stroke::LongDashed => &[9.0, 3.0],
+            Stroke::DotDash => &[5.0, 2.0, 1.0, 2.0],
+            Stroke::DotDotDash => &[5.0, 2.0, 1.0, 2.0, 1.0, 2.0],
+            Stroke::Solid | Stroke::Double | Stroke::Wave | Stroke::DoubleWave => return None,
+        };
+        Some(lengths.iter().map(|v| v * width).collect())
+    }
+    /// How far apart the middles of the waves of a double wave `width` wide are.
+    pub fn wave_gap(width: f32) -> f32 {
+        (width * 2.4).max(1.6)
+    }
 }
 
 /// How far a face without a bold is emboldened: the width of the stroke around its glyphs, as a
@@ -408,11 +432,15 @@ pub fn revision_color(i: u32) -> Rgb {
 
 fn stroke_of(u: Underline) -> Stroke {
     match u {
-        Underline::Dotted => Stroke::Dotted,
-        Underline::Dashed | Underline::DotDash | Underline::DotDotDash => Stroke::Dashed,
+        Underline::Dotted | Underline::DottedThick => Stroke::Dotted,
+        Underline::Dashed | Underline::DashedThick => Stroke::Dashed,
+        Underline::LongDashed | Underline::LongDashedThick => Stroke::LongDashed,
+        Underline::DotDash | Underline::DotDashThick => Stroke::DotDash,
+        Underline::DotDotDash | Underline::DotDotDashThick => Stroke::DotDotDash,
         Underline::Double => Stroke::Double,
-        Underline::Wavy | Underline::WavyDouble => Stroke::Wave,
-        _ => Stroke::Solid,
+        Underline::Wavy | Underline::WavyThick => Stroke::Wave,
+        Underline::WavyDouble => Stroke::DoubleWave,
+        Underline::None | Underline::Single | Underline::Words | Underline::Thick => Stroke::Solid,
     }
 }
 
@@ -1194,7 +1222,7 @@ fn lines(
                             out.push(Draw::Line { x0: a, y0: uy, x1: b, y1: uy, width: thick, color: ucolor, stroke: Stroke::Solid, alpha });
                         }
                     } else {
-                        let w = if underline == Underline::Thick { thick * 2.0 } else { thick };
+                        let w = if underline.is_thick() { thick * 2.0 } else { thick };
                         out.push(Draw::Line { x0, y0: uy, x1, y1: uy, width: w, color: ucolor, stroke: stroke_of(underline), alpha });
                     }
                 }

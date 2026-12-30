@@ -4804,3 +4804,28 @@ fn commented_text_is_shaded_across_paragraphs_and_tables() {
     assert!(in_shade(Pos::new(StoryRef::Body, Path(vec![1, 0, 1, 0]), 2)), "the second cell");
     assert!(!in_shade(Pos::body(0, 1)), "before the range");
 }
+
+/// Every underline style is told from the others by its line: the dashes of a dot-dash underline
+/// were those of a dashed one, and a thick wave was a thin one.
+#[test]
+fn every_underline_style_looks_different() {
+    use kition_doc_doc::props::Underline;
+    let drawn = |u: Underline| {
+        let mut d = Document::new();
+        let props = kition_doc_doc::props::CharProps { underline: Some(u), size: Some(18.0), ..Default::default() };
+        d.body = vec![kition_doc_doc::para_block(Paragraph::with_text("two words", props))];
+        let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+        let lines = display::page_display(&d, &l.pages[0], &Default::default()).into_iter().filter_map(|i| match i {
+            display::Draw::Line { stroke, width, x0, x1, .. } => Some((stroke, stroke.dashes(1.0), (width * 100.0) as i32, (x1 - x0) as i32)),
+            _ => None,
+        });
+        lines.collect::<Vec<_>>()
+    };
+    let all: Vec<_> = Underline::ALL.into_iter().filter(|u| *u != Underline::None).map(|u| (u, drawn(u))).collect();
+    for (i, (u, line)) in all.iter().enumerate() {
+        assert!(!line.is_empty(), "{u:?} is drawn");
+        for (other, theirs) in &all[..i] {
+            assert_ne!(line, theirs, "{u:?} looks like {other:?}");
+        }
+    }
+}
