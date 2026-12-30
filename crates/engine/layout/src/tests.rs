@@ -4829,3 +4829,35 @@ fn every_underline_style_looks_different() {
         }
     }
 }
+
+/// The circle, square, triangle or diamond around an enclosed character holds it and does not
+/// touch it, whatever font they are drawn in.
+#[test]
+fn an_enclosing_sign_goes_around_its_character() {
+    for sign in ['○', '□', '△', '◇'] {
+        let mut d = Document::from_text("");
+        let field = InlineObject::Field {
+            instr: format!(r"EQ \o\ac({sign},蒙)"),
+            result: String::new(),
+            locked: false,
+            code_runs: Vec::new(),
+            code_fields: Vec::new(),
+        };
+        d.insert_object(&Pos::body(0, 0), field, &kition_doc_doc::props::CharProps { size: Some(18.0), ..Default::default() }).unwrap();
+        let l = lay(&d);
+        let draws = display::page_display(&d, &l.pages[0], &Default::default());
+        let outline = |word: char| {
+            let glyphs = draws.iter().find(|i| matches!(i, display::Draw::Glyphs { text, .. } if text.contains(word)));
+            let (_, paths) = glyphs.and_then(display::glyph_outlines).unwrap_or_else(|| panic!("{word} is drawn"));
+            kurbo::BezPath::from_iter(paths.iter().flat_map(|p| p.elements().iter().copied()))
+        };
+        use kurbo::Shape as _;
+        let (ring, inner) = (outline(sign), outline('蒙'));
+        // No point of the character is on the sign's own ink or outside the sign.
+        let area = ring.elements().split_inclusive(|e| matches!(e, kurbo::PathEl::ClosePath)).map(|c| kurbo::BezPath::from_vec(c.to_vec()));
+        let hole = area.min_by(|a, b| a.area().abs().total_cmp(&b.area().abs())).expect("a contour");
+        for p in inner.elements().iter().filter_map(|e| e.end_point()) {
+            assert!(hole.winding(p) != 0, "{sign}: {p:?} is outside {:?}", hole.bounding_box());
+        }
+    }
+}

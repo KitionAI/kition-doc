@@ -202,7 +202,7 @@ features:
     status: partial
     paths: [crates/engine/doc/src/para.rs, crates/engine/layout/src/eq_field.rs, crates/engine/layout/src/para.rs, crates/engine/layout/src/display.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/eq_fields.rs, crates/kdm/kdm-model/tests/eq_fields.rs]
     gap: Fractions, brackets, boxes, displacement, arrays, radicals and integrals are not yet compared with a reference; justified overstrike, Phonetic Guide alignments other than centred, line breaks between adjacent EQ fields, stacked superscripts and EQ fields nested in other fields remain incomplete.
-    cases: [regressions/issue-eq-field-code]
+    cases: [regressions/issue-eq-field-code, regressions/issue-enclosed-characters]
     since: "2026-11-17"
   - id: doc.layout.two-lines
     title: Combined text uses two editable sub-rows in one logical line
