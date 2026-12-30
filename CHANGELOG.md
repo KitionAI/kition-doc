@@ -13,6 +13,8 @@
 - A scatter chart's trendline ends at the sides of the plot, and a scatter plot on a chart's second axes is drawn along
   its own X axis.
 - `drawing.insert` of kind `table` names `table.insert`, which puts a table in the document's text.
+- `drawing.insert` names what an object of its `kind` does not take: `chart` without `kind: "chart"`, and the text or the
+  look of a shape on a chart or a picture. Nothing goes in then.
 - The place a comment is given is the text it says: whole paragraphs, or a range with both ends within them. Any other is
   refused with the form to write. An anchor that `comment.list` answered is still found by its words.
 - Charts and pictures go to the page `placement.page` names, as shapes and text boxes do, also without a place on it. A

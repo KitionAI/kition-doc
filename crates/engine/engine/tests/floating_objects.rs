@@ -116,6 +116,29 @@ fn a_table_is_not_drawn() {
     }
 }
 
+/// What an object of the kind cannot hold is refused and named, and nothing goes in: a chart's data
+/// asks for `kind: "chart"`, and a chart and a picture take no text and no look of a shape.
+#[test]
+fn what_a_kind_does_not_hold_is_refused() {
+    let chart = json!({ "kind": "pie", "title": "Share", "categories": ["A", "B"], "series": [{ "name": "S", "values": [1, 2] }] });
+    let words = json!({ "paragraphs": [{ "runs": [{ "text": "Sales" }] }] });
+    let white = json!({ "color": { "rgb": "#FFFFFF" } });
+    let frame = json!({ "x": 72, "y": 300, "width": 200, "height": 120 });
+    let mut s = columns(1);
+    let before = s.doc.clone();
+    for (params, named) in [
+        (json!({ "chart": chart, "frame": frame }), "`chart` is for `kind: \"chart\"`"),
+        (json!({ "kind": "shape", "chart": chart, "frame": frame }), "`chart` is for `kind: \"chart\"`"),
+        (json!({ "kind": "chart", "chart": chart, "text": words }), "`chart.title`"),
+        (json!({ "kind": "chart", "chart": chart, "fill": white, "frame": frame }), "a chart takes no `fill`"),
+        (json!({ "kind": "picture", "picture": { "path": "a.png" }, "text": words }), "`picture.description`"),
+    ] {
+        let refused = s.run("drawing.insert", &params).map_or_else(|error| error.to_string(), |made| panic!("{params}: {made}"));
+        assert!(refused.contains(named), "{params}: {refused}");
+        assert!(s.doc == before, "{params}: the document changed");
+    }
+}
+
 /// Three pages parted by page breaks, and pages that text flows over: each with the caret at the start.
 fn pages() -> [Session; 2] {
     let mut parted = Session::new(Document::new());
