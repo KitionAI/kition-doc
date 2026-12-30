@@ -1540,6 +1540,7 @@ impl Reader<'_> {
             GraphicKind::Diagram => self.diagram_drawing_rel(gd, rels).into_iter().collect(),
         };
         let source = self.keep_embedded(g, rels, &extra)?;
+        // Without the frame's id: what is drawn is built once for all the frames that show the chart.
         let graphic = self.graphic(kind, gd, rels, w, h, Some(source), 0);
         let alt = frame.child("wpg:cNvPr").and_then(|p| p.attr("descr")).unwrap_or("").to_string();
         Some(InlineObject::Graphic { w, h, alt, float: Float::default(), graphic })

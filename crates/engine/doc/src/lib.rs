@@ -1906,10 +1906,13 @@ impl Document {
     /// Gives every drawing object and picture without an id, or with an id an earlier one (in
     /// story order) already has, a free id (Kit Harness Protocol `KitDrawing
     /// 1.0` DR2: copies get new ids; a file's `wp:docPr/@id` repeated is repaired the same way on
-    /// every read). Equations, which OMML keeps no id for, are numbered by their place among the
+    /// every read). The shapes and pictures of a group get one the same way, after the drawings in the
+    /// text, whose ids stay. Equations, which OMML keeps no id for, are numbered by their place among the
     /// document's equations: the k-th is [`EQUATION_IDS`] + k (past any number a drawing has), so
     /// one file reads with the same numbers every time and the document in memory has the
-    /// numbers its save reads back with. Answers whether it changed anything.
+    /// numbers its save reads back with; but a save leaves a part of the file nobody changed as it was,
+    /// so an id given here to a drawing in one is given again on reading, and may be another then.
+    /// Answers whether it changed anything.
     pub fn assign_object_ids(&mut self) -> bool {
         // Nothing numbered anywhere (most documents): nothing to look at.
         if !self.has_numbered() {
@@ -1917,27 +1920,16 @@ impl Document {
         }
         let numbered: Vec<(Pos, u32, bool)> =
             self.numbered().into_iter().filter_map(|(p, o)| o.tool_uid().map(|u| (p, u, matches!(o, InlineObject::Equation { .. })))).collect();
-        // Group members keep their ids too.
-        let members: Vec<u32> = self
-            .shapes()
-            .into_iter()
-            .flat_map(|(_, o)| match o {
-                InlineObject::Group { children, .. } => children.iter().filter_map(|c| c.obj.object_uid()).filter(|u| *u > 0).collect(),
-                _ => Vec::new(),
-            })
-            .collect();
-        let drawn = || numbered.iter().filter(|(_, _, eq)| !eq);
-        // A picture in a group keeps its id too, unless another object has it.
-        let pictured = self.shapes().into_iter().flat_map(|(_, o)| match o {
-            InlineObject::Group { children, .. } => {
-                children.iter().filter(|c| matches!(c.obj, InlineObject::Image { .. })).filter_map(|c| c.obj.tool_uid()).collect()
-            }
+        // Those of the members of groups, which a new id does not take either.
+        let members = self.shapes().into_iter().flat_map(|(_, o)| match o {
+            InlineObject::Group { children, .. } => children.iter().filter_map(|c| c.obj.tool_uid()).collect(),
             _ => Vec::new(),
         });
+        let drawn = || numbered.iter().filter(|(_, _, eq)| !eq);
         // Reserve even the ids that appear later, including drawings in the equation range.
-        let reserved: std::collections::HashSet<_> = numbered.iter().map(|(_, u, _)| *u).chain(pictured).chain(members.iter().copied()).collect();
+        let reserved: std::collections::HashSet<_> = numbered.iter().map(|(_, u, _)| *u).chain(members).collect();
         let mut next = reserved.iter().copied().filter(|u| *u < EQUATION_IDS).max().unwrap_or(0);
-        let mut seen: std::collections::HashSet<u32> = members.into_iter().collect();
+        let mut seen = std::collections::HashSet::<u32>::new();
         let mut fresh = |seen: &mut std::collections::HashSet<u32>| loop {
             next = next.checked_add(1).unwrap_or(1);
             if !reserved.contains(&next) && seen.insert(next) {
@@ -1951,16 +1943,24 @@ impl Document {
             }
             wanted.push((pos.clone(), fresh(&mut seen)));
         }
-        // A picture in a group is numbered after them, so that what a file gives it takes no one's id.
-        let mut pictures: Vec<(Pos, usize, u32)> = Vec::new();
+        // The members of groups after them: an id that two have is the drawing's in the text, which a
+        // connector may name. A chart without an id stays so: it gets one when it is ungrouped, and until
+        // then the frames that show one chart share what is drawn.
+        let mut in_groups: Vec<(Pos, Vec<(usize, u32)>)> = Vec::new();
         for (pos, o) in self.shapes() {
             let InlineObject::Group { children, .. } = o else { continue };
+            let mut ids = Vec::new();
             for (at, child) in children.iter().enumerate() {
-                let InlineObject::Image { uid, .. } = &child.obj else { continue };
-                if *uid != 0 && seen.insert(*uid) {
-                    continue;
+                let has_its_own = match (child.obj.tool_uid(), &child.obj) {
+                    (None, _) | (Some(0), InlineObject::Graphic { .. }) => true,
+                    (Some(uid), _) => uid != 0 && seen.insert(uid),
+                };
+                if !has_its_own {
+                    ids.push((at, fresh(&mut seen)));
                 }
-                pictures.push((pos.clone(), at, fresh(&mut seen)));
+            }
+            if !ids.is_empty() {
+                in_groups.push((pos, ids));
             }
         }
         let mut k = EQUATION_IDS;
@@ -1975,12 +1975,27 @@ impl Document {
             }
         }
         let mut changed = false;
-        for (pos, at, uid) in pictures {
+        for (pos, ids) in in_groups {
             if let Ok(para) = self.para_mut(pos.story, &pos.path)
                 && let Some(InlineObject::Group { children, .. }) = para.object_at_mut(pos.off)
-                && let Some(child) = children.get_mut(at)
             {
-                child.obj.set_tool_uid(uid);
+                let mut was = BTreeMap::new();
+                for (at, uid) in ids {
+                    if let Some(child) = children.get_mut(at) {
+                        was.entry(child.obj.tool_uid().unwrap_or(0)).or_insert(uid);
+                        child.obj.set_tool_uid(uid);
+                    }
+                }
+                // A connector in the group stays with the member it is glued to.
+                let now: std::collections::HashSet<u32> = children.iter().filter_map(|c| c.obj.tool_uid()).collect();
+                was.retain(|id, _| *id > 0 && !now.contains(id));
+                for child in children.iter_mut() {
+                    if let InlineObject::Shape { connection: Some(c), .. } = &mut child.obj {
+                        for (id, _) in [&mut c.start, &mut c.end].into_iter().flatten() {
+                            *id = was.get(id).copied().unwrap_or(*id);
+                        }
+                    }
+                }
                 para.touch();
                 changed = true;
             }

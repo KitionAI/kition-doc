@@ -19,6 +19,8 @@ export type DocInfo = {
   findSeed: string
   /** Words selected, counted as `file.wordCount` counts them (a Chinese character or punctuation mark a word). */
   selectedWords: number
+  /** Whether the selected words are among `words`: those of a text box or a note only when these count. */
+  selectionCounted: boolean
   /** Where the caret is: `body`, `headerFooter`, `textBox`, `note` or `comment`. */
   story: string
   equation: boolean
@@ -80,7 +82,7 @@ const preeditOf = (preedit: unknown): { text: string; cursor: number } | null =>
 }
 
 export function describe(info: KitEngineInfo): DocInfo {
-  const inspected = info.inspected as { documentRevision: number; page?: number; caret?: CaretRect | null; preedit?: unknown; inputAt?: unknown; pages?: Array<{ area?: Area }>; words?: number; selected?: number; selectedWords?: number; findSeed?: string; story?: unknown; equation?: boolean; shape?: string | null; shapes?: string[]; picture?: unknown; chart?: string | null; escape?: boolean; all?: boolean; painter?: unknown; selectsTable?: boolean; cells?: unknown; pasted?: unknown }
+  const inspected = info.inspected as { documentRevision: number; page?: number; caret?: CaretRect | null; preedit?: unknown; inputAt?: unknown; pages?: Array<{ area?: Area }>; words?: number; selected?: number; selectedWords?: number; selectionCounted?: boolean; findSeed?: string; story?: unknown; equation?: boolean; shape?: string | null; shapes?: string[]; picture?: unknown; chart?: string | null; escape?: boolean; all?: boolean; painter?: unknown; selectsTable?: boolean; cells?: unknown; pasted?: unknown }
   return {
     documentRevision: inspected.documentRevision,
     page: inspected.page ?? 0,
@@ -92,6 +94,7 @@ export function describe(info: KitEngineInfo): DocInfo {
     selected: inspected.selected ?? 0,
     findSeed: inspected.findSeed ?? '',
     selectedWords: inspected.selectedWords ?? 0,
+    selectionCounted: inspected.selectionCounted !== false,
     story: typeof inspected.story === 'string' ? inspected.story : 'body',
     equation: inspected.equation === true,
     shape: inspected.shape ?? null,
@@ -105,6 +108,14 @@ export function describe(info: KitEngineInfo): DocInfo {
     cells: inspected.cells != null,
     pasted: pastedOf(inspected.pasted),
   }
+}
+
+/** What the status bar says of the words, as `t` takes it: "selected / total" with a selection, and the
+ * selected ones alone when they are not among the total (those of a text box while text boxes do not
+ * count), where the two together would say "3 of 2 words". */
+export const wordsShown = ({ selected, selectedWords, selectionCounted, words }: Pick<DocInfo, 'selected' | 'selectedWords' | 'selectionCounted' | 'words'>): [string, Record<string, number>] => {
+  if (!selected) return ['words', { count: words }]
+  return selectionCounted ? ['wordsOf', { selected: selectedWords, count: words }] : ['wordsSelected', { selected: selectedWords }]
 }
 
 /** A colour as a document stores it (the shared colour `kdm.Color`; the bases the document uses). */

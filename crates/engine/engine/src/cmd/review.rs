@@ -1134,17 +1134,22 @@ fn list_changes(s: &mut Session, _: &Value) -> CmdResult {
     ))
 }
 
+/// The text of `stories` of `doc`, and its words.
+fn counted(doc: &kition_doc_doc::Document, stories: &[StoryRef]) -> (String, usize) {
+    (stories.iter().map(|story| doc.plain_text(*story)).collect::<Vec<_>>().join("\n"), doc.words_of(stories))
+}
+
 fn word_count(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(b) = p::bool(v, "includeTextBoxes") {
         s.prefs.count_notes = b;
     }
-    let stories = if s.prefs.count_notes { s.doc.counted_stories() } else { vec![StoryRef::Body] };
+    let stories = s.counted_stories(&s.doc);
     // A selected picture, shape or text box isn't a text selection: count the document.
     let (text, words) = if s.sel.is_collapsed() || super::objects::object_selection(s).is_some() {
-        (stories.iter().map(|st| s.doc.plain_text(*st)).collect::<Vec<_>>().join("\n"), s.doc.words_of(&stories))
+        counted(&s.doc, &stories)
     } else {
-        let selected = s.selected_fragment();
-        (selected.plain_text(), selected.word_count())
+        let selected = s.selected_document(&s.selected_fragment());
+        counted(&selected, &s.counted_stories(&selected))
     };
     let chars = text.chars().filter(|c| *c != '\n').count();
     let chars_no_spaces = text.chars().filter(|c| !c.is_whitespace()).count();

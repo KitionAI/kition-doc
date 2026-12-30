@@ -36,10 +36,14 @@ fn guide() -> Value {
 // regressions/issue-host-steps-refused
 #[test]
 fn a_hosts_steps_run_as_an_agents_do() {
-    let doc = check_host_steps(&guide(), document, step).unwrap();
+    let mut doc = check_host_steps(&guide(), document, step).unwrap();
     let words = doc.inspect().unwrap()["words"].as_u64().unwrap();
     assert_eq!(words, 2 + 9 + 5 + 4, "the heading, two sentences and the table; the shape's text is not the body's");
     assert_eq!(doc.summary(), format!("1 page, {words} words"));
+    // The shape's own text is there too.
+    let drawn = doc.execute("drawing.describe", json!({})).unwrap();
+    let [shape] = &drawn["objects"].as_array().unwrap()[..] else { panic!("one shape: {drawn}") };
+    assert_eq!(shape["text"]["paragraphs"][0]["runs"][0]["text"], "North leads", "{shape}");
 }
 
 // regressions/issue-host-steps-refused

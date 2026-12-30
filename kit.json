@@ -14,7 +14,7 @@
     "class": "DocDocument",
     "contract": 2,
     "crate": "kition-doc-kit",
-    "editorState": ["/documentRevision", "/page", "/caret", "/preedit", "/inputAt", "/selected", "/selectedWords", "/findSeed", "/story", "/equation", "/shape", "/shapes", "/picture", "/chart", "/escape", "/all", "/painter", "/cells", "/selectsTable", "/pasted"]
+    "editorState": ["/documentRevision", "/page", "/caret", "/preedit", "/inputAt", "/selected", "/selectedWords", "/selectionCounted", "/findSeed", "/story", "/equation", "/shape", "/shapes", "/picture", "/chart", "/escape", "/all", "/painter", "/cells", "/selectsTable", "/pasted"]
   },
   "resources": {
     "kit": ["fonts/source-sans-3", "fonts/source-serif-4", "fonts/inter-static", "fonts/jetbrains-mono-static", "fonts/droid-sans-fallback", "fonts/carlito", "fonts/caladea", "fonts/arimo", "fonts/tinos", "fonts/cousine", "fonts/nanum-gothic"],

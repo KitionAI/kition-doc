@@ -1122,8 +1122,10 @@ impl KitDocument for DocDocument {
             "selected": selected,
             "findSeed": if selected <= 200 && !selection.contains('\n') { selection.as_str() } else { "" },
             // The selection's words as the status bar shows them, "selected / total":
-            // counted as `file.wordCount` counts (a Chinese character or punctuation mark a word).
-            "selectedWords": fragment.word_count(),
+            // counted as `file.wordCount` counts (a Chinese character or punctuation mark a word); and
+            // whether they are among `words`, which may leave the text box or note they are in out.
+            "selectedWords": session.words_in(&fragment),
+            "selectionCounted": session.selection_counted(),
             // Where the caret is (`body`, `headerFooter`, `textBox`, `note`, `comment`), and whether an equation is
             // being edited: the editor's contextual tabs follow them.
             "story": match session.sel.focus.story {

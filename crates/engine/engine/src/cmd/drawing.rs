@@ -10,6 +10,8 @@
 //! description, so what the description leaves out stays, stores the patched part read again, and
 //! draws it again.
 
+use std::collections::{HashMap, HashSet};
+
 use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, Line};
 use kition_doc_doc::graphic::{Graphic, GraphicKind, TextFrame, VerticalAlign};
 use kition_doc_doc::para::{Float, InlineObject, Wrap};
@@ -105,28 +107,35 @@ fn is_drawing(o: &InlineObject) -> bool {
     }
 }
 
-/// The group holding drawing object `uid` as a member: the group's place, the group, and the
-/// member's index.
-fn member_of(s: &Session, uid: u32) -> Option<(Pos, InlineObject, usize)> {
-    if uid == 0 {
-        return None;
-    }
-    s.doc.shapes().into_iter().find_map(|(pos, o)| match o {
-        InlineObject::Group { children, .. } => children.iter().position(|c| c.obj.tool_uid() == Some(uid)).map(|i| (pos.clone(), o.clone(), i)),
-        _ => None,
-    })
+/// Whether `o` is a group with a member whose id `is` holds true of.
+fn has_member(o: &InlineObject, is: impl Fn(u32) -> bool) -> bool {
+    matches!(o, InlineObject::Group { children, .. } if children.iter().any(|c| c.obj.tool_uid().is_some_and(&is)))
 }
 
-/// Member `index` of group `g` (at `pos`), described where the group shows it.
-fn member_drawing(s: &mut Session, pos: &Pos, g: &InlineObject, index: usize) -> Option<DrawingObject> {
-    let InlineObject::Group { w, h, float, .. } = g else { return None };
-    let (frame, placement) = frame_of(s, pos, *w, *h, float);
-    let (r, child) = g.group_rects(frame.x as f32, frame.y as f32, *w, *h).into_iter().nth(index)?;
-    let child = child.clone();
-    let mut o = to_drawing(s, pos, &child);
-    o.frame = Xfrm { x: f64::from(r[0]), y: f64::from(r[1]), width: f64::from(r[2]), height: f64::from(r[3]), ..o.frame };
-    o.placement = placement;
-    Some(o)
+/// The objects of `uids` that are members of groups, by id, each described where its group shows it.
+/// A group is looked through once, however many of its members are asked for.
+fn members_described(s: &mut Session, uids: &[u32]) -> HashMap<u32, DrawingObject> {
+    let mut wanted: HashSet<u32> = uids.iter().copied().filter(|uid| *uid > 0).collect();
+    let groups: Vec<Pos> = {
+        let numbered = s.doc.numbered();
+        // An object in the text goes before a member with its id.
+        for (_, o) in numbered.iter().filter(|(_, o)| !matches!(o, InlineObject::Equation { .. })) {
+            wanted.remove(&uid_of(o));
+        }
+        numbered.into_iter().filter(|(_, o)| has_member(o, |uid| wanted.contains(&uid))).map(|(pos, _)| pos).collect()
+    };
+    let mut out = HashMap::new();
+    for pos in groups {
+        let Some(group) = s.doc.para_at(&pos).and_then(|p| p.object_at(pos.off)).cloned() else { continue };
+        let Some((w, h, float)) = group.frame() else { continue };
+        let (at, placement) = frame_of(s, &pos, w, h, float);
+        for ([x, y, w, h], member) in group.group_rects(at.x as f32, at.y as f32, w, h) {
+            let uid = uid_of(member);
+            let Some((_, _, float)) = member.frame().filter(|_| wanted.remove(&uid)) else { continue };
+            out.insert(uid, described(s, member, spun(f64::from(x), f64::from(y), w, h, float), placement.clone()));
+        }
+    }
+    out
 }
 
 fn uid_of(o: &InlineObject) -> u32 {
@@ -215,7 +224,7 @@ pub(crate) fn id_of(uid: u32) -> String {
 }
 
 fn find(s: &Session, cmd: &str, uid: u32) -> Result<(Pos, InlineObject), CmdError> {
-    if place_of(s, uid).is_none() && member_of(s, uid).is_some() {
+    if uid > 0 && place_of(s, uid).is_none() && s.doc.any_object(|o| has_member(o, |member| member == uid)) {
         return Err(fail(cmd, DrawingError::unsupported("ids", format!("object {uid} is in a group: change the group, or ungroup it"))));
     }
     let pos = place_of(s, uid).ok_or_else(|| fail(cmd, DrawingError::not_found(&id_of(uid))))?;
@@ -243,13 +252,11 @@ fn describe(s: &mut Session, v: &Value) -> CmdResult {
             if selected.is_empty() { stacked(s).into_iter().map(|(uid, _)| uid).collect() } else { selected }
         }
     };
+    let members = members_described(s, &ids);
     let mut objects = Vec::new();
     for uid in ids {
-        if place_of(s, uid).is_none()
-            && let Some((pos, g, i)) = member_of(s, uid)
-            && let Some(o) = member_drawing(s, &pos, &g, i)
-        {
-            objects.push(o);
+        if let Some(member) = members.get(&uid) {
+            objects.push(member.clone());
             continue;
         }
         let (pos, o) = find(s, "drawing.describe", uid)?;
@@ -378,7 +385,8 @@ fn group(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({ "id": id_of(uid) }))
 }
 
-/// `drawing.ungroup` (DR22): Layout › Arrange › Ungroup on each group named; answers the members.
+/// `drawing.ungroup` (DR22): Layout › Arrange › Ungroup on each group named; answers the objects that were
+/// in it, by the ids they have now.
 fn ungroup(s: &mut Session, v: &Value) -> CmdResult {
     const CMD: &str = "drawing.ungroup";
     let named = kition_office_core::arrange::group_ids(v, 1).map_err(|e| fail(CMD, e))?;
@@ -386,23 +394,31 @@ fn ungroup(s: &mut Session, v: &Value) -> CmdResult {
     for id in &named {
         let uid: u32 = uid_of_id(id).map_err(|e| fail(CMD, e))?;
         let (pos, o) = find(s, CMD, uid)?;
-        let InlineObject::Group { children, .. } = &o else {
+        if !matches!(o, InlineObject::Group { .. }) {
             return Err(fail(CMD, DrawingError::unsupported("kind", format!("object {id} is not a group"))));
-        };
-        members.extend(children.iter().filter_map(|c| c.obj.tool_uid()).filter(|u| *u > 0));
+        }
         let len = kition_doc_doc::para::OBJ.len_utf8();
         s.sel = Selection { anchor: pos.clone(), focus: Pos { off: pos.off + len, ..pos } };
         s.also_selected.clear();
         s.run("arrange.ungroup", &json!({}))?;
+        // They are selected. A chart has its id only now.
+        s.doc.assign_object_ids();
+        let freed: HashSet<&Pos> = std::iter::once(&s.sel.anchor).chain(&s.also_selected).collect();
+        members.extend(s.doc.numbered().into_iter().filter(|(pos, _)| freed.contains(pos)).map(|(_, o)| uid_of(o)));
     }
-    s.doc.assign_object_ids();
     Ok(json!({ "ids": members.into_iter().map(id_of).collect::<Vec<_>>() }))
 }
 
 /// A Word shape, described: its frame where layout puts it on its page.
 pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject {
-    if let InlineObject::Image { w, h, float, media, alt, uid, .. } = o {
-        let (frame, placement) = frame_of(s, pos, *w, *h, float);
+    let Some((w, h, float)) = o.frame() else { return DrawingObject::default() };
+    let (frame, placement) = frame_of(s, pos, w, h, float);
+    described(s, o, frame, placement)
+}
+
+/// Drawing object `o`, described in `frame`.
+fn described(s: &Session, o: &InlineObject, frame: Xfrm, placement: dm::Placement) -> DrawingObject {
+    if let InlineObject::Image { media, alt, uid, .. } = o {
         return DrawingObject {
             id: id_of(*uid),
             kind: dm::ObjectKind::Picture,
@@ -412,8 +428,7 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
             ..Default::default()
         };
     }
-    if let InlineObject::Group { w, h, float, children, uid, .. } = o {
-        let (frame, placement) = frame_of(s, pos, *w, *h, float);
+    if let InlineObject::Group { children, uid, .. } = o {
         return DrawingObject {
             id: id_of(*uid),
             kind: dm::ObjectKind::Group,
@@ -423,8 +438,7 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
             ..Default::default()
         };
     }
-    if let InlineObject::Graphic { w, h, float, graphic, .. } = o {
-        let (frame, placement) = frame_of(s, pos, *w, *h, float);
+    if let InlineObject::Graphic { graphic, .. } = o {
         return DrawingObject {
             id: id_of(graphic.uid),
             kind: dm::ObjectKind::Chart,
@@ -434,22 +448,17 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
             ..Default::default()
         };
     }
-    if let InlineObject::Shape { kind: DrawingKind::Ink, w, h, float, ink, uid, .. } = o {
-        let (frame, placement) = frame_of(s, pos, *w, *h, float);
-        // The stored points are the frame's own; described, the page's.
-        let ink = ink
-            .iter()
-            .map(|st| kition_office_core::ink::InkStroke {
-                points: st.points.iter().map(|p| [p[0] + frame.x, p[1] + frame.y, p[2]]).collect(),
-                ..st.clone()
-            })
-            .collect();
+    if let InlineObject::Shape { kind: DrawingKind::Ink, uid, .. } = o {
+        // The stored points are the object's own, which its group may scale; described, the page's.
+        let mut ink = kition_doc_layout::display::ink_in(o, kition_doc_geom::Rect::new(0.0, 0.0, frame.width as f32, frame.height as f32));
+        for p in ink.iter_mut().flat_map(|stroke| &mut stroke.points) {
+            (p[0], p[1]) = (p[0] + frame.x, p[1] + frame.y);
+        }
         return DrawingObject { id: id_of(*uid), kind: dm::ObjectKind::Ink, frame, placement, ink: Some(ink), ..Default::default() };
     }
-    let InlineObject::Shape { kind, w, h, float, story, geometry, fill, stroke, effects, uid, connection, warp, text: body, .. } = o else {
+    let InlineObject::Shape { kind, story, geometry, fill, stroke, effects, uid, connection, warp, text: body, .. } = o else {
         return DrawingObject::default();
     };
-    let (frame, placement) = frame_of(s, pos, *w, *h, float);
     // The frame's stored members and the story's paragraphs as the shared text body, described
     // through its conversion.
     let text = story.map(|id| {
@@ -908,12 +917,17 @@ pub fn placement_page(v: &Value) -> Option<usize> {
     kition_doc_doc::ids::parse_page(v.as_str()?).map(|n| n - 1)
 }
 
+/// The frame of an object of `w` × `h` at (`x`, `y`), turned and flipped as its placement `float` says.
+fn spun(x: f64, y: f64, w: f32, h: f32, float: &Float) -> Xfrm {
+    let spin = float.spin();
+    Xfrm { x, y, width: f64::from(w), height: f64::from(h), rotation: f64::from(spin.deg), flip_h: spin.flip_h, flip_v: spin.flip_v }
+}
+
 /// Where layout puts an object: its frame in points on its page, and its placement.
 fn frame_of(s: &mut Session, pos: &Pos, w: f32, h: f32, float: &Float) -> (Xfrm, dm::Placement) {
     let hit = s.layout().object(pos, s.page_hint);
-    let spin = float.spin();
     let (page, x, y) = hit.as_ref().map_or((0, 0.0, 0.0), |h| (h.page, f64::from(h.rect.x), f64::from(h.rect.y)));
-    let frame = Xfrm { x, y, width: f64::from(w), height: f64::from(h), rotation: f64::from(spin.deg), flip_h: spin.flip_h, flip_v: spin.flip_v };
+    let frame = spun(x, y, w, h, float);
     let mut placement =
         dm::Placement { kind: if float.wrap == Wrap::Inline { dm::PlacementKind::Inline } else { dm::PlacementKind::Float }, ..Default::default() };
     placement.extra.insert("page".into(), json!(kition_doc_doc::ids::page(page + 1)));
@@ -1716,6 +1730,88 @@ mod tests {
         assert!((obj(&mut s, &b).frame.x - 340.0).abs() < 0.5);
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(obj(&mut s, &g).kind, dm::ObjectKind::Group);
+    }
+
+    /// A document of a floating group (`shape:1`) of `members` shapes, a hundred to a row, a point
+    /// apart, turned by 30 degrees; each with the id `id` gives it (0: none, as a file may leave it).
+    /// It is opened as a file is ([`Session::set_document`]), which is when objects get their ids.
+    fn grouped(members: usize, id: impl Fn(usize) -> u32) -> Session {
+        use kition_doc_doc::para::{Anchor, GroupChild};
+        let member = |i: usize| {
+            let mut obj = InlineObject::new_shape(DrawingKind::Shape, kition_doc_doc::drawing::rect(), 1.0, 1.0);
+            obj.set_object_uid(id(i));
+            if let Some(float) = obj.float_mut() {
+                float.rot = 30.0;
+            }
+            GroupChild { x: (i % 100) as f32, y: (i / 100) as f32, obj }
+        };
+        let float = Float { wrap: Wrap::Square, h_rel: Anchor::Page, v_rel: Anchor::Page, x: 100.0, y: 200.0, ..Default::default() };
+        let children = (0..members).map(member).collect();
+        let group = InlineObject::Group { w: 200.0, h: 200.0, float, ch_w: 200.0, ch_h: 200.0, children, uid: 1 };
+        let mut doc = Document::new();
+        doc.insert_object(&Pos::body(0, 0), group, &CharProps::default()).unwrap();
+        let mut s = Session::new(Document::new());
+        s.set_document(doc);
+        s
+    }
+
+    /// The members of the largest group a file has, described in one call: the group was looked
+    /// through and copied once for each of them.
+    #[test]
+    fn a_large_groups_members_are_described_in_one_pass() {
+        let mut s = grouped(kition_doc_doc::para::MAX_GROUP_CHILDREN, |i| i as u32 + 2);
+        let mut members = obj(&mut s, "shape:1").members.unwrap();
+        assert_eq!(members.len(), kition_doc_doc::para::MAX_GROUP_CHILDREN);
+        // Answered in the order asked, the group among them.
+        members.reverse();
+        members.push("shape:1".into());
+        let started = std::time::Instant::now();
+        let d = s.run("drawing.describe", &json!({ "ids": members })).unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(30), "{:?}", started.elapsed());
+        let objects = d["objects"].as_array().unwrap();
+        assert!(objects.iter().map(|o| &o["id"]).eq(members.iter()));
+        // Each where the group shows it, turned as it is.
+        for (o, i) in objects.iter().zip((0..members.len() - 1).rev()) {
+            let near = |member: &str, at: f64| (o["frame"][member].as_f64().unwrap() - at).abs() < 0.01;
+            assert!(near("x", 100.0 + (i % 100) as f64) && near("y", 200.0 + (i / 100) as f64), "{i}: {}", o["frame"]);
+            assert!(near("width", 1.0) && near("rotation", 30.0), "{i}: {}", o["frame"]);
+        }
+        assert!(s.run("drawing.describe", &json!({ "ids": ["shape:2", "shape:99999"] })).is_err());
+    }
+
+    /// Ink in a group drawn at half its width: its points are where the group shows them. They were the
+    /// stored ones, from the scaled frame's corner.
+    #[test]
+    fn a_grouped_ink_strokes_points_are_where_it_is_drawn() {
+        use kition_doc_doc::para::{Anchor, GroupChild};
+        let mut ink = InlineObject::new_shape(DrawingKind::Ink, kition_doc_doc::drawing::rect(), 40.0, 40.0);
+        ink.set_object_uid(2);
+        if let InlineObject::Shape { ink, .. } = &mut ink {
+            ink.push(kition_office_core::ink::InkStroke { width: 1.0, points: vec![[10.0, 10.0, 0.5], [30.0, 20.0, 0.5]], ..Default::default() });
+        }
+        let float = Float { wrap: Wrap::Square, h_rel: Anchor::Page, v_rel: Anchor::Page, x: 100.0, y: 200.0, ..Default::default() };
+        let children = vec![GroupChild { x: 10.0, y: 10.0, obj: ink }];
+        let group = InlineObject::Group { w: 100.0, h: 200.0, float, ch_w: 200.0, ch_h: 200.0, children, uid: 1 };
+        let mut doc = Document::new();
+        doc.insert_object(&Pos::body(0, 0), group, &CharProps::default()).unwrap();
+        let mut s = Session::new(Document::new());
+        s.set_document(doc);
+        let points: Vec<[i64; 2]> =
+            obj(&mut s, "shape:2").ink.unwrap()[0].points.iter().map(|p| [p[0], p[1]].map(|v| (v * 100.0).round() as i64)).collect();
+        assert_eq!(points, [[11_000, 22_000], [12_000, 23_000]]);
+    }
+
+    /// The shapes of a group a file gives no ids: ungrouping answered none of them.
+    #[test]
+    fn ungrouping_a_files_unnumbered_shapes_answers_each() {
+        let mut s = grouped(2001, |_| 0);
+        let members = obj(&mut s, "shape:1").members.unwrap();
+        assert_eq!(members.len(), 2001);
+        let freed: Vec<String> = serde_json::from_value(s.run("drawing.ungroup", &json!({ "ids": ["shape:1"] })).unwrap()["ids"].clone()).unwrap();
+        assert_eq!(freed, members, "as the group listed them");
+        // Each of them names one shape of the document.
+        let placed: std::collections::BTreeSet<String> = s.doc.shapes().iter().map(|(_, o)| id_of(uid_of(o))).collect();
+        assert_eq!((placed.len(), placed), (2001, freed.into_iter().collect()));
     }
 
     #[test]

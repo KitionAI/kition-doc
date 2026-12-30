@@ -1,0 +1,45 @@
+format: 1
+id: regressions/issue-ungroup-unnumbered-shapes
+feature: doc.drawing.objects
+intent: >-
+  A .docx may give the shapes and pictures of a group no ids, or one that another drawing has. Each of them
+  has an id of its own while the document is open, and a drawing in the text keeps the one it shares with
+  them, so describing the group lists each and ungrouping it answers each. The file has the new ids once the
+  part they are in is written; a part nobody changed is saved as it was. A chart in a group is opened without
+  an id, whatever the file says, and pasted without one: describing the group does not list it, and it has
+  one from when it is ungrouped.
+layer: gate
+dimension: ai
+source:
+  kind: probe
+  from: the review before launch (2026-12-28)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: ungrouping_a_files_unnumbered_shapes_answers_each
+  - cargo-test:
+      package: kition-doc-doc
+      filter: members_of_a_group_without_an_id_get_their_own
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: a_files_unnumbered_grouped_shapes_have_ids_once_it_is_open
+  - cargo-test:
+      package: kition-doc-doc
+      filter: an_id_a_member_shares_is_the_others
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: ungrouping_a_chart_and_a_shape_of_one_id_answers_each_its_own
+  - cargo-test:
+      package: kition-doc-docx
+      test: fixtures
+      filter: grouped_frames_of_one_chart_share_its_drawing
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-12-28"

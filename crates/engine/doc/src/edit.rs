@@ -56,6 +56,14 @@ impl Fragment {
         d.body = self.blocks.iter().cloned().map(Arc::new).collect();
         d.plain_text(crate::StoryRef::Body)
     }
+    /// The fragment as a document of its own, to read its text and that of the text boxes and notes in it
+    /// (it has none of the styles, lists and comments of the document it is from).
+    pub fn as_document(&self) -> Document {
+        let mut d = Document::new();
+        d.body = self.blocks.iter().cloned().map(Arc::new).collect();
+        d.parts.extend(self.parts.iter().map(|(id, part)| (*id, part.clone())));
+        d
+    }
     pub fn from_text(s: &str) -> Fragment {
         let lines: Vec<&str> = s.split('\n').collect();
         Fragment {
