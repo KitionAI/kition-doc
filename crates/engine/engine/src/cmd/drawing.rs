@@ -1798,7 +1798,7 @@ mod tests {
         s.set_document(doc);
         let points: Vec<[i64; 2]> =
             obj(&mut s, "shape:2").ink.unwrap()[0].points.iter().map(|p| [p[0], p[1]].map(|v| (v * 100.0).round() as i64)).collect();
-        assert_eq!(points, [[110_00, 220_00], [120_00, 230_00]]);
+        assert_eq!(points, [[11_000, 22_000], [12_000, 23_000]]);
     }
 
     /// The shapes of a group a file gives no ids: ungrouping answered none of them.
