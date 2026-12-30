@@ -38,11 +38,6 @@ impl Fragment {
         count_blocks(&self.blocks, &mut counter, 0);
         counter.words()
     }
-
-    /// The words of the fragment's text plus the text boxes, footnotes and endnotes in it.
-    pub fn word_count_including_notes(&self) -> usize {
-        self.as_document().word_count_including_notes()
-    }
 }
 
 /// The paragraphs of `blocks` and of the cells of its tables, each ending its last word.

@@ -1140,7 +1140,7 @@ fn word_count(s: &mut Session, v: &Value) -> CmdResult {
     let (text, words) = if s.sel.is_collapsed() || super::objects::object_selection(s).is_some() {
         counted(&s.doc, &stories)
     } else {
-        let selected = s.selected_fragment().as_document();
+        let selected = s.selected_document(&s.selected_fragment());
         counted(&selected, &s.counted_stories(&selected))
     };
     let chars = text.chars().filter(|c| *c != '\n').count();

@@ -1735,6 +1735,25 @@ fn word_count_of_a_selection_takes_its_text_boxes_when_asked() {
     }
 }
 
+/// A note begins with its own number, which leads to the note. Selected with a word after it, it brought the
+/// note's whole text into the count: three words selected in a document of two.
+#[test]
+fn a_notes_number_selected_in_it_does_not_bring_the_whole_note() {
+    for insert in ["footnote.insert", "endnote.insert"] {
+        let mut s = s();
+        let id = run(&mut s, insert, json!({"text": "one two"}))["id"].as_u64().unwrap() as u32;
+        let at = |off| Pos { story: StoryRef::Part(id), path: kition_doc_doc::Path::top(0), off };
+        let whole = run(&mut s, "file.wordCount", json!({"includeTextBoxes": true}));
+        assert_eq!(whole["words"].as_u64(), Some(2), "{insert}");
+        // Positions of commands count characters: the note's number is one.
+        for (to, words) in [(1 + " one".len(), 1), (1 + " one two".len(), 2)] {
+            run(&mut s, "select.range", json!({"anchor": at(0), "focus": at(to)}));
+            assert_eq!(run(&mut s, "file.wordCount", json!({}))["words"].as_u64(), Some(words), "{insert}");
+            assert_eq!(s.words_in(&s.selected_fragment()) as u64, words, "the status bar, {insert}");
+        }
+    }
+}
+
 /// The laid-out area of the only text box.
 fn box_area(s: &mut Session) -> kition_doc_layout::hit::ObjectHit {
     let l = s.layout();

@@ -685,9 +685,9 @@ fn a_selections_text_boxes_and_notes_are_counted_as_the_documents() {
     d.insert_object(&Pos::body(0, 7), noted, &CharProps::default()).unwrap();
     let end = d.insert_object(&Pos::body(0, 3), shape(boxed), &CharProps::default()).unwrap();
     let line = d.copy_range(&Pos::body(0, 0), &Pos::body(0, d.para_at(&end).unwrap().text.len()));
-    assert_eq!((line.word_count(), line.word_count_including_notes()), (2, 7));
+    assert_eq!((line.word_count(), line.as_document().word_count_including_notes()), (2, 7));
     let before = d.copy_range(&Pos::body(0, 0), &Pos::body(0, 3));
-    assert_eq!(before.word_count_including_notes(), 1);
+    assert_eq!(before.as_document().word_count_including_notes(), 1);
     let all = d.body_fragment();
-    assert_eq!(all.word_count_including_notes(), d.word_count_including_notes());
+    assert_eq!(all.as_document().word_count_including_notes(), d.word_count_including_notes());
 }

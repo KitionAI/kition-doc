@@ -17,6 +17,9 @@ steps:
       filter: the_status_bar_knows_a_selection_its_count_leaves_out
   - exec:
       cmd: [node, --test, web/src/doc.test.mjs]
+  - cargo-test:
+      package: kition-doc-engine
+      filter: a_notes_number_selected_in_it_does_not_bring_the_whole_note
 expected:
   - actual: exit
     compare: exit
