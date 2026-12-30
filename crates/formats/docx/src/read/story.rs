@@ -372,38 +372,11 @@ impl Reader<'_> {
         }
         for e in parent.els() {
             match e.name.as_str() {
-                "w:p" => {
-                    let p = self.read_para(sc, e, rels, depth);
-                    // A framed drop-cap paragraph merges into the paragraph it starts, and into that alone.
-                    let framed = std::mem::replace(&mut sc.framed, p.props.drop_cap.is_some());
-                    if framed
-                        && let Some(Block::Para(prev)) = out.last().map(|b| &**b)
-                        && prev.props.drop_cap.is_some()
-                        && prev.section.is_none()
-                        && prev.text.len() <= 16
-                        && p.props.drop_cap.is_none()
-                        && let Some(Block::Para(mut first)) = out.pop().map(|b| (*b).clone())
-                    {
-                        let (lines, space) = (first.props.drop_cap, first.props.drop_cap_space);
-                        let mut props = p.props.clone();
-                        if first.text.chars().nth(1).is_some() && first.objects.is_empty() {
-                            first.dropped_word = Some(first.text.as_str().into());
-                        }
-                        first.append(p);
-                        props.drop_cap = lines;
-                        props.drop_cap_space = space;
-                        first.props = props;
-                        out.push(para_block(first));
-                        continue;
-                    }
-                    out.push(para_block(p));
-                }
+                "w:p" => self.read_block_para(sc, e, rels, out, depth),
+                "w:tbl" if depth / 4 >= MAX_TABLE_DEPTH => self.table_as_text(e, out),
                 "w:tbl" => {
-                    if depth / 4 >= MAX_TABLE_DEPTH {
-                        self.flattened.tables += 1 + tables_in(e);
-                        out.push(para_block(Paragraph::with_text(&clean_text(&e.deep_text()), CharProps::default())));
-                    } else if let Some(t) = self.read_table(sc, e, rels, depth) {
-                        out.push(Arc::new(Block::Table(t)));
+                    if let Some(t) = self.read_table(sc, e, rels, depth) {
+                        out.push(table_block(t));
                     }
                 }
                 "w:sdt" => {
@@ -415,18 +388,7 @@ impl Reader<'_> {
                         if !is_toc_control(e) {
                             self.wrap_blocks(e, out, before);
                         }
-                        // The control's start mark goes with its first paragraph, its end mark with its last.
-                        let marks = control_marks(e);
-                        if let Some(Block::Para(p)) = out.get_mut(before).map(Arc::make_mut) {
-                            let start = ControlMarks { start: marks.start, end: None };
-                            p.props.control = Some(p.props.control.map_or(start, |m| m.with(start)));
-                        }
-                        if out.len() > before
-                            && let Some(Block::Para(p)) = out.last_mut().map(Arc::make_mut)
-                        {
-                            let end = ControlMarks { start: None, end: marks.end };
-                            p.props.control = Some(p.props.control.map_or(end, |m| m.with(end)));
-                        }
+                        mark_control(e, out, before);
                     }
                 }
                 "w:customXml" => {
@@ -448,15 +410,57 @@ impl Reader<'_> {
                     }
                 }
                 // Another file's content, brought in where it stands: a paragraph of its own.
-                "w:altChunk" => {
-                    if let Some(o) = self.keep_element(e, rels) {
-                        let mut p = Paragraph::new();
-                        if p.insert_object(0, o, &CharProps::default()).is_ok() {
-                            out.push(para_block(p));
-                        }
-                    }
-                }
+                "w:altChunk" => self.chunk_block(e, rels, out),
                 _ => {}
+            }
+        }
+    }
+
+    // What is read of one block, in functions of their own that are never put into `read_blocks` and
+    // `read_table`: those two call each other once for every table a table is in, and hold no more on
+    // the stack than they need for that.
+
+    #[inline(never)]
+    fn read_block_para(&mut self, sc: &mut StoryCtx, e: &El, rels: &Rels, out: &mut Blocks, depth: usize) {
+        let p = self.read_para(sc, e, rels, depth);
+        // A framed drop-cap paragraph merges into the paragraph it starts, and into that alone.
+        let framed = std::mem::replace(&mut sc.framed, p.props.drop_cap.is_some());
+        if framed
+            && let Some(Block::Para(prev)) = out.last().map(|b| &**b)
+            && prev.props.drop_cap.is_some()
+            && prev.section.is_none()
+            && prev.text.len() <= 16
+            && p.props.drop_cap.is_none()
+            && let Some(Block::Para(mut first)) = out.pop().map(|b| (*b).clone())
+        {
+            let (lines, space) = (first.props.drop_cap, first.props.drop_cap_space);
+            let mut props = p.props.clone();
+            if first.text.chars().nth(1).is_some() && first.objects.is_empty() {
+                first.dropped_word = Some(first.text.as_str().into());
+            }
+            first.append(p);
+            props.drop_cap = lines;
+            props.drop_cap_space = space;
+            first.props = props;
+            out.push(para_block(first));
+            return;
+        }
+        out.push(para_block(p));
+    }
+
+    /// A table nested deeper than one is kept: a paragraph with its text.
+    #[inline(never)]
+    fn table_as_text(&mut self, e: &El, out: &mut Blocks) {
+        self.flattened.tables += 1 + tables_in(e);
+        out.push(para_block(Paragraph::with_text(&clean_text(&e.deep_text()), CharProps::default())));
+    }
+
+    #[inline(never)]
+    fn chunk_block(&mut self, e: &El, rels: &Rels, out: &mut Blocks) {
+        if let Some(o) = self.keep_element(e, rels) {
+            let mut p = Paragraph::new();
+            if p.insert_object(0, o, &CharProps::default()).is_ok() {
+                out.push(para_block(p));
             }
         }
     }
@@ -1831,8 +1835,54 @@ impl Reader<'_> {
 
     // ---- tables ----
 
-    fn read_table(&mut self, sc: &mut StoryCtx, t: &El, rels: &Rels, depth: usize) -> Option<Table> {
-        let mut table = Table::default();
+    fn read_table(&mut self, sc: &mut StoryCtx, t: &El, rels: &Rels, depth: usize) -> Option<Box<Table>> {
+        let mut table = self.table_start(t)?;
+        let margins = self.cell_margins(&table);
+        let mut rows = Vec::new();
+        self.collect_rows(t, &mut Vec::new(), &mut rows);
+        if rows.len() > MAX_ROWS {
+            self.limit("a table", MAX_ROWS, "rows");
+            return None;
+        }
+        for (tr, wrap) in rows {
+            self.row_start(tr, wrap, &mut table.rows);
+            let mut tcs = Vec::new();
+            collect(tr, "w:tc", &mut tcs);
+            if tcs.len() > MAX_COLS {
+                self.limit("a table row", MAX_COLS, "cells");
+                return None;
+            }
+            let Some(cells) = table.rows.last_mut().map(|row| &mut row.cells) else { continue };
+            for tc in tcs {
+                if !self.cell_start(tc, margins, cells) {
+                    continue;
+                }
+                let mut blocks = Blocks::new();
+                self.read_blocks(sc, tc, rels, &mut blocks, depth + 4);
+                self.flush_pending(sc, &mut blocks);
+                self.cell_mark(tc, &mut blocks);
+                if let Some(cell) = cells.last_mut() {
+                    cell.blocks = blocks;
+                }
+            }
+            if cells.is_empty() {
+                table.rows.pop();
+            }
+        }
+        if table.rows.is_empty() {
+            return None;
+        }
+        if table.grid.is_empty() {
+            let cols = table.cols().clamp(1, MAX_COLS);
+            table.grid = vec![72.0; cols];
+        }
+        Some(table)
+    }
+
+    /// The table `t` without its rows. `None` when it has too many columns.
+    #[inline(never)]
+    fn table_start(&mut self, t: &El) -> Option<Box<Table>> {
+        let mut table = Box::new(Table::default());
         if let Some(p) = t.child("w:tblPr") {
             table.props = self.pc.tblpr(p);
             if let Some(ch) = p.child("w:tblPrChange") {
@@ -1847,85 +1897,77 @@ impl Reader<'_> {
             }
             table.grid = g.children("w:gridCol").map(|c| crate::units::tw(c, "w:w").unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT)).collect();
         }
-        // A cell that sets only some of its margins has the table's on the other sides.
-        let style = table.props.style.as_deref().and_then(|id| self.doc.styles.table_style(id));
-        let margins = table.props.cell_insets.or(style.and_then(|s| s.parts.cell_insets)).unwrap_or(CELL_MARGINS);
-        let mut rows = Vec::new();
-        self.collect_rows(t, &mut Vec::new(), &mut rows);
-        if rows.len() > MAX_ROWS {
-            self.limit("a table", MAX_ROWS, "rows");
-            return None;
-        }
-        for (tr, wrap) in rows {
-            let mut row = Row { props: tr.child("w:trPr").map(trpr).unwrap_or_default(), cells: Vec::new(), wrap };
-            if let Some(ch) = tr.child("w:trPr").and_then(|p| p.child("w:trPrChange")) {
-                let old = ch.child("w:trPr").map(trpr).unwrap_or_default();
-                row.props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
-            }
-            // A tracked insertion or deletion of the row.
-            for k in tr.child("w:trPr").into_iter().flat_map(El::els).filter(|k| matches!(k.name.as_str(), "w:ins" | "w:del")) {
-                self.revision(if k.name == "w:ins" { RevisionKind::Insert } else { RevisionKind::Delete }, k);
-                row.wrap.extend(self.mark(&El { kids: Vec::new(), ..k.clone() }));
-            }
-            row.props.para_id = tr.attr("w14:paraId").and_then(super::para_id);
-            row.props.exceptions = tr.child("w:tblPrEx").map(El::to_xml).filter(|x| x.len() <= crate::write::MAX_KEPT_PROPS);
-            let mut tcs = Vec::new();
-            collect(tr, "w:tc", &mut tcs);
-            if tcs.len() > MAX_COLS {
-                self.limit("a table row", MAX_COLS, "cells");
-                return None;
-            }
-            for tc in tcs {
-                let (mut props, hcont) = tc
-                    .child("w:tcPr")
-                    .map(|p| tcpr(&self.pc, p, margins))
-                    .unwrap_or_else(|| (kition_doc_doc::props::CellProps { span: 1, ..Default::default() }, false));
-                if let Some(ch) = tc.child("w:tcPr").and_then(|p| p.child("w:tcPrChange")) {
-                    let old = ch.child("w:tcPr").map(|o| tcpr(&self.pc, o, margins).0).unwrap_or_default();
-                    props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
-                }
-                if hcont && let Some(prev) = row.cells.last_mut() {
-                    prev.props.span = (prev.props.span + props.span.max(1)).min(63);
-                    // Each of them says how wide it is alone.
-                    let both = |a: Option<f32>, b: Option<f32>| a.map(|a| a + b.unwrap_or(0.0));
-                    prev.props.width = both(prev.props.width, props.width);
-                    prev.props.width_pct = both(prev.props.width_pct, props.width_pct).map(|all| all.min(100.0));
-                    continue;
-                }
-                let mut blocks = Blocks::new();
-                self.read_blocks(sc, tc, rels, &mut blocks, depth + 4);
-                self.flush_pending(sc, &mut blocks);
-                // A tracked insertion, deletion or merge of the cell goes with its first block.
-                let tracked = tc.child("w:tcPr").and_then(|p| p.els().find(|k| matches!(k.name.as_str(), "w:cellIns" | "w:cellDel" | "w:cellMerge")));
-                if let Some(k) = tracked.filter(|k| marks::plain(k)) {
-                    let kind = match k.name.as_str() {
-                        "w:cellIns" => RevisionKind::Insert,
-                        "w:cellDel" => RevisionKind::Delete,
-                        _ => RevisionKind::Format,
-                    };
-                    self.revision(kind, k);
-                }
-                if let Some(w) = tracked.filter(|k| marks::plain(k)).and_then(|k| self.mark(k)) {
-                    match blocks.first_mut().map(Arc::make_mut) {
-                        Some(Block::Para(p)) => p.wrap.push(w),
-                        Some(Block::Table(t)) => t.wrap.push(w),
-                        None => {}
-                    }
-                }
-                row.cells.push(Cell { props, blocks });
-            }
-            if !row.cells.is_empty() {
-                table.rows.push(row);
-            }
-        }
-        if table.rows.is_empty() {
-            return None;
-        }
-        if table.grid.is_empty() {
-            let cols = table.cols().clamp(1, MAX_COLS);
-            table.grid = vec![72.0; cols];
-        }
         Some(table)
+    }
+
+    /// The margins of `table`'s cells: a cell that sets only some of its own has these on the other sides.
+    #[inline(never)]
+    fn cell_margins(&self, table: &Table) -> [f32; 4] {
+        let style = table.props.style.as_deref().and_then(|id| self.doc.styles.table_style(id));
+        table.props.cell_insets.or(style.and_then(|s| s.parts.cell_insets)).unwrap_or(CELL_MARGINS)
+    }
+
+    /// Puts the row `tr`, without its cells, after `rows`.
+    #[inline(never)]
+    fn row_start(&mut self, tr: &El, wrap: Vec<Wrapper>, rows: &mut Vec<Row>) {
+        let mut row = Row { props: tr.child("w:trPr").map(trpr).unwrap_or_default(), cells: Vec::new(), wrap };
+        if let Some(ch) = tr.child("w:trPr").and_then(|p| p.child("w:trPrChange")) {
+            let old = ch.child("w:trPr").map(trpr).unwrap_or_default();
+            row.props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
+        }
+        // A tracked insertion or deletion of the row.
+        for k in tr.child("w:trPr").into_iter().flat_map(El::els).filter(|k| matches!(k.name.as_str(), "w:ins" | "w:del")) {
+            self.revision(if k.name == "w:ins" { RevisionKind::Insert } else { RevisionKind::Delete }, k);
+            row.wrap.extend(self.mark(&El { kids: Vec::new(), ..k.clone() }));
+        }
+        row.props.para_id = tr.attr("w14:paraId").and_then(super::para_id);
+        row.props.exceptions = tr.child("w:tblPrEx").map(El::to_xml).filter(|x| x.len() <= crate::write::MAX_KEPT_PROPS);
+        rows.push(row);
+    }
+
+    /// Puts the cell `tc`, without its content, after `cells`. False when it is merged into the cell
+    /// before it.
+    #[inline(never)]
+    fn cell_start(&mut self, tc: &El, margins: [f32; 4], cells: &mut Vec<Cell>) -> bool {
+        let (mut props, hcont) = tc
+            .child("w:tcPr")
+            .map(|p| tcpr(&self.pc, p, margins))
+            .unwrap_or_else(|| (kition_doc_doc::props::CellProps { span: 1, ..Default::default() }, false));
+        if let Some(ch) = tc.child("w:tcPr").and_then(|p| p.child("w:tcPrChange")) {
+            let old = ch.child("w:tcPr").map(|o| tcpr(&self.pc, o, margins).0).unwrap_or_default();
+            props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
+        }
+        if hcont && let Some(prev) = cells.last_mut() {
+            prev.props.span = (prev.props.span + props.span.max(1)).min(63);
+            // Each of them says how wide it is alone.
+            let both = |a: Option<f32>, b: Option<f32>| a.map(|a| a + b.unwrap_or(0.0));
+            prev.props.width = both(prev.props.width, props.width);
+            prev.props.width_pct = both(prev.props.width_pct, props.width_pct).map(|all| all.min(100.0));
+            return false;
+        }
+        cells.push(Cell { props, blocks: Blocks::new() });
+        true
+    }
+
+    /// A tracked insertion, deletion or merge of the cell `tc` goes with its first block.
+    #[inline(never)]
+    fn cell_mark(&mut self, tc: &El, blocks: &mut Blocks) {
+        let tracked = tc.child("w:tcPr").and_then(|p| p.els().find(|k| matches!(k.name.as_str(), "w:cellIns" | "w:cellDel" | "w:cellMerge")));
+        if let Some(k) = tracked.filter(|k| marks::plain(k)) {
+            let kind = match k.name.as_str() {
+                "w:cellIns" => RevisionKind::Insert,
+                "w:cellDel" => RevisionKind::Delete,
+                _ => RevisionKind::Format,
+            };
+            self.revision(kind, k);
+        }
+        if let Some(w) = tracked.filter(|k| marks::plain(k)).and_then(|k| self.mark(k)) {
+            match blocks.first_mut().map(Arc::make_mut) {
+                Some(Block::Para(p)) => p.wrap.push(w),
+                Some(Block::Table(t)) => t.wrap.push(w),
+                None => {}
+            }
+        }
     }
 
     /// Gathers the rows (`w:tr`) of a table, each with the content controls and custom XML
@@ -1948,6 +1990,29 @@ impl Reader<'_> {
                 _ => {}
             }
         }
+    }
+}
+
+/// The block of a table that was read ([`Reader::read_blocks`] holds none itself).
+#[inline(never)]
+fn table_block(t: Box<Table>) -> Arc<Block> {
+    Arc::new(Block::Table(*t))
+}
+
+/// The start mark of the content control `e` goes with the first of its blocks, those from `before`
+/// on, and its end mark with the last, where they are paragraphs.
+#[inline(never)]
+fn mark_control(e: &El, out: &mut Blocks, before: usize) {
+    let marks = control_marks(e);
+    if let Some(Block::Para(p)) = out.get_mut(before).map(Arc::make_mut) {
+        let start = ControlMarks { start: marks.start, end: None };
+        p.props.control = Some(p.props.control.map_or(start, |m| m.with(start)));
+    }
+    if out.len() > before
+        && let Some(Block::Para(p)) = out.last_mut().map(Arc::make_mut)
+    {
+        let end = ControlMarks { start: None, end: marks.end };
+        p.props.control = Some(p.props.control.map_or(end, |m| m.with(end)));
     }
 }
 

@@ -1916,6 +1916,32 @@ fn a_text_box_in_the_deepest_table_keeps_its_text_and_tables() {
     }
 }
 
+/// A file whose tables are nested as deep as they are read, in the text and in a text box in the
+/// innermost one, is opened on the stack a program's thread has: 1 MB in a browser.
+#[test]
+fn the_deepest_tables_are_read_on_a_small_stack() {
+    let deepest = kition_doc_doc::MAX_TABLE_DEPTH;
+    let mut d = Document::new();
+    let own = in_tables(deepest, Paragraph::with_text("In its own tables", CharProps::default()));
+    let beside = with_box(&mut d, vec![own, para_block(Paragraph::new())]);
+    d.body = vec![in_tables(deepest, beside), para_block(Paragraph::new())];
+    let bytes = kition_doc_docx::write(&d).expect("write");
+    let read = move || kition_doc_docx::read(&bytes).expect("read");
+    let back = std::thread::Builder::new().stack_size(1 << 20).spawn(read).expect("a thread").join().expect("the file is read");
+    let (id, part) = back.parts.iter().find(|(_, part)| part.kind == PartKind::TextBox).expect("the text box");
+    for (blocks, story, text) in
+        [(&back.body, kition_doc_doc::StoryRef::Body, "Beside the box"), (&part.blocks, kition_doc_doc::StoryRef::Part(*id), "In its own tables")]
+    {
+        let (mut tables, mut inner) = (0, blocks);
+        while let Some(table) = inner.iter().find_map(|block| block.as_table()) {
+            tables += 1;
+            inner = &table.rows[0].cells[0].blocks;
+        }
+        assert_eq!(tables, deepest, "{story:?}");
+        assert!(back.plain_text(story).contains(text), "{story:?}");
+    }
+}
+
 /// Boxes in tables in boxes past what a file can hold inside one another are written in no file, and
 /// the refusal says why.
 #[test]

@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-deep-tables-small-stack
+feature: doc.file.docx
+intent: >-
+  A .docx with tables nested as deep as they are read, and a text box in the innermost one with as many
+  tables of its own, opens on the stack a program's thread has.
+layer: gate
+source:
+  kind: synthetic
+  from: a document the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: roundtrip
+      filter: the_deepest_tables_are_read_on_a_small_stack
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"
