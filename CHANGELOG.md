@@ -17,6 +17,9 @@
   refused with the form to write. An anchor that `comment.list` answered is still found by its words.
 - Charts and pictures go to the page `placement.page` names, as shapes and text boxes do, also without a place on it. A
   page the document does not have is refused.
+- `drawing.ink` and `drawing.erase` refuse a page the document does not have, by the id they are given.
+- `drawing.format` with another page in its `placement` says how an object goes there: with the character that anchors it,
+  cut and pasted in a paragraph of that page.
 
 ## 0.2.2026122913
 

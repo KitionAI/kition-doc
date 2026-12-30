@@ -161,7 +161,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `geometry` object, {preset, adjust?: {adj…: value}}
   - `ids` string[], the objects by the ids drawing.describe lists, such as ["shape:1"]
   - `picture` object, a picture's alternative text: {"description": "…"}
-  - `placement` object, where it sits and how text wraps around it, as drawing.describe reads it: {"kind", "page", "wrap"}
+  - `placement` object, how text wraps around it, as drawing.describe reads it: {"wrap"}; its page is that of the character that anchors it in the text, which edit.cut and edit.paste take to another
   - `stroke` object, the outline: {color?, width? (pt), dash?, cap?, join?, head?, tail?} or {none: true}; head and tail are the arrowheads of a line, each with its kind (none, triangle, stealth, diamond, oval, arrow) and its width and length (small, medium, large)
 - `drawing.text` (writes): Replaces the text of the drawing objects in `ids`, as plain text or as formatted paragraphs (the text object drawing.describe reads), lists too: a paragraph's `bullet` and `level`.
   - `ids` string[], the shapes or text boxes, by the ids drawing.describe lists, such as ["shape:1"]

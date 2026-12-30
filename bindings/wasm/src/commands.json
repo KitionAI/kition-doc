@@ -1796,7 +1796,7 @@
    "placement": {
     "type": "object",
     "additionalProperties": true,
-    "description": "where it sits and how text wraps around it, as drawing.describe reads it: {\"kind\", \"page\", \"wrap\"}"
+    "description": "how text wraps around it, as drawing.describe reads it: {\"wrap\"}; its page is that of the character that anchors it in the text, which edit.cut and edit.paste take to another"
    },
    "picture": {
     "type": "object",

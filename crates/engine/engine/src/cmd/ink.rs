@@ -41,12 +41,12 @@ fn not_a_person(s: &Session) -> bool {
 fn page_of(s: &mut Session, v: &Value, cmd: &str) -> Result<usize, CmdError> {
     // `placement.page` is the page's id (`page:<n>`, from 1); the editor's `ink.stroke` and
     // `ink.erase` name the page they draw on by its index (`page`, from 0).
-    let named = match v.get("placement").and_then(|p| p.get("page")) {
-        Some(page) => Some(
-            super::drawing::placement_page(page)
-                .ok_or_else(|| CmdError::Params(format!("{cmd}: `placement.page` is the page's id, \"page:<n>\" counted from 1, not {page}")))?,
-        ),
-        None => v.get("page").and_then(Value::as_u64).map(|p| usize::try_from(p).unwrap_or(usize::MAX)),
+    let named = match (super::drawing::named_page(s, cmd, v)?, v.get("page").and_then(Value::as_u64)) {
+        (None, Some(page)) => {
+            let count = s.layout().pages.len();
+            Some(usize::try_from(page).ok().filter(|index| *index < count).ok_or_else(|| CmdError::Params(format!("no page {page}")))?)
+        }
+        (named, _) => named,
     };
     if named.is_none() && not_a_person(s) {
         return Err(CmdError::Params(format!("{cmd}: give `placement.page` (the page the points are on, its id \"page:<n>\" counted from 1)")));

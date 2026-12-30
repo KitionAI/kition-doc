@@ -665,3 +665,79 @@ fn a_new_object_takes_its_page_from_its_placement() {
         assert_eq!(doc.execute("drawing.describe", json!({})).unwrap(), kept);
     }
 }
+
+/// A document of two pages: "One." on the first and "Two." on the second.
+fn two_pages() -> DocDocument {
+    let mut doc = written(&["One."]);
+    doc.execute("page.break", json!({})).unwrap();
+    doc.execute("text.insert", json!({ "text": "Two." })).unwrap();
+    doc
+}
+
+/// Ink is drawn and erased on a page the document has. Another is refused as `drawing.insert` refuses it,
+/// by the id the call gave, and nothing is drawn or erased.
+#[test]
+fn ink_goes_on_a_page_the_document_has() {
+    let mut doc = two_pages();
+    let stroke = json!({ "tool": "pen", "color": { "rgb": "#C00000" }, "width": 2, "points": [[100, 100], [200, 100]] });
+    let ink = |page: Value| json!({ "placement": { "page": page }, "strokes": [stroke] });
+    let erase = |page: Value| json!({ "placement": { "page": page }, "path": [[150, 80], [150, 120]] });
+    let point = |page: Value| json!({ "placement": { "page": page }, "x": 150, "y": 100 });
+    agent(&mut doc, "drawing.ink", ink(json!("page:2")));
+    let kept = doc.execute("drawing.describe", json!({})).unwrap();
+    for who in [Origin::agent("agent:test"), Origin::person("person:local")] {
+        for (page, why) in [
+            (json!("page:99"), "`placement.page` is page:99, and the document's last page is page:2"),
+            (json!("page:3"), "`placement.page` is page:3, and the document's last page is page:2"),
+            (json!("page:0"), "page:<n>"),
+        ] {
+            let insert = json!({ "kind": "shape", "placement": { "page": page } });
+            for (command, params) in [
+                ("drawing.insert", insert),
+                ("drawing.ink", ink(page.clone())),
+                ("drawing.erase", erase(page.clone())),
+                ("drawing.erase", point(page.clone())),
+            ] {
+                let refused = doc.execute_as(command, params.clone(), &who).map_or_else(|error| error, |made| panic!("{command} {params}: {made}"));
+                assert!(refused.contains(command) && refused.contains(why), "{command} {params}: {refused}");
+                assert_eq!(doc.execute("drawing.describe", json!({})).unwrap(), kept, "{command} {params}");
+            }
+        }
+    }
+    // The editor names the page it draws on by its place, from 0.
+    let person = Origin::person("person:local");
+    let refused = doc.execute_as("drawing.erase", json!({ "page": 2, "x": 150, "y": 100 }), &person).unwrap_err();
+    assert!(refused.contains("no page 2"), "{refused}");
+    assert_eq!(agent(&mut doc, "drawing.erase", erase(json!("page:1")))["erased"], 0);
+    assert_eq!(agent(&mut doc, "drawing.erase", erase(json!("page:2")))["erased"], 1);
+}
+
+/// The page of an object in the document is that of its character in the text: a placement with another
+/// page is refused with the way to take it there, and changes nothing, its wrap neither. One that names
+/// the page the object is on, or none, is for the wrap alone.
+#[test]
+fn an_object_is_not_sent_to_another_page_by_its_placement() {
+    for kind in ["shape", "textBox", "chart"] {
+        let mut doc = two_pages();
+        let frame = json!({ "x": 150, "y": 200, "width": 120, "height": 60 });
+        let made = agent(&mut doc, "drawing.insert", json!({ "kind": kind, "frame": frame, "placement": { "page": "page:1", "wrap": "square" } }));
+        let describe = |doc: &mut DocDocument| doc.execute("drawing.describe", json!({ "ids": [made["id"]] })).unwrap()["objects"][0].clone();
+        let before = describe(&mut doc);
+        assert_eq!((&before["placement"]["page"], &before["placement"]["wrap"]), (&json!("page:1"), &json!("square")), "{before}");
+        for placement in
+            [json!({ "page": "page:2" }), json!({ "page": "page:2", "wrap": "square" }), json!({ "page": "page:2", "wrap": "topAndBottom" })]
+        {
+            let params = json!({ "ids": [made["id"]], "placement": placement });
+            let refused = doc.execute_as("drawing.format", params, &Origin::agent("agent:test"));
+            let refused = refused.map_or_else(|error| error, |done| panic!("{kind} {placement}: {done}"));
+            for word in ["placement.page", "edit.cut", "edit.paste", "doc_inspect"] {
+                assert!(refused.contains(word), "{kind} {placement}: {refused}");
+            }
+            assert_eq!(describe(&mut doc), before, "{kind} {placement}");
+        }
+        for placement in [json!({ "wrap": "square" }), json!({ "page": "page:1", "wrap": "square" })] {
+            agent(&mut doc, "drawing.format", json!({ "ids": [made["id"]], "placement": placement }));
+            assert_eq!(describe(&mut doc), before, "{kind} {placement}");
+        }
+    }
+}

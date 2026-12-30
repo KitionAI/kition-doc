@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-ink-page-named
+feature: doc.drawing.objects
+intent: >-
+  drawing.ink and drawing.erase draw and erase on a page the document has. Another page is refused in
+  the words drawing.insert refuses it, by the id the call gave, for an eraser's path and for a point,
+  and nothing is drawn or erased.
+layer: gate
+source:
+  kind: issue
+  from: Ink on a page the document does not have (2026-12-29)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: ink_goes_on_a_page_the_document_has }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-29"

@@ -911,10 +911,26 @@ fn doc_underline(u: kition_office_core::stored::Underline) -> kition_doc_doc::pr
 const PAGE_FORM: &str =
     "`placement.page` is the page's id, \"page:<n>\" counted from 1 (as `drawing.describe` and `doc_inspect` give it), not a number";
 
+/// How an object that is in the document goes to another page.
+const TO_ANOTHER_PAGE: &str = "an object goes to another page with the character that anchors it in the text: in one call, edit.cut `on` that character ({\"para\", \"start\", \"end\"}: `doc_inspect` gives its `off` in the paragraph's `objects`), then edit.paste `on` a place in a paragraph of that page";
+
 /// The page (counted from 0, as layout counts) that `placement.page` names: the page's id,
 /// `page:<n>` counted from 1. A number names no page.
 pub fn placement_page(v: &Value) -> Option<usize> {
     kition_doc_doc::ids::parse_page(v.as_str()?).map(|n| n - 1)
+}
+
+/// The page (counted from 0) `placement.page` of `cmd`'s parameters `v` names, if it names one: a
+/// page the document has.
+pub(super) fn named_page(s: &mut Session, cmd: &str, v: &Value) -> Result<Option<usize>, CmdError> {
+    let Some(given) = v.get("placement").and_then(|p| p.get("page")) else { return Ok(None) };
+    let index = placement_page(given).ok_or_else(|| fail(cmd, DrawingError::invalid(PAGE_FORM)))?;
+    let count = s.layout().pages.len();
+    if index >= count {
+        let [id, last] = [index + 1, count].map(kition_doc_doc::ids::page);
+        return Err(fail(cmd, DrawingError::invalid(format!("`placement.page` is {id}, and the document's last page is {last}"))));
+    }
+    Ok(Some(index))
 }
 
 /// The frame of an object of `w` × `h` at (`x`, `y`), turned and flipped as its placement `float` says.
@@ -939,14 +955,10 @@ impl NamedPage {
     /// goes to the paragraph the object will be anchored to there: put in where the selection was
     /// and moved, it would push text from one page to the other, and that text go back without it.
     fn of(s: &mut Session, v: &Value, y: Option<f64>) -> Result<Option<Self>, CmdError> {
-        let Some(given) = v.get("placement").and_then(|p| p.get("page")) else { return Ok(None) };
-        let index = placement_page(given).ok_or_else(|| fail("drawing.insert", DrawingError::invalid(PAGE_FORM)))?;
+        let Some(index) = named_page(s, "drawing.insert", v)? else { return Ok(None) };
         let layout = s.layout();
+        let Some(page) = layout.pages.get(index) else { return Ok(None) };
         let id = kition_doc_doc::ids::page(index + 1);
-        let Some(page) = layout.pages.get(index) else {
-            let last = kition_doc_doc::ids::page(layout.pages.len());
-            return Err(fail("drawing.insert", DrawingError::invalid(format!("`placement.page` is {id}, and the document's last page is {last}"))));
-        };
         let corner = (f64::from(page.body.x), f64::from(page.body.y));
         let elsewhere = layout.caret_on(&s.sel.ordered().0, s.page_hint).is_none_or(|caret| caret.page != index);
         if elsewhere {
@@ -1209,6 +1221,11 @@ fn apply(s: &mut Session, cmd: &str, v: &Value) -> CmdResult {
         let before = to_drawing(s, &pos, &o);
         let mut after = before.clone();
         op.apply(&mut after).map_err(|e| fail(cmd, e))?;
+        // Its page is that of its anchor, the character it has in the text.
+        let page = |o: &DrawingObject| o.placement.extra.get("page").cloned();
+        if page(&after).is_some_and(|page_named| Some(page_named) != page(&before)) {
+            return Err(fail(cmd, DrawingError::unsupported("placement.page", TO_ANOTHER_PAGE)));
+        }
         changes.push((*uid, before, after));
     }
     if let DrawingOp::Delete(_) = op {
@@ -1512,7 +1529,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         s.run("arrange.bounds", &params)?;
     }
     // How text wraps around it (`drawing.format {placement}`): through the editor's Wrap Text, on
-    // the object selected. Its page moves with its frame (`drawing.transform`).
+    // the object selected.
     let wrap_of = |p: &dm::Placement| p.extra.get("wrap").cloned();
     if wrap_of(&after.placement) != wrap_of(&before.placement) {
         let Some(wrap) = wrap_of(&after.placement) else {
@@ -1527,11 +1544,6 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         let end = Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos.clone() };
         s.sel = Selection { anchor: pos, focus: end };
         s.run("arrange.wrap", &json!({ "wrap": wrap }))?;
-    } else if after.placement.extra.get("page") != before.placement.extra.get("page") && !moved {
-        return Err(fail(
-            cmd,
-            DrawingError::unsupported("placement.page", "an object goes to another page with drawing.transform {frame: {x, y}} and placement.page"),
-        ));
     }
     Ok(())
 }
