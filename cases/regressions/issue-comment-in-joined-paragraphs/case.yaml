@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-comment-in-joined-paragraphs
+feature: doc.agent.act
+intent: >-
+  In paragraphs joined by Backspace or parted by Enter, an anchor comment.anchor answered goes back to
+  the same characters, to a picture alone too, for comment.add and comment.move, and is listed as it
+  was given. A range counted from the first paragraph as it reads is at the same place.
+layer: gate
+source:
+  kind: issue
+  from: A comment on a picture in a joined paragraph (2026-12-29)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: comment_anchors, filter: an_anchor_goes_back_into_joined_and_parted_paragraphs }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-29"

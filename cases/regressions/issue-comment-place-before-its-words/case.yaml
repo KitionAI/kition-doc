@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-comment-place-before-its-words
+feature: doc.agent.act
+intent: >-
+  What an anchor says beside its `quote` is checked before the words are looked for. No paragraph, one
+  the document does not have, paragraphs that do not follow each other, a range they do not have, a
+  caret in words, the whole text by its story and the text of a comment are refused by comment.add and
+  comment.move, and every thread stays. An anchor given back whole is found by its words when its
+  paragraph is gone.
+layer: gate
+source:
+  kind: issue
+  from: Places of a comment written wrong beside a quote (2026-12-29)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: a_comments_place_is_checked_before_its_words }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-29"

@@ -287,17 +287,21 @@ pub fn range_of(s: &Session, anchor: &Value) -> Option<(Pos, Pos)> {
 /// Where the `anchor` a caller gives a comment is, or why it is no place. One that has its words (as
 /// `comment.list` and `comment.anchor` answer it) is found by them as [`range_of`] finds it. Any
 /// other is where its `ids` and `range` say and nowhere else: what it leaves out or gets wrong is not
-/// filled in, and a range that does not fit is not cut. So is one whose words are gone.
+/// filled in, and a range that does not fit is not cut. So is one whose words are gone. What a caller
+/// gives beside the words is checked first: only the paragraphs of a whole one may be gone.
 pub fn given(s: &Session, anchor: &Value) -> Result<(Pos, Pos), String> {
     named(s, anchor).map_err(|why| format!("`anchor`: {why}; write {FORM}"))
 }
 
 fn named(s: &Session, anchor: &Value) -> Result<(Pos, Pos), String> {
     let nowhere = || "no such place in the document".to_owned();
-    let range = written(anchor)?;
+    let (range, whole) = written(anchor)?;
     let mut flows = Flows::default();
-    let mut said = within(s, &mut flows, anchor, range);
+    let mut said = within(s, &mut flows, anchor, range, whole);
     if !words_of(anchor).is_empty() {
+        if !whole {
+            said = Ok(said?);
+        }
         let gone = |why: &str| format!("the document does not have its `quote`{why}");
         let (story, from, to, fit) = resolve(s, &mut flows, anchor).ok_or_else(|| gone(""))?;
         let flow = flows.of(s, story);
@@ -317,38 +321,78 @@ fn named(s: &Session, anchor: &Value) -> Result<(Pos, Pos), String> {
 }
 
 /// The `range` of an anchor a caller gives, checked with the anchor's other members: only those an
-/// anchor has, `ids` a list of ids, and both ends of a range, the end after the start. A range that
-/// is a caret is one a comment without words was listed with (`page` tells it from a written one).
-fn written(anchor: &Value) -> Result<Option<(usize, usize)>, String> {
+/// anchor has, `ids` a list of ids, the page a page's id, and both ends of a range, the end after the
+/// start. And whether the anchor is a whole one, as [`anchor_in`] makes it: with its range and its page.
+/// One without words is a caret where a comment is on an empty paragraph.
+fn written(anchor: &Value) -> Result<(Option<(usize, usize)>, bool), String> {
     let members = anchor.as_object().ok_or("it is an object")?;
     if let Some(other) = members.keys().find(|name| !MEMBERS.contains(&name.as_str())) {
         return Err(format!("it has no `{other}`"));
     }
-    if let Some(ids) = members.get("ids")
-        && !ids.as_array().is_some_and(|ids| ids.iter().all(Value::is_string))
-    {
-        return Err(format!("`ids` is {ids}: a list of ids"));
+    let ids = members.get("ids").ok_or("`ids` names no paragraph")?;
+    match ids.as_array() {
+        Some(ids) if ids.is_empty() => return Err("`ids` names no paragraph".into()),
+        Some(ids) if ids.iter().all(Value::is_string) => {}
+        _ => return Err(format!("`ids` is {ids}: a list of ids")),
     }
-    let Some(range) = members.get("range").filter(|range| !range.is_null()) else { return Ok(None) };
+    let page = members.get("page").filter(|page| !page.is_null());
+    if let Some(page) = page.filter(|page| page.as_str().and_then(kition_doc_doc::ids::parse_page).is_none()) {
+        return Err(format!("`page` is {page}: a page's id, \"page:1\""));
+    }
+    let Some(range) = members.get("range").filter(|range| !range.is_null()) else { return Ok((None, false)) };
     let end = |name: &str| range.get(name).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
     let (Some(start), Some(stop), Some(2)) = (end("start"), end("end"), range.as_object().map(serde_json::Map::len)) else {
         return Err(format!("`range` is {range}: it has a `start` and an `end`, characters counted from 0"));
     };
-    if stop < start || stop == start && !members.contains_key("page") {
-        return Err(format!("`range` starts at {start} and ends at {stop}: the end is after the start"));
+    if stop < start || stop == start && (page.is_none() || !words_of(anchor).is_empty()) {
+        return Err(no_characters(start, stop));
     }
-    Ok(Some((start, stop)))
+    Ok((Some((start, stop)), page.is_some()))
+}
+
+fn no_characters(start: usize, stop: usize) -> String {
+    format!("`range` starts at {start} and ends at {stop}: the end is after the start")
+}
+
+/// Where character `start` of the text field of object `id` shows: its story, and the characters
+/// before it there ([`Flow::count`]). None past the text the field shows.
+fn of_field<'s>(s: &'s Session, flows: &mut Flows<'s>, id: &str, start: usize) -> Option<(StoryRef, usize)> {
+    let object = object_named(s, id)?;
+    let positions = flows.positions(s)?;
+    let (part, path, chars) = positions.view_position(&object, start)?;
+    // It answers the nearest place that shows for one that does not.
+    positions.text_position(part, &path, chars).filter(|(shown, at)| *shown == object && *at == start)?;
+    let story = part.map_or(StoryRef::Body, StoryRef::Part);
+    let flow = flows.of(s, story);
+    let para = flow.para(&Path(path))?;
+    Some((story, flow.starts.get(para)?.saturating_add(chars)))
+}
+
+/// Whether `id` names an object merged into paragraph `para` of `flow`, not the paragraph's own.
+fn merged(s: &Session, flow: &Flow, para: usize, id: &str) -> bool {
+    let own = flow.paths.get(para).zip(s.kdm()).and_then(|(path, kdm)| kdm.model().ids().block_at(part_of(flow.story), &path.0));
+    own.zip(object_named(s, id)).is_some_and(|(own, object)| object != *own)
 }
 
 /// Where the paragraphs `anchor` names, or characters `range` of them, are in their story, counted as
 /// a range counts ([`Flow::count`]), or why there is no such place: every id is a paragraph's, each
-/// paragraph follows the one before it, and the range ends in their text.
-fn within<'s>(s: &'s Session, flows: &mut Flows<'s>, anchor: &Value, range: Option<(usize, usize)>) -> Result<(StoryRef, usize, usize), String> {
+/// paragraph follows the one before it, and the range ends in their text. The range of a `whole` anchor
+/// starts in the text field of the first one's object ([`anchor_in`]), which can show anywhere in a
+/// paragraph, and so does one on an object merged into another paragraph; any other a caller writes, in
+/// the paragraph as it reads. A story's id is a whole one's, or one for its words.
+fn within<'s>(
+    s: &'s Session,
+    flows: &mut Flows<'s>,
+    anchor: &Value,
+    range: Option<(usize, usize)>,
+    whole: bool,
+) -> Result<(StoryRef, usize, usize), String> {
     let ids: Vec<&str> = anchor.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     let first = *ids.first().ok_or("`ids` names no paragraph")?;
-    // The first paragraph, how far into it `range` counts from (an object merged into another
+    let in_story = story_of(first).filter(|_| ids.len() == 1 && (whole || !words_of(anchor).is_empty()));
+    // The first paragraph, how far into it its object's text starts (one merged into another
     // paragraph starts inside it), and the last.
-    let (story, a, before, b) = if let Some(story) = story_of(first).filter(|_| ids.len() == 1) {
+    let (story, a, before, b) = if let Some(story) = in_story {
         let last = flows.of(s, story).paths.len().checked_sub(1).ok_or_else(|| format!("`{first}` is not in the document"))?;
         (story, 0, 0, last)
     } else {
@@ -371,18 +415,27 @@ fn within<'s>(s: &'s Session, flows: &mut Flows<'s>, anchor: &Value, range: Opti
         let (Some(&(story, a, before)), Some(&(_, b, _))) = (places.first(), places.last()) else { return Err("`ids` names no paragraph".into()) };
         (story, a, before, b)
     };
+    let by_field = in_story.is_none() && (whole || merged(s, flows.of(s, story), a, first));
+    let shown = range.filter(|_| by_field).map(|(start, _)| of_field(s, flows, first, start));
     let flow = flows.of(s, story);
     let start_of = |para: usize| flow.starts.get(para).copied().unwrap_or(0);
     let end = start_of(b).saturating_add(flow.lens.get(b).copied().unwrap_or(0));
-    let from = start_of(a).saturating_add(before);
-    match range {
-        None => Ok((story, start_of(a), end)),
-        Some((start, stop)) if from.saturating_add(stop) <= end => Ok((story, from.saturating_add(start), from.saturating_add(stop))),
-        Some((_, stop)) => {
-            let count = end.saturating_sub(from);
-            Err(format!("`range` ends at {stop}, and the text `ids` names has {count} characters"))
-        }
+    let text = start_of(a).saturating_add(before);
+    let Some((start, stop)) = range else { return Ok((story, start_of(a), end)) };
+    let from = match shown {
+        None => Some(text.saturating_add(start)),
+        Some(shown) => shown.filter(|(at, _)| *at == story).map(|(_, from)| from),
+    };
+    let to = from.unwrap_or_else(|| text.saturating_add(start)).saturating_add(stop - start);
+    if to > end {
+        let count = end.saturating_sub(text);
+        return Err(format!("`range` ends at {stop}, and the text `ids` names has {count} characters"));
     }
+    let from = from.ok_or_else(|| format!("`range` starts at {start}, where `{first}` has no text"))?;
+    if start == stop && story_offset(s, flow, from).is_none_or(|(para, _)| flow.lens.get(para) != Some(&0)) {
+        return Err(no_characters(start, stop));
+    }
+    Ok((story, from, to))
 }
 
 /// `pos` as a count of its story's characters before it, comment markers left out (what

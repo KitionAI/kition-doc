@@ -254,6 +254,16 @@ fn edited_blocks(blocks: &[std::sync::Arc<kition_doc_doc::Block>], text: &str) -
     Some(out)
 }
 
+/// Refuses `at` as a comment's place when it is in the text of a comment.
+fn outside_comments(s: &Session, at: &Pos) -> Result<(), CmdError> {
+    match at.story {
+        StoryRef::Part(part) if s.doc.parts.get(&part).is_some_and(|part| part.kind == PartKind::Comment) => {
+            Err(CmdError::Params("a comment is on the document's text, not on a comment's: answer a comment with comment.reply".into()))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// A new comment by `who` (shown name, principal id, time), the first of a thread on `a`..`b`
 /// (`range`), or a reply to `parent`.
 fn insert_comment(
@@ -287,6 +297,7 @@ fn insert_comment(
     };
     s.doc.comments.insert(id, comment);
     if let Some((a, b)) = range {
+        outside_comments(s, &a)?;
         let props = Default::default();
         s.doc.insert_object(&b, InlineObject::CommentEnd { id }, &props)?;
         s.doc.insert_object(&a, InlineObject::CommentStart { id }, &props)?;
@@ -2124,6 +2135,7 @@ fn move_thread(s: &mut Session, v: &Value) -> CmdResult {
     if a.story != b.story || b < a {
         return Err(CmdError::Params("`anchor`: the range must run forward in one story".into()));
     }
+    outside_comments(s, &a)?;
     // Where the range goes, counted in the story's text without this thread's markers.
     let (from, to) = (super::anchors::index_of(s, &a), super::anchors::index_of(s, &b));
     // A commenter moves a thread only when every comment in it is theirs.

@@ -35,7 +35,7 @@ impl Anchors for DocAnchors {
                 "field": { "type": "string", "description": "Always \"text\"." },
                 "range": { "type": "object", "additionalProperties": false, "description": "The characters [start, end) the thread is on, counted from the start of the first paragraph, both within the paragraphs `ids` names; a paragraph's end counts one.", "properties": { "start": { "type": "integer", "required": true }, "end": { "type": "integer", "required": true } } },
                 "quote": { "type": "string", "description": "The words the thread is on, as comment.anchor and comment.list give them: they find the place again when text before it changed." },
-                "page": { "type": "string", "description": "The page it is on, as comment.list gives it; not read." },
+                "page": { "type": "string", "description": "The page it is on, as comment.list gives it." },
                 "label": { "type": "string", "description": "The place's name while the comment is written; not kept." }
             }
         })

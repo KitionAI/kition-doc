@@ -741,3 +741,64 @@ fn an_object_is_not_sent_to_another_page_by_its_placement() {
         }
     }
 }
+
+/// The words of an anchor do not mend what is wrong beside them: `ids` that name nothing, or not one
+/// paragraph after the other, and a range the paragraphs do not have. The text itself, a comment's text
+/// and a caret in the middle of words are no place for a comment either. An anchor given back whole still
+/// finds its words where they went, though its paragraph is gone.
+#[test]
+fn a_comments_place_is_checked_before_its_words() {
+    let mut doc = written(&["Say abc.", "Then abc again.", "Last."]);
+    let [first, second, last] = [0, 1, 2].map(|i| ids(&doc)[i].clone());
+    let who = [Origin::agent("agent:test"), Origin::person("person:local")];
+    let thread = agent(&mut doc, "comment.add", json!({ "anchor": { "ids": [last] }, "body": "Why not?" }))["id"].clone();
+    let threads = doc.execute("comment.list", json!({})).unwrap();
+    let range = |start: usize, end: usize| json!({ "start": start, "end": end });
+    // The comment's own text: its story is the document's first part.
+    let in_comment = json!({ "story": { "part": 1 }, "path": [0], "off": 0 });
+    let in_comment_end = json!({ "story": { "part": 1 }, "path": [0], "off": 3 });
+    doc.execute("select.range", json!({ "anchor": in_comment, "focus": in_comment_end })).unwrap();
+    let comments_words = doc.execute("comment.anchor", json!({})).unwrap();
+    assert_eq!(comments_words["quote"], "Why", "{comments_words}");
+    let refused = doc.execute("comment.add", json!({ "body": "On the selection" })).unwrap_err();
+    assert!(refused.contains("not on a comment's"), "{refused}");
+    for (anchor, why) in [
+        (json!({ "ids": [], "range": range(0, 3), "quote": "abc" }), "names no paragraph"),
+        (json!({ "ids": [], "range": range(0, 3), "quote": "abc", "page": "page:1" }), "names no paragraph"),
+        (json!({ "range": range(0, 3), "quote": "abc" }), "names no paragraph"),
+        (json!({ "ids": ["para:00000001"], "range": range(0, 3), "quote": "abc" }), "no paragraph of the document"),
+        (json!({ "ids": [second, first], "range": range(5, 8), "quote": "abc" }), "not the paragraph after"),
+        (json!({ "ids": [first], "range": range(4, 70), "quote": "abc" }), "has 8 characters"),
+        (json!({ "ids": [first], "range": range(4, 7), "quote": "abc", "page": "garbage" }), "a page's id"),
+        (json!({ "ids": ["doc:body"] }), "no paragraph of the document"),
+        (json!({ "ids": ["doc:body"], "range": range(0, 3) }), "no paragraph of the document"),
+        (json!({ "ids": ["doc:part:1"], "range": range(0, 1) }), "no paragraph of the document"),
+        (json!({ "ids": ["doc:part:1"], "range": range(0, 1), "page": "page:1" }), "not on a comment's"),
+        (comments_words, "not on a comment's"),
+        (json!({ "ids": [first], "range": range(5, 5), "page": "garbage" }), "a page's id"),
+        (json!({ "ids": [first], "range": range(5, 5), "page": "page:1" }), "the end is after the start"),
+        (json!({ "ids": [first], "range": range(5, 5), "page": "page:1", "quote": "abc" }), "the end is after the start"),
+    ] {
+        for who in &who {
+            for (command, params) in
+                [("comment.add", json!({ "anchor": anchor, "body": "Here" })), ("comment.move", json!({ "anchor": anchor, "id": thread }))]
+            {
+                let refused = doc.execute_as(command, params, who).map_or_else(|error| error, |made| panic!("{command} {anchor}: {made}"));
+                assert!(refused.contains(why), "{command} {anchor}: {refused}");
+                assert_eq!(doc.execute("comment.list", json!({})).unwrap(), threads, "{command} {anchor}");
+            }
+        }
+    }
+    let to = |id: &str, from: usize, to: usize| json!({ "anchor": { "para": id, "off": from }, "focus": { "para": id, "off": to } });
+    agent(&mut doc, "select.range", to(&second, 5, 14));
+    let whole = agent(&mut doc, "comment.anchor", json!({}));
+    assert_eq!(whole["quote"], "abc again", "{whole}");
+    agent(&mut doc, "paragraph.insert", json!({ "after": last, "text": "Now abc again." }));
+    agent(&mut doc, "select.range", to(&second, 0, 15));
+    agent(&mut doc, "paragraph.delete", json!({}));
+    let made = agent(&mut doc, "comment.add", json!({ "anchor": whole, "body": "Here" }));
+    let listed = agent(&mut doc, "comment.list", json!({}))["threads"].clone();
+    let listed = listed.as_array().unwrap().iter().find(|thread| thread["id"] == made["id"]).unwrap()["anchor"].clone();
+    assert_eq!((&listed["range"], &listed["quote"]), (&range(4, 13), &json!("abc again")), "{listed}");
+    assert_ne!(listed["ids"], whole["ids"], "{listed}");
+}

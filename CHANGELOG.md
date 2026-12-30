@@ -16,13 +16,15 @@
 - `drawing.insert` names what an object of its `kind` does not take: `chart` without `kind: "chart"`, and the text or the
   look of a shape on a chart or a picture. Nothing goes in then.
 - The place a comment is given is the text it says: whole paragraphs, or a range with both ends within them. Any other is
-  refused with the form to write. An anchor that `comment.list` answered is still found by its words.
+  refused with the form to write, also with a `quote` beside it. An anchor that `comment.list` answered is still found by
+  its words. A comment goes on the document's text, and an answer to a comment is `comment.reply`.
 - Charts and pictures go to the page `placement.page` names, as shapes and text boxes do, also without a place on it. A
   page the document does not have is refused.
 - `drawing.ink` and `drawing.erase` refuse a page the document does not have, by the id they are given.
 - `drawing.format` with another page in its `placement` says how an object goes there: with the character that anchors it,
   cut and pasted in a paragraph of that page.
-- A comment on a picture alone stays on it when its anchor is given back, and so does one on words beside a picture.
+- A comment on a picture alone stays on it when its anchor is given back, and so does one on words beside a picture, also
+  in paragraphs that were joined.
 
 ## 0.2.2026122913
 

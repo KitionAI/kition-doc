@@ -387,3 +387,55 @@ fn an_anchor_given_back_keeps_the_picture_at_its_end() {
         }
     }
 }
+
+/// Backspace joins two paragraphs, and Enter parts one: each half keeps its own object, in whose text an
+/// anchor counts. Given back, it is where it was read, on the picture too; and a range written by hand
+/// counts the paragraph as it reads.
+#[test]
+fn an_anchor_goes_back_into_joined_and_parted_paragraphs() {
+    let mut picture = Vec::new();
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 30, 30, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut picture), image::ImageFormat::Png)
+        .unwrap();
+    let mut joined = Session::new(Document::new());
+    run(&mut joined, "text.insert", json!({ "text": "ab" }));
+    run(&mut joined, "text.newParagraph", json!({}));
+    run(&mut joined, "text.insert", json!({ "text": "cd" }));
+    caret_at(&mut joined, 1, 1);
+    run(&mut joined, "image.insert", json!({ "data": kition_doc_engine::cmd::insert::base64_encode(&picture) }));
+    joined.version().unwrap();
+    caret_at(&mut joined, 1, 0);
+    run(&mut joined, "text.backspace", json!({}));
+    let mut parted = Session::new(Document::new());
+    run(&mut parted, "text.insert", json!({ "text": "Hello world" }));
+    parted.version().unwrap();
+    caret_at(&mut parted, 0, 6);
+    run(&mut parted, "text.newParagraph", json!({}));
+    parted.version().unwrap();
+    let place = |anchor: &Value| (anchor["ids"].clone(), anchor["range"].clone(), anchor["quote"].clone());
+    // Where it is selected (block and character), what is there, and the range by hand from the first paragraph.
+    let in_joined = [((0, 3), (0, 4), Value::Null, (3, 4)), ((0, 2), (0, 3), json!("c"), (2, 3)), ((0, 1), (0, 5), json!("bcd"), (1, 5))];
+    let in_parted = [((0, 1), (0, 5), json!("ello"), (1, 5)), ((1, 0), (1, 2), json!("wo"), (7, 9)), ((0, 4), (1, 1), json!("o \nw"), (4, 8))];
+    for (mut s, places) in [(joined, in_joined), (parted, in_parted)] {
+        let blocks = s.kdm().unwrap().model().ids().body.iter().map(|block| block.object.as_str().to_owned()).collect::<Vec<_>>();
+        for (from, to, quote, (start, end)) in places {
+            let at = |(block, off): (usize, usize)| json!({ "block": block, "off": off });
+            run(&mut s, "select.range", json!({ "anchor": at(from), "focus": at(to) }));
+            let anchor = run(&mut s, "comment.anchor", json!({}));
+            assert_eq!(anchor["quote"], quote, "{anchor}");
+            let made = run(&mut s, "comment.add", json!({ "anchor": anchor, "body": "Here" }));
+            let listed =
+                |s: &mut Session| run(s, "comment.list", json!({})).as_array().unwrap().iter().find(|t| t["id"] == made["id"]).unwrap().clone();
+            assert_eq!(place(&listed(&mut s)["anchor"]), place(&anchor));
+            let elsewhere = json!({ "ids": [blocks[0]], "range": { "start": 0, "end": 1 } });
+            let by_hand = json!({ "ids": blocks, "range": { "start": start, "end": end } });
+            let as_read = json!({ "ids": anchor["ids"], "range": anchor["range"] });
+            for given in [&anchor, &by_hand, &as_read] {
+                run(&mut s, "comment.move", json!({ "anchor": elsewhere, "id": made["id"] }));
+                run(&mut s, "comment.move", json!({ "anchor": given, "id": made["id"] }));
+                assert_eq!(place(&listed(&mut s)["anchor"]), place(&anchor), "{given}");
+            }
+            run(&mut s, "comment.delete", json!({ "id": made["id"] }));
+        }
+    }
+}
