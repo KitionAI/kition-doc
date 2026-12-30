@@ -4,7 +4,7 @@
 //! (`comment.locate`) through typing before it and inside it, new and deleted paragraphs, page
 //! breaks, Word's own comments, a co-editor's edits, and without a KDM state.
 
-use kition_doc_engine::doc::{Document, Pos, StoryRef};
+use kition_doc_engine::doc::{Document, InlineObject, Pos, StoryRef};
 use kition_doc_engine::{Selection, Session};
 use serde_json::{Value, json};
 
@@ -437,5 +437,40 @@ fn an_anchor_goes_back_into_joined_and_parted_paragraphs() {
             }
             run(&mut s, "comment.delete", json!({ "id": made["id"] }));
         }
+    }
+}
+
+/// A comment can be on a point between two words, where a file has the end of its range alone. The
+/// anchor it is listed with is a place for another comment, and to move one to. The same point without
+/// the page, and a point no comment is on, are none.
+#[test]
+fn an_anchor_on_a_point_goes_back_where_a_comment_is_on_it() {
+    let mut s = new_session();
+    let mut doc = s.doc.clone();
+    let words = anchor_on(&mut s, "quoted");
+    run(&mut s, "comment.add", json!({ "anchor": words, "body": "On a point" }));
+    let id = *s.doc.comments.keys().next().unwrap();
+    (doc.comments, doc.parts) = (s.doc.comments.clone(), s.doc.parts.clone());
+    doc.insert_object(&Pos::body(1, 15), InlineObject::CommentEnd { id }, &Default::default()).unwrap();
+    let mut s = Session::new(doc);
+    s.version().unwrap();
+    let listed = |s: &mut Session, i: usize| run(s, "comment.list", json!({}))[i]["anchor"].clone();
+    let point = listed(&mut s, 0);
+    assert!(point["quote"].is_null() && point["range"]["start"] == point["range"]["end"] && point["page"] == "page:1", "{point}");
+    let made = run(&mut s, "comment.add", json!({ "anchor": point, "body": "Here too" }))["id"].clone();
+    assert_eq!([listed(&mut s, 0), listed(&mut s, 1)], [point.clone(), point.clone()]);
+    run(&mut s, "comment.move", json!({ "anchor": { "ids": point["ids"], "range": { "start": 0, "end": 4 } }, "id": made }));
+    assert_eq!(listed(&mut s, 0)["quote"], "Beta");
+    run(&mut s, "comment.move", json!({ "anchor": point, "id": made }));
+    let threads = run(&mut s, "comment.list", json!({}));
+    assert_eq!([&threads[0]["anchor"], &threads[1]["anchor"]], [&point, &point]);
+    let mut alone = point.clone();
+    alone.as_object_mut().unwrap().remove("page");
+    let mut beside = point;
+    beside["range"] = json!({ "start": 2, "end": 2 });
+    for anchor in [alone, beside] {
+        let refused = s.run("comment.add", &json!({ "anchor": anchor, "body": "Nowhere" })).unwrap_err().to_string();
+        assert!(refused.contains("the end is after the start"), "{anchor}: {refused}");
+        assert_eq!(run(&mut s, "comment.list", json!({})), threads);
     }
 }

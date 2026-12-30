@@ -1458,6 +1458,21 @@ fn comment_ends(s: &Session) -> std::collections::HashMap<u32, (Option<Pos>, Opt
     out
 }
 
+/// Where a thread with these markers is ([`comment_ends`]): with one of them alone, the point it is at.
+fn between(ends: &(Option<Pos>, Option<Pos>)) -> Option<(Pos, Pos)> {
+    match ends.clone() {
+        (Some(a), Some(b)) if a.story == b.story && a <= b => Some((a, b)),
+        (Some(a), _) | (None, Some(a)) => Some((a.clone(), a)),
+        (None, None) => None,
+    }
+}
+
+/// Where each thread is that has a place in the text, as `comment.list` answers it.
+pub(super) fn thread_places(s: &Session) -> Vec<(Pos, Pos)> {
+    let ends = comment_ends(s);
+    comment_list_from(s, &ends).iter().filter_map(|(root, _)| between(ends.get(root)?)).collect()
+}
+
 /// `comment.list`: each thread (in the order of its range in the document, then the ones without
 /// a range) with its comments, as KitCommon's `comment.list` answers them. A thread's anchor is
 /// one structure (`{ ids, field, range, page, quote }`, as `comment.anchor` makes one for the
@@ -1477,14 +1492,9 @@ fn threads(s: &mut Session, v: &Value) -> CmdResult {
     let mut flows = super::anchors::Flows::default();
     let mut anchors: Vec<(u32, Option<Value>)> = Vec::new();
     for (root, _) in comment_list_from(s, &ends) {
-        let (start, end) = ends.get(&root).cloned().unwrap_or_default();
-        let (a, b) = match (start, end) {
-            (Some(a), Some(b)) if a.story == b.story && a <= b => (a, b),
-            (Some(a), _) | (None, Some(a)) => (a.clone(), a),
-            (None, None) => {
-                anchors.push((root, None));
-                continue;
-            }
+        let Some((a, b)) = ends.get(&root).and_then(between) else {
+            anchors.push((root, None));
+            continue;
         };
         let page = layout.caret_on(&a, s.page_hint).map_or(s.page_hint, |c| c.page);
         anchors.push((root, super::anchors::anchor_in(s, &mut flows, &a, &b, page)));

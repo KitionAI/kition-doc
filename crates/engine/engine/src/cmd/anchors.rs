@@ -323,7 +323,7 @@ fn named(s: &Session, anchor: &Value) -> Result<(Pos, Pos), String> {
 /// The `range` of an anchor a caller gives, checked with the anchor's other members: only those an
 /// anchor has, `ids` a list of ids, the page a page's id, and both ends of a range, the end after the
 /// start. And whether the anchor is a whole one, as [`anchor_in`] makes it: with its range and its page.
-/// One without words is a caret where a comment is on an empty paragraph.
+/// One without words is a caret where a comment is on an empty paragraph, or on a point.
 fn written(anchor: &Value) -> Result<(Option<(usize, usize)>, bool), String> {
     let members = anchor.as_object().ok_or("it is an object")?;
     if let Some(other) = members.keys().find(|name| !MEMBERS.contains(&name.as_str())) {
@@ -366,6 +366,13 @@ fn of_field<'s>(s: &'s Session, flows: &mut Flows<'s>, id: &str, start: usize) -
     let flow = flows.of(s, story);
     let para = flow.para(&Path(path))?;
     Some((story, flow.starts.get(para)?.saturating_add(chars)))
+}
+
+/// Whether a comment is on the point before character `at` of `flow`'s story ([`Flow::count`]): a file
+/// can have one there, without words, and its anchor is a place when it is given back.
+fn comment_at(s: &Session, flow: &Flow, at: usize) -> bool {
+    let count = |pos: &Pos| flow.para(&pos.path).filter(|_| pos.story == flow.story).map(|para| flow.count(s, para, pos.off));
+    super::review::thread_places(s).iter().any(|(a, b)| count(a) == Some(at) && count(b) == Some(at))
 }
 
 /// Whether `id` names an object merged into paragraph `para` of `flow`, not the paragraph's own.
@@ -432,7 +439,8 @@ fn within<'s>(
         return Err(format!("`range` ends at {stop}, and the text `ids` names has {count} characters"));
     }
     let from = from.ok_or_else(|| format!("`range` starts at {start}, where `{first}` has no text"))?;
-    if start == stop && story_offset(s, flow, from).is_none_or(|(para, _)| flow.lens.get(para) != Some(&0)) {
+    let empty = || story_offset(s, flow, from).is_some_and(|(para, _)| flow.lens.get(para) == Some(&0));
+    if start == stop && !empty() && !comment_at(s, flow, from) {
         return Err(no_characters(start, stop));
     }
     Ok((story, from, to))
