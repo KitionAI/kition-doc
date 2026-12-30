@@ -106,12 +106,14 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"text"?: string, "warp"?: preset (textArchUp, textWave1, textInflate…)}"#),
         CommandSpec::new("text.insertFromFile", "Text from File", "Insert › Text › Object", |s, v| {
             let path = p::req_str(v, "path")?;
-            let doc = crate::io::open_path(std::path::Path::new(path)).map_err(CmdError::Failed)?;
-            let frag = super::paste::adopt(s, doc)?;
+            let file = crate::io::open_path_file(std::path::Path::new(path), None).map_err(CmdError::Failed)?;
+            let frag = super::paste::adopt(s, file.doc)?;
             let at = delete_selection(s)?;
             let end = s.doc.insert_fragment(&at, &frag)?;
             s.sel = Selection::caret(end);
-            sel_result(s)
+            let mut answer = sel_result(s)?;
+            super::file::tell_not_read(&mut answer, &file.unread, file.flattened);
+            Ok(answer)
         })
         .params(r#"{"path": string}"#),
     ]

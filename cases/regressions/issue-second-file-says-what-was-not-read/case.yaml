@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-second-file-says-what-was-not-read
+feature: doc.file.documents
+intent: >-
+  Inserting the text of a file, inserting it as an object, comparing and combining answer the parts
+  of that file that could not be read and what was found nested too deep, as opening it does. For a
+  file read whole they answer neither.
+layer: gate
+source:
+  kind: synthetic
+  from: a document the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: damaged_file
+      filter: what_is_not_read_of_a_second_file_is_in_the_answer
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"
