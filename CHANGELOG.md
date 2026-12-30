@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2026123007
+
 - A document can be read as soon as its editor is there. Its text is drawn with the fonts of the system, on the
   lines it will have, until the kit's own fonts are downloaded. Chinese text stayed blank for up to three seconds.
 - Grouping objects that together have more than 20,000 shapes is refused, and they stay as they are. Saving left out the
