@@ -2,6 +2,7 @@
 // Starts the Vite dev server itself, opens dev.html in Chinese, and prints PASS or FAIL per step.
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { close } from './close.mjs'
 
 /** The find bar's count ("2 of 3", "第 2 个，共 3 个") as `2/3`: the match shown, of the matches. */
 const asCount = (text) => {
@@ -154,7 +155,7 @@ try {
   console.log(`FAIL ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`)
 } finally {
   if (errors.length) console.log(`page errors:\n${errors.slice(0, 8).join('\n')}`)
-  await browser.close()
-  await server.close()
+  await close('browser', browser)
+  await close('server', server)
 }
 process.exit(failures ? 1 : 0)

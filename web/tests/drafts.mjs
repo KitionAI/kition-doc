@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { close } from './close.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
@@ -119,7 +120,7 @@ try {
   console.log(`FAIL ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`)
 } finally {
   if (errors.length) console.log(`page errors:\n${errors.slice(0, 8).join('\n')}`)
-  await browser.close()
-  await server.close()
+  await close('browser', browser)
+  await close('server', server)
 }
 process.exit(failures ? 1 : 0)

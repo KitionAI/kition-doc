@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { close } from './close.mjs'
 import { checkCommonEditor } from '@kition/base/dev-host/common-smoke'
 
 const manifest = JSON.parse(readFileSync(new URL('../../kit.json', import.meta.url), 'utf8'))
@@ -59,8 +60,8 @@ try {
   if (errors.length) failures += 1
   console.log(`${errors.length ? 'FAIL' : 'PASS'} no page errors${errors.length ? ` - ${errors.join(' | ')}` : ''}`)
 } finally {
-  await browser.close()
-  await server.close()
+  await close('browser', browser)
+  await close('server', server)
 }
 console.log(`${which}: ${failures ? `${failures} failed` : 'all passed'}`)
 process.exit(failures ? 1 : 0)

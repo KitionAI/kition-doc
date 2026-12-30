@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { close } from './close.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const shots = process.env.SHOT ?? null
@@ -73,6 +74,6 @@ try {
   assert.deepEqual(errors, [], 'no page errors')
   console.log(`PASS ${which}: the pasteboard follows the host's theme, live`)
 } finally {
-  await browser.close()
-  await server.close()
+  await close('browser', browser)
+  await close('server', server)
 }
