@@ -274,7 +274,7 @@ impl Marks {
                             out.taken.extend(e.attr("id").map(str::to_owned));
                         }
                     }
-                    Block::Table(t) if depth < 16 => {
+                    Block::Table(t) if depth < kition_doc_doc::MAX_TABLE_DEPTH => {
                         for cell in t.rows.iter().flat_map(|r| &r.cells) {
                             walk(&cell.blocks, out, depth + 1);
                         }

@@ -1917,6 +1917,39 @@ fn a_text_box_in_the_deepest_table_keeps_its_text_and_tables() {
     }
 }
 
+/// A paragraph keeps its id in tables as deep as they are read: no paragraph before it is given that id.
+#[test]
+fn a_paragraph_in_the_deepest_table_keeps_its_id() {
+    let named = |text: &str, id: u32| {
+        let mut p = Paragraph::with_text(text, CharProps::default());
+        p.props.para_id = Some(id);
+        p
+    };
+    // Where the ids of paragraphs without one begin.
+    let first_given = 0x1000_0000;
+    for tables in [1, 17, kition_doc_doc::MAX_TABLE_DEPTH] {
+        let mut d = Document::new();
+        let new = Paragraph::with_text("New", CharProps::default());
+        d.body = vec![
+            para_block(new),
+            para_block(named("Known", 0x2B3C_4D5E)),
+            in_tables(tables, named("Inner", first_given)),
+            para_block(Paragraph::new()),
+        ];
+        let back = rt(&d);
+        let ids: Vec<(String, Option<u32>)> = back
+            .para_paths(kition_doc_doc::StoryRef::Body)
+            .iter()
+            .filter_map(|path| back.para(kition_doc_doc::StoryRef::Body, path))
+            .map(|p| (p.plain_text(), p.props.para_id))
+            .collect();
+        let of = |text: &str| ids.iter().find(|(said, _)| said == text).and_then(|(_, id)| *id);
+        assert_eq!((of("Known"), of("Inner")), (Some(0x2B3C_4D5E), Some(first_given)), "in {tables} tables");
+        let given: std::collections::HashSet<_> = ids.iter().filter_map(|(_, id)| *id).collect();
+        assert_eq!(given.len(), ids.len(), "each has one of its own");
+    }
+}
+
 /// A file whose tables are nested as deep as they are read, in the text and in a text box in the
 /// innermost one, is opened on the stack a program's thread has: 1 MB in a browser.
 #[test]

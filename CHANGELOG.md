@@ -6,6 +6,7 @@
   stack too, and so does one with hundreds of headers that name one another.
 - Saving as .docx stops when a table is inside 24 others, the most a .docx is opened with, and quotes the words that table
   begins with, if any.
+- A saved .docx has the ids of paragraphs and the named fields of a template in tables nested up to 24 deep.
 
 ## 0.2.2026123020
 

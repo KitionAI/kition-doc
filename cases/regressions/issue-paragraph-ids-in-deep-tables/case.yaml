@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-paragraph-ids-in-deep-tables
+feature: doc.file.docx
+intent: >-
+  A paragraph in 24 tables, one directly inside another, keeps its id when the document is saved
+  with a new paragraph before it: each paragraph has an id of its own.
+layer: gate
+source:
+  kind: synthetic
+  from: a document the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: roundtrip
+      filter: a_paragraph_in_the_deepest_table_keeps_its_id
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-template-field-in-deep-tables
+feature: doc.file.docx
+intent: >-
+  The named field of a template keeps its marks and its name when it is saved from a cell in 24
+  tables, one directly inside another.
+layer: gate
+source:
+  kind: synthetic
+  from: a document the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: template_fields
+      filter: a_field_in_the_deepest_table_is_written_as_the_file_had_it
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

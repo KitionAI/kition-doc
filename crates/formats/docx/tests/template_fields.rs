@@ -127,3 +127,23 @@ fn a_field_that_ends_with_a_table_ends_in_the_paragraph_after_it() {
     let out = document_xml(&kition_doc_docx::write(&d).unwrap());
     assert_eq!(outline(&out), outline(&document_xml(&docx(&body))));
 }
+
+/// The marks of a field in tables as deep as they are read are written so that they can be read.
+#[test]
+fn a_field_in_the_deepest_table_is_written_as_the_file_had_it() {
+    let table = |content: String| {
+        format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>{content}<w:p/></w:tc></w:tr></w:tbl>"#
+        )
+    };
+    for tables in [1, 17, kition_doc_doc::MAX_TABLE_DEPTH] {
+        let body = (0..tables).fold(p(&field(0, "deep", &run("words"))), |inner, _| table(inner));
+        let out = written(&body);
+        assert!(out.contains("xmlns:wpsCustomData="), "in {tables} tables");
+        assert!(out.contains(&start(0, "deep")) && out.contains(&end(0)), "in {tables} tables");
+        let again = kition_doc_docx::read(&kition_doc_docx::write(&read(&body)).unwrap()).unwrap();
+        let path = again.para_paths(kition_doc_doc::StoryRef::Body).into_iter().next().unwrap();
+        let inner = again.para(kition_doc_doc::StoryRef::Body, &path).unwrap();
+        assert_eq!((inner.plain_text().as_str(), name(&inner.runs[0].props.sdt[0])), ("words", "deep"), "in {tables} tables");
+    }
+}

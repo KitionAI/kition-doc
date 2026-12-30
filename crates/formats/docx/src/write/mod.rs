@@ -1191,7 +1191,7 @@ impl ParaIds {
             for b in blocks {
                 match &**b {
                     kition_doc_doc::Block::Para(p) => held.extend(p.props.para_id),
-                    kition_doc_doc::Block::Table(t) if depth < 16 => {
+                    kition_doc_doc::Block::Table(t) if depth < MAX_TABLE_DEPTH => {
                         for r in &t.rows {
                             held.extend(r.props.para_id);
                             for c in &r.cells {
