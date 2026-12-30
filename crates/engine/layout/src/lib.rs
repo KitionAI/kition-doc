@@ -2454,7 +2454,7 @@ fn float_items(o: &InlineObject, rect: Rect, outer: (Spin, Point), story: StoryR
             spin,
         }],
         InlineObject::Shape { kind, geometry, fill, stroke, effects, .. } => vec![Placed::Shape {
-            rect,
+            rect: display::drawn_rect(o, rect),
             kind: *kind,
             geometry: geometry.clone(),
             fill: fill.clone(),

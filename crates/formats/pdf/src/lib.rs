@@ -404,9 +404,11 @@ fn shape_effects(s: &mut Surface, geometry: &Geom, rect: &Rect, fx: &Effects, fi
 }
 
 /// Outline of a shape in a rectangle (same geometry as the raster renderer: the shared preset
-/// catalog, but for a plain line, corner to corner, and custom paths' frame).
+/// catalog, but for custom paths' frame). A level or upright line has a rectangle of no height or
+/// width; no other shape is drawn in one.
 fn shape_path(geometry: &Geom, r: &Rect) -> Option<Path> {
-    if !(ok(r.x) && ok(r.y) && ok(r.w) && ok(r.h)) || r.w <= 0.0 || r.h <= 0.0 {
+    let flat = r.w <= 0.0 || r.h <= 0.0;
+    if !(ok(r.x) && ok(r.y) && ok(r.w) && ok(r.h)) || flat && !kition_doc_doc::drawing::is_line(geometry) {
         return None;
     }
     if let Some(bp) = kition_doc_doc::outline::shape_outline(geometry, f64::from(r.x), f64::from(r.y), f64::from(r.w), f64::from(r.h)) {
@@ -414,16 +416,11 @@ fn shape_path(geometry: &Geom, r: &Rect) -> Option<Path> {
     }
     let (x0, y0, x1, y1) = (r.x, r.y, r.x + r.w, r.y + r.h);
     let mut pb = PathBuilder::new();
-    if geometry.preset_name() == Some("line") {
-        pb.move_to(x0, y1);
-        pb.line_to(x1, y0);
-    } else {
-        pb.move_to(x0, y0);
-        pb.line_to(x1, y0);
-        pb.line_to(x1, y1);
-        pb.line_to(x0, y1);
-        pb.close();
-    }
+    pb.move_to(x0, y0);
+    pb.line_to(x1, y0);
+    pb.line_to(x1, y1);
+    pb.line_to(x0, y1);
+    pb.close();
     pb.finish()
 }
 
@@ -1522,3 +1519,5 @@ fn bez_to_pdf(bp: &kurbo::BezPath) -> Option<Path> {
 
 #[cfg(test)]
 mod tests_character_scale;
+#[cfg(test)]
+mod tests_drawn;

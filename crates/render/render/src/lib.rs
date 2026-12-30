@@ -966,16 +966,10 @@ fn ink_path(pts: &[(f32, f32)]) -> Option<BezPath> {
 }
 
 /// Outline of a shape in a rectangle: from the preset catalog Kition's kits share
-/// ([`kition_doc_doc::outline`]), but for a plain line (corner to corner) and custom paths (their
-/// frame: they are drawn from themselves).
+/// ([`kition_doc_doc::outline`]), but for custom paths (their frame: they are drawn from
+/// themselves).
 pub fn shape_path(geometry: &Geom, r: kurbo::Rect) -> BezPath {
     if let Some(p) = kition_doc_doc::outline::shape_outline(geometry, r.x0, r.y0, r.width(), r.height()) {
-        return p;
-    }
-    if geometry.preset_name() == Some("line") {
-        let mut p = BezPath::new();
-        p.move_to((r.x0, r.y1));
-        p.line_to((r.x1, r.y0));
         return p;
     }
     r.to_path(0.1)
@@ -1048,6 +1042,39 @@ mod tests {
             assert!(found.iter().zip(wanted).all(|(f, w)| (f - w).abs() < 3.0), "diagonal {diagonal}: {found:?}, not {wanted:?}");
             let darkest = (0..img.width).flat_map(|x| (0..img.height).map(move |y| (x, y))).map(|(x, y)| img.pixel(x, y)[0]).min().unwrap();
             assert!(darkest.abs_diff(shade) <= 1, "diagonal {diagonal}: {darkest}, not {shade}");
+        }
+    }
+
+    /// A line's box gives its direction: from the top left corner, and up from the bottom left
+    /// one where the shape is flipped. A line of no height is level.
+    #[test]
+    fn a_line_runs_from_the_top_left_corner_of_its_box() {
+        use kition_doc_doc::drawing::{DrawingKind, Geom, solid_line};
+        use kition_doc_doc::para::{Float, InlineObject, Wrap};
+        // Whether the box at (100, 100), 60 pt wide, is inked near its four corners.
+        let corners = |preset: &str, h: f32, flip_v: bool| {
+            let mut d = Document::from_text("");
+            let mut line = InlineObject::new_shape(DrawingKind::Shape, Geom::preset(preset), 60.0, h);
+            if let InlineObject::Shape { fill, stroke, float, .. } = &mut line {
+                *fill = kition_doc_doc::drawing::Fill::None;
+                *stroke = solid_line(Rgb::BLACK.into(), 2.0);
+                *float = Float { wrap: Wrap::InFrontOfText, flip_v, ..Default::default() };
+            }
+            if let Some(kition_doc_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
+                p.insert_object(0, line, &Default::default()).unwrap();
+            }
+            let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+            let img = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+            let inked = |x: f32, y: f32| {
+                let near = |c: f32, r: std::ops::Range<u32>| r.map(move |i| (c as u32 + i).saturating_sub(4));
+                near(x, 0..8).any(|x| near(y, 0..8).any(|y| img.pixel(x, y)[0] < 128))
+            };
+            let (x, y) = (72.0, 72.0);
+            [inked(x + 4.0, y + 4.0), inked(x + 56.0, y + h - 4.0), inked(x + 4.0, y + h - 4.0), inked(x + 56.0, y + 4.0)]
+        };
+        for preset in ["line", "straightConnector1"] {
+            assert_eq!(corners(preset, 60.0, false), [true, true, false, false], "{preset} runs down");
+            assert_eq!(corners(preset, 60.0, true), [false, false, true, true], "{preset} flipped runs up");
         }
     }
 

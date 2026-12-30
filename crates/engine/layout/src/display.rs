@@ -1492,6 +1492,18 @@ fn page_segs(segs: &[PathSeg], map: impl Fn(f32, f32) -> (f32, f32)) -> Vec<Path
     out
 }
 
+/// The box shape `o`, laid out at `rect`, is drawn in: `rect`, which is at least a point wide and
+/// high, but as flat as a line of no height or width is, so a level line is drawn level.
+pub(crate) fn drawn_rect(o: &InlineObject, rect: Rect) -> Rect {
+    match o {
+        InlineObject::Shape { geometry, w, h, .. } if kition_doc_doc::drawing::is_line(geometry) => {
+            let side = |own: f32, laid: f32| if own <= 0.0 && laid <= 1.0 { 0.0 } else { laid };
+            Rect { w: side(*w, rect.w), h: side(*h, rect.h), ..rect }
+        }
+        _ => rect,
+    }
+}
+
 /// What a shape is drawn from: its stored look.
 struct Look<'a> {
     kind: DrawingKind,
@@ -1850,7 +1862,7 @@ fn object_draws(doc: &Document, o: &InlineObject, rect: Rect, outer: Spin, alpha
             let ink = ink_in(o, rect);
             let look = Look { kind: *kind, geometry, fill, stroke, effects: &effects, ink: &ink };
             let mut items = Vec::new();
-            shape_draws(&doc.palette(), rect, &look, opts, &mut items);
+            shape_draws(&doc.palette(), drawn_rect(o, rect), &look, opts, &mut items);
             spun(own, rect, items, out)
         }
         InlineObject::Group { .. } => {

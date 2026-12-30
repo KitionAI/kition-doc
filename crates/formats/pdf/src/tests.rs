@@ -434,6 +434,9 @@ fn shapes_have_paths() {
         assert!(shape_path(&Geom::preset(k), &r).is_some(), "{k:?}");
     }
     assert!(shape_path(&Geom::preset("ellipse"), &Rect::new(0.0, 0.0, f32::NAN, 1.0)).is_none());
+    // A level line has a box of no height; nothing else is drawn in one.
+    assert!(shape_path(&Geom::preset("line"), &Rect::new(0.0, 5.0, 10.0, 0.0)).is_some());
+    assert!(shape_path(&Geom::preset("ellipse"), &Rect::new(0.0, 5.0, 10.0, 0.0)).is_none());
     assert_eq!(parse_iso("2024-02-03T04:05:06Z"), Some((2024, 2, 3, 4, 5, 6)));
     assert_eq!(parse_iso("garbage"), None);
     assert_eq!(civil(0), (1970, 1, 1, 0, 0, 0));

@@ -20,6 +20,9 @@
 - Rejecting a tracked move keeps the comments that moved with the text, with their replies. So does accepting a tracked deletion.
 - What a document says about its file as it opens (parts that could not be read, deep nesting) is in the answer of `file.open` as well, and follows the file when another program saves it.
 - A rectangle with words in it is still a shape, not a text box, after a .docx is saved and opened again.
+- A sloping straight line is drawn the way the document says, on the screen and in a PDF: it was upside down. A line
+  drawn by a drag runs from where the drag began to where it ended, and a level line is level. A line that was drawn
+  in Kition Doc before and looks upside down now has to be flipped once.
 - A document fetches and keeps six pictures at a time. One the app does not answer for gives its place to the next after 20 seconds, and still goes in when it comes later.
 - `drawing.insert` of kind `table` names `table.insert`, which puts a table in the document's text.
 - `drawing.insert` names what an object of its `kind` does not take: `chart` without `kind: "chart"`, and the text or the
