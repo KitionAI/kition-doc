@@ -28,6 +28,7 @@ use std::sync::Arc;
 
 use kition_doc_doc::drawing::{Effects, Geom, Gradient, PictureAdjust, rgb_of};
 use kition_doc_doc::graphic::GraphicKind;
+use kition_doc_doc::outline::{self, FillMode, SubPath, shaded, shaded_gradient, with_ends};
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::{Document, Path as DocPath, Rgb, StoryRef};
 use kition_doc_fonts::FaceRef;
@@ -403,15 +404,28 @@ fn shape_effects(s: &mut Surface, geometry: &Geom, rect: &Rect, fx: &Effects, fi
     s.set_stroke(None);
 }
 
-/// Outline of a shape in a rectangle (same geometry as the raster renderer: the shared preset
-/// catalog, but for custom paths' frame). A level or upright line has a rectangle of no height or
-/// width; no other shape is drawn in one.
-fn shape_path(geometry: &Geom, r: &Rect) -> Option<Path> {
+/// Whether a shape is drawn in rectangle `r`. A level or upright line has a rectangle of no height
+/// or width; no other shape is drawn in one.
+fn has_room(geometry: &Geom, r: &Rect) -> bool {
     let flat = r.w <= 0.0 || r.h <= 0.0;
-    if !(ok(r.x) && ok(r.y) && ok(r.w) && ok(r.h)) || flat && !kition_doc_doc::drawing::is_line(geometry) {
+    ok(r.x) && ok(r.y) && ok(r.w) && ok(r.h) && (!flat || kition_doc_doc::drawing::is_line(geometry))
+}
+
+/// The parts of a shape in a rectangle (same geometry as the raster renderer: the shared preset
+/// catalog).
+fn shape_parts(geometry: &Geom, r: &Rect) -> Vec<SubPath> {
+    if !has_room(geometry, r) {
+        return Vec::new();
+    }
+    outline::shape_parts(geometry, f64::from(r.x), f64::from(r.y), f64::from(r.w), f64::from(r.h))
+}
+
+/// Outline of a shape in a rectangle: all its parts, or custom paths' frame.
+fn shape_path(geometry: &Geom, r: &Rect) -> Option<Path> {
+    if !has_room(geometry, r) {
         return None;
     }
-    if let Some(bp) = kition_doc_doc::outline::shape_outline(geometry, f64::from(r.x), f64::from(r.y), f64::from(r.w), f64::from(r.h)) {
+    if let Some(bp) = outline::shape_outline(geometry, f64::from(r.x), f64::from(r.y), f64::from(r.w), f64::from(r.h)) {
         return bez_to_pdf(&bp);
     }
     let (x0, y0, x1, y1) = (r.x, r.y, r.x + r.w, r.y + r.h);
@@ -880,9 +894,9 @@ impl Exporter<'_> {
                 s.draw_path(&p);
                 s.set_stroke(None);
             }
-            Draw::Shape { rect, geometry, fill: f, fill_alpha, stroke, stroke_width, effects, gradient, dash } => {
-                let Some(p) = shape_path(geometry, rect) else { return };
-                let can_fill = !kition_doc_doc::drawing::is_line(geometry);
+            Draw::Shape { rect, geometry, fill: f, fill_alpha, stroke, stroke_width, effects, gradient, dash, ends } => {
+                let parts = shape_parts(geometry, rect);
+                let can_fill = parts.iter().any(|p| p.fill != FillMode::None);
                 let fx = kition_doc_doc::effects::sanitized(effects);
                 if kition_doc_doc::effects::drawn(&fx) && (f.is_some() && can_fill || stroke.is_some()) {
                     shape_effects(s, geometry, rect, &fx, f.is_some() && can_fill, stroke.is_some(), *stroke_width);
@@ -901,26 +915,44 @@ impl Exporter<'_> {
                     return;
                 }
                 let gradient = gradient.as_deref().filter(|g| g.stops.len() >= 2 && can_fill);
-                // A shape with holes (a donut, a frame) leaves them open.
-                let rule = if kition_doc_doc::outline::fills_even_odd(geometry) { FillRule::EvenOdd } else { FillRule::NonZero };
-                match gradient {
-                    Some(g) => s.set_fill(Some(Fill { paint: gradient_paint(g, rect), opacity: norm(1.0), rule })),
-                    None => s.set_fill(f.filter(|_| can_fill).map(|c| Fill { rule, ..fill(c, *fill_alpha) })),
+                for part in parts.iter().filter(|p| p.fill != FillMode::None) {
+                    // A shape with holes (a donut, a frame) leaves them open.
+                    let rule = if part.even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
+                    let paint = match (gradient, f) {
+                        (Some(g), _) => Fill { paint: gradient_paint(&shaded_gradient(g, part.fill), rect), opacity: norm(1.0), rule },
+                        (None, Some(c)) => Fill { rule, ..fill(shaded(*c, part.fill), *fill_alpha) },
+                        (None, None) => break,
+                    };
+                    if let Some(p) = bez_to_pdf(&part.path) {
+                        s.set_stroke(None);
+                        s.set_fill(Some(paint));
+                        s.draw_path(&p);
+                    }
                 }
+                s.set_fill(None);
+                let Some(c) = stroke else { return };
                 let width = if stroke_width.is_finite() { stroke_width.clamp(0.25, 200.0) } else { 0.75 };
-                s.set_stroke(stroke.map(|c| Stroke {
+                let pen = Stroke {
                     paint: rgb::Color::new(c.0, c.1, c.2).into(),
                     width,
                     // A dashed outline: its preset's dashes and gaps, in multiples of its width.
                     dash: dash.as_ref().map(|d| StrokeDash { array: d.pattern().iter().map(|v| *v as f32 * width).collect(), offset: 0.0 }),
                     line_cap: if dash.is_some() { LineCap::Butt } else { LineCap::default() },
                     ..Default::default()
-                }));
-                if f.is_some() && can_fill || stroke.is_some() {
-                    s.draw_path(&p);
+                };
+                for part in parts.iter().filter(|p| p.stroke) {
+                    let (line, heads) = with_ends(&part.path, f64::from(width), ends[0], ends[1]);
+                    if let Some(p) = bez_to_pdf(&line) {
+                        s.set_stroke(Some(pen.clone()));
+                        s.draw_path(&p);
+                        s.set_stroke(None);
+                    }
+                    for head in heads.iter().filter_map(bez_to_pdf) {
+                        s.set_fill(Some(fill(*c, 1.0)));
+                        s.draw_path(&head);
+                        s.set_fill(None);
+                    }
                 }
-                s.set_fill(None);
-                s.set_stroke(None);
             }
             Draw::Mark { .. } | Draw::MarkText { .. } => {}
             Draw::Turned { x, y, turn, items } => {

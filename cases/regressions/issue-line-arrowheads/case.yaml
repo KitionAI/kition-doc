@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-line-arrowheads
+feature: doc.drawing.objects
+intent: A line or a connector is drawn with the arrowheads the document gives its ends, all six kinds in three sizes, along the line and in its colour, on the screen and in a PDF. The line does not show past their points.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/doc/src/outline.rs, after a .docx flowchart that showed no direction
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-doc
+      filter: an_arrowhead_points_along_its_line_and_the_line_stops_inside_it
+  - cargo-test:
+      package: kition-doc-pdf
+      filter: a_line_has_its_arrowheads_in_a_file
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

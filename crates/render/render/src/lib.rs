@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use kition_doc_doc::Document;
 use kition_doc_doc::drawing::{Effects, Geom, Gradient, PictureAdjust, rgb_of};
+use kition_doc_doc::outline::{self, FillMode, shaded, shaded_gradient};
 use kition_doc_doc::props::Rgb;
 use kition_doc_fonts::FontDb;
 use kition_doc_layout::Page;
@@ -765,12 +766,12 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             ctx.set_stroke(kurbo::Stroke::new(w as f64).with_caps(kurbo::Cap::Round).with_join(kurbo::Join::Round));
             ctx.stroke_path(&path);
         }
-        Draw::Shape { rect, geometry, fill, fill_alpha, stroke, stroke_width, effects, gradient, dash } => {
+        Draw::Shape { rect, geometry, fill, fill_alpha, stroke, stroke_width, effects, gradient, dash, ends } => {
             let r = kurbo::Rect::new(rect.x as f64, rect.y as f64, rect.right() as f64, rect.bottom() as f64);
-            let path = shape_path(geometry, r);
+            let parts = outline::shape_parts(geometry, r.x0, r.y0, r.width(), r.height());
             ctx.set_transform(view);
             let fx = kition_doc_doc::effects::sanitized(effects);
-            let can_fill = !kition_doc_doc::drawing::is_line(geometry) && fill.is_some();
+            let can_fill = fill.is_some() && parts.iter().any(|p| p.fill != FillMode::None);
             if kition_doc_doc::effects::drawn(&fx) && (can_fill || stroke.is_some()) {
                 shape_effects(ctx, geometry, r, &fx, can_fill, stroke.is_some(), *stroke_width, opts);
             }
@@ -786,19 +787,15 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                 }
                 return;
             }
-            // A shape with holes (a donut, a frame) leaves them open.
-            let even_odd = kition_doc_doc::outline::fills_even_odd(geometry);
-            ctx.set_fill_rule(if even_odd { peniko::Fill::EvenOdd } else { peniko::Fill::NonZero });
-            match (gradient.as_deref().filter(|g| g.stops.len() >= 2 && can_fill), fill) {
-                (Some(g), _) => {
-                    ctx.set_paint(gradient_paint(g, r, opts));
-                    ctx.fill_path(&path);
+            for part in parts.iter().filter(|p| p.fill != FillMode::None) {
+                match (gradient.as_deref().filter(|g| g.stops.len() >= 2), fill) {
+                    (Some(g), _) => ctx.set_paint(gradient_paint(&shaded_gradient(g, part.fill), r, opts)),
+                    (None, Some(f)) => ctx.set_paint(color(opts.ink(shaded(*f, part.fill)), *fill_alpha)),
+                    (None, None) => break,
                 }
-                (None, Some(f)) if can_fill => {
-                    ctx.set_paint(color(opts.ink(*f), *fill_alpha));
-                    ctx.fill_path(&path);
-                }
-                _ => {}
+                // A shape with holes (a donut, a frame) leaves them open.
+                ctx.set_fill_rule(if part.even_odd { peniko::Fill::EvenOdd } else { peniko::Fill::NonZero });
+                ctx.fill_path(&part.path);
             }
             ctx.set_fill_rule(peniko::Fill::NonZero);
             if let Some(s) = stroke {
@@ -810,7 +807,13 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                     st = st.with_caps(kurbo::Cap::Butt).with_dashes(0.0, d.pattern().iter().map(|v| v * w));
                 }
                 ctx.set_stroke(st);
-                ctx.stroke_path(&path);
+                for part in parts.iter().filter(|p| p.stroke) {
+                    let (line, heads) = outline::with_ends(&part.path, w, ends[0], ends[1]);
+                    ctx.stroke_path(&line);
+                    for head in &heads {
+                        ctx.fill_path(head);
+                    }
+                }
             }
         }
         Draw::Turned { x, y, turn, items } => {

@@ -115,6 +115,54 @@ fn a_line_is_exported_from_the_top_left_corner_of_its_box() {
     }
 }
 
+/// A line's arrowheads are filled shapes with their points on its ends, in its colour, and the line
+/// stops inside them.
+#[test]
+fn a_line_has_its_arrowheads_in_a_file() {
+    use kition_doc_doc::drawing::{LineEnd, LineEndKind};
+    let d = with_shape("straightConnector1", |o| {
+        if let InlineObject::Shape { h, stroke, .. } = o {
+            *h = 0.0;
+            stroke.head = Some(LineEnd { kind: LineEndKind::Oval, ..Default::default() });
+            stroke.tail = Some(LineEnd { kind: LineEndKind::Triangle, ..Default::default() });
+        }
+    });
+    let paths = seen(&d).paths;
+    let boxes = |stroked: bool| -> Vec<[f64; 4]> {
+        let one = |p: &Drawn| {
+            let b = p.path.bounding_box();
+            [b.x0, b.y0, b.x1, b.y1].map(|v| (v * 10.0).round() / 10.0)
+        };
+        paths.iter().filter(|p| p.stroked == stroked && p.color == Some([0, 0, 0, 255])).map(one).collect()
+    };
+    assert_eq!(boxes(false), [[69.0, 69.0, 75.0, 75.0], [126.0, 69.0, 132.0, 75.0]], "a dot at the start, an arrow at the end");
+    assert_eq!(boxes(true), [[72.0, 72.0, 126.6, 72.0]], "the line itself");
+}
+
+/// The faces of a cube are lighter and darker than its fill, and a path of its own geometry is
+/// shaded as the file says.
+#[test]
+fn the_faces_of_a_solid_are_shaded_in_a_file() {
+    use kition_doc_doc::drawing::CustomPath;
+    let fills = |d: &Document| -> Vec<[u8; 4]> { seen(d).paths.iter().filter(|p| !p.stroked).filter_map(|p| p.color).collect() };
+    let gray = |o: &mut InlineObject| {
+        if let InlineObject::Shape { fill, .. } = o {
+            *fill = Fill::Solid(Rgb(100, 100, 100).into());
+        }
+    };
+    let mut cube = fills(&with_shape("cube", gray));
+    cube.sort();
+    assert_eq!(cube, [[80, 80, 80, 255], [100, 100, 100, 255], [131, 131, 131, 255]]);
+    let own = with_shape("rect", |o| {
+        gray(o);
+        if let InlineObject::Shape { geometry, .. } = o {
+            let path = CustomPath::with_fill_mode(60.0, 40.0, "M 0 0 L 60 0 L 60 40 Z", crate::FillMode::Darken, false);
+            *geometry = Geom::Custom { paths: vec![path], source: None };
+        }
+    });
+    assert_eq!(fills(&own), [[60, 60, 60, 255]]);
+}
+
 /// Art text is stretched over its shape and turned with it, in the body and in a header, as the
 /// screen has it; what it says can still be found and copied, though none of that text is seen.
 #[test]

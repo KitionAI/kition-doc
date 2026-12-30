@@ -20,6 +20,10 @@
 - Rejecting a tracked move keeps the comments that moved with the text, with their replies. So does accepting a tracked deletion.
 - What a document says about its file as it opens (parts that could not be read, deep nesting) is in the answer of `file.open` as well, and follows the file when another program saves it.
 - A rectangle with words in it is still a shape, not a text box, after a .docx is saved and opened again.
+- Lines and connectors are drawn with their arrowheads, on the screen and in a PDF. A flowchart did not show its
+  direction.
+- The faces of a cube, a can, a bevel and other solid shapes are lighter and darker than the shape's colour. They were
+  all alike.
 - Letters filled with a gradient, or with no fill, in a .docx are drawn so on the screen and in a PDF. They were
   black. They are still found and copied as text, and a colour chosen for them replaces the gradient.
 - The shadow, glow and reflection a .docx gives letters are drawn behind them.

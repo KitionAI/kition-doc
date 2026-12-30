@@ -4,6 +4,7 @@ use kition_doc_doc::Palette;
 use kition_doc_doc::color::Color;
 use kition_doc_doc::drawing::{DrawingKind, Effects, Fill, Geom, InkStroke, Line};
 use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign};
+use kition_doc_doc::outline::{shaded, shaded_gradient, with_ends};
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{Border, BorderStyle, Rgb, TabLeader, TextDirection, Underline};
 use kition_doc_doc::section::SectionStart;
@@ -103,6 +104,8 @@ pub enum Draw {
         gradient: Option<std::sync::Arc<kition_doc_doc::drawing::Gradient>>,
         /// The outline's dash (`None`: solid).
         dash: Option<kition_doc_doc::drawing::Dash>,
+        /// The arrowheads at the start and the end of a line.
+        ends: [Option<kition_doc_doc::drawing::LineEnd>; 2],
     },
     /// An ink stroke: a line through `pts` (page points) with round ends and joins, `width`
     /// wide, in `color` at opacity `alpha`.
@@ -1500,6 +1503,7 @@ fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32, prompts: b
                 effects: Box::default(),
                 gradient: kition_doc_doc::drawing::fill_gradient(fill, &pal).map(std::sync::Arc::new),
                 dash: None,
+                ends: [stroke.head, stroke.tail],
             }),
             GraphicItem::Path { segs, fill, stroke } => {
                 let segs = page_segs(segs, |x, y| (rect.x + x * sx, rect.y + y * sy));
@@ -1639,25 +1643,40 @@ fn shape_draws(pal: &kition_doc_doc::Palette, rect: Rect, look: &Look, opts: &Di
         let width = if width.is_finite() { width.clamp(0.0, 200.0) } else { 0.75 };
         let gradient = dr::fill_gradient(look.fill, pal).map(|gradient| std::sync::Arc::new(PathGradient { gradient, rect }));
         for p in paths {
-            let mut segs = Vec::new();
-            path_segs(&dr::path_outline(p, rect.x, rect.y, rect.w, rect.h), &mut segs);
-            if segs.is_empty() {
+            let path = dr::path_outline(p, rect.x, rect.y, rect.w, rect.h);
+            let mode = p.fill_mode();
+            let (fill, stroke) = (fill.filter(|_| p.filled).map(|c| shaded(c, mode)), stroke.filter(|_| p.stroked));
+            if path.elements().is_empty() || fill.is_none() && stroke.is_none() {
                 continue;
             }
-            let (fill, stroke) = (fill.filter(|_| p.filled), stroke.filter(|_| p.stroked));
-            if fill.is_none() && stroke.is_none() {
-                continue;
-            }
-            let gradient = gradient.clone().filter(|_| fill.is_some());
-            out.push(Draw::Path {
-                segs,
+            let gradient = gradient.clone().filter(|_| fill.is_some()).map(|g| match p.shade {
+                Some(_) => std::sync::Arc::new(PathGradient { gradient: shaded_gradient(&g.gradient, mode), rect }),
+                None => g,
+            });
+            let as_segs = |path: &BezPath| {
+                let mut segs = Vec::new();
+                path_segs(path, &mut segs);
+                segs
+            };
+            let draw = |path: &BezPath, fill, gradient, stroke| Draw::Path {
+                segs: as_segs(path),
                 fill,
                 fill_alpha: dr::fill_alpha(look.fill),
                 gradient,
                 stroke,
                 stroke_width: width,
                 stroke_alpha: dr::line_alpha(look.stroke),
-            });
+            };
+            let ends = |c| (c, with_ends(&path, f64::from(width.max(0.25)), look.stroke.head, look.stroke.tail));
+            match stroke.map(ends).filter(|(_, (_, heads))| !heads.is_empty()) {
+                // The line stops short of its arrowheads; what it fills does not.
+                Some((color, (shaft, heads))) => {
+                    out.extend(fill.map(|_| draw(&path, fill, gradient, None)));
+                    out.push(draw(&shaft, None, None, stroke));
+                    out.extend(heads.iter().map(|head| filled(as_segs(head), color, dr::line_alpha(look.stroke))));
+                }
+                None => out.push(draw(&path, fill, gradient, stroke)),
+            }
         }
         return;
     }
@@ -1671,6 +1690,7 @@ fn shape_draws(pal: &kition_doc_doc::Palette, rect: Rect, look: &Look, opts: &Di
         effects: Box::new(kition_doc_doc::effects::resolved(look.effects, pal)),
         gradient: dr::fill_gradient(look.fill, pal).map(std::sync::Arc::new),
         dash: dr::line_dash(look.stroke),
+        ends: [look.stroke.head, look.stroke.tail],
     });
 }
 
