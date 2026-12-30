@@ -8,7 +8,8 @@
   another drawing has, have their own once it is open, and ungrouping answers every object it frees, a chart too.
 - Word Count with text boxes and notes ticked counts those in the selection too. The status bar shows words selected in a
   text box alone while text boxes do not count.
-- A scatter chart's trendline ends at the sides of the plot.
+- A scatter chart's trendline ends at the sides of the plot, and a scatter plot on a chart's second axes is drawn along
+  its own X axis.
 
 ## 0.2.2026122913
 

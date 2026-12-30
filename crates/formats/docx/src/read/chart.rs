@@ -231,6 +231,11 @@ impl Chart {
                 // Its own value axis: automatic, with no gridlines of its own.
                 (o.val.min, o.val.max, o.val.major, o.val.grid, o.val.fmt) = (None, None, None, false, None);
                 o.val_fmt = o.series.iter().find_map(|s| s.fmt.clone()).unwrap_or_else(|| "General".to_string());
+                if o.kind == Kind::Scatter {
+                    let own = |id: &str| axes(t).iter().any(|i| i == id) && !primary.iter().any(|i| i == id);
+                    let its = |a: &&El| horizontal(a) && a.child("c:axId").and_then(|i| i.attr("val")).is_some_and(own);
+                    o.cat = axis(plot.children("c:valAx").find(its));
+                }
             }
             o.color_offset = offset;
             offset += o.series.len();
@@ -317,6 +322,12 @@ impl Chart {
             secondary: false,
             color_offset: 0,
         })
+    }
+
+    /// Whether a combination's scatter plot has an X axis of its own. One without, or with a deleted one,
+    /// is over the main type's.
+    fn own_x(&self) -> bool {
+        self.secondary && self.kind == Kind::Scatter && !self.cat.deleted
     }
 
     fn stacked(&self) -> bool {
@@ -417,13 +428,17 @@ fn to_percent(series: &mut [Series], n: usize) {
     }
 }
 
+/// Whether axis `a` is along the plot's top or bottom.
+fn horizontal(a: &El) -> bool {
+    matches!(a.child("c:axPos").and_then(|p| p.attr("val")), Some("b" | "t"))
+}
+
 /// The category axis (scatter: the horizontal value axis) and the value axis of a plot area.
 fn chart_axes(plot: &El, scatter: bool) -> (Axis, Axis) {
     let vals_ax: Vec<&El> = plot.children("c:valAx").collect();
-    let horiz_pos = |a: &&El| matches!(a.child("c:axPos").and_then(|p| p.attr("val")), Some("b" | "t"));
     let (val_el, x_el) = if scatter {
-        let x = vals_ax.iter().copied().find(horiz_pos).or_else(|| vals_ax.first().copied());
-        let y = vals_ax.iter().copied().find(|a| !horiz_pos(a)).or_else(|| vals_ax.iter().copied().find(|a| Some(*a) != x));
+        let x = vals_ax.iter().copied().find(|a| horizontal(a)).or_else(|| vals_ax.first().copied());
+        let y = vals_ax.iter().copied().find(|a| !horizontal(a)).or_else(|| vals_ax.iter().copied().find(|a| Some(*a) != x));
         (y, x)
     } else {
         (vals_ax.first().copied(), None)
@@ -1425,7 +1440,8 @@ fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
             (Some((_, a)), true) => a.vs,
             _ => g.vs,
         };
-        let og = Frame { vs, ..g.clone() };
+        let xs = if o.own_x() { Axes::of(o).xs } else { g.xs };
+        let og = Frame { vs, xs, ..g.clone() };
         match o.kind {
             Kind::Bar => bars(out, o, &og),
             Kind::Line => lines(out, o, &og),
@@ -1557,7 +1573,9 @@ fn extent(c: &Chart) -> (f64, f64) {
 
 /// Range of scatter x values (index + 1 where missing).
 fn x_extent(c: &Chart) -> (f64, f64) {
-    let xs: Vec<f64> = c.series.iter().flat_map(|s| s.xs.iter().flatten().copied()).collect();
+    // A combination's other scatter plots on this axis widen it too.
+    let others = c.others.iter().filter(|o| o.kind == Kind::Scatter && !o.own_x()).flat_map(|o| &o.series);
+    let xs: Vec<f64> = c.series.iter().chain(others).flat_map(|s| s.xs.iter().flatten().copied()).collect();
     let lo = xs.iter().copied().fold(f64::INFINITY, f64::min);
     let hi = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     if lo.is_finite() && hi.is_finite() { (lo, hi) } else { (0.0, 1.0) }
@@ -2442,6 +2460,50 @@ mod tests {
         assert!(ends(&across).iter().zip(ends(&inside)).all(|(a, b)| (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01), "{across:?} {inside:?}");
         // And one that passes the plot by is not drawn.
         assert!(trend_in_a_scatter([("0", "2"), ("1", "3")]).concat().is_empty());
+    }
+
+    /// The X of the ends of the trendline of a scatter plot from (10, 1) to (20, 2) on a chart's second pair
+    /// of axes, whose X axis is `x`. The first plot, on the first pair, is from (1, 1) to (2, 2).
+    fn trend_on_second_axes(x: &str) -> (f32, f32) {
+        let plot = |color: &str, trend: &str, x: [&str; 2], axes: [u32; 2]| {
+            let points = |values: [&str; 2]| {
+                let pts: String = values.iter().enumerate().map(|(i, v)| format!(r#"<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>"#)).collect();
+                format!(r#"<c:numRef><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="2"/>{pts}</c:numCache></c:numRef>"#)
+            };
+            format!(
+                r#"<c:scatterChart><c:ser><c:spPr><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>{trend}<c:xVal>{}</c:xVal><c:yVal>{}</c:yVal></c:ser><c:axId val="{}"/><c:axId val="{}"/></c:scatterChart>"#,
+                points(x),
+                points(["1", "2"]),
+                axes[0],
+                axes[1]
+            )
+        };
+        let axis = |id: u32, side: &str, more: &str| format!(r#"<c:valAx><c:axId val="{id}"/>{more}<c:axPos val="{side}"/></c:valAx>"#);
+        let chart = [
+            plot("0000FF", "", ["1", "2"], [1, 2]),
+            plot("FF0000", &trendline_of("linear"), ["10", "20"], [3, 4]),
+            axis(1, "b", ""),
+            axis(2, "l", ""),
+            axis(4, "r", ""),
+            x.to_string(),
+        ];
+        let lines = pens(&chart_items(&space(&chart.concat()), None, &theme(), 300.0, 200.0), Rgb(0xFF, 0, 0));
+        let [line] = &lines[..] else { panic!("one line: {lines:?}") };
+        let [PathSeg::Move(from, _), .., PathSeg::Line(to, _)] = line[..] else { panic!("{line:?}") };
+        (from, to)
+    }
+
+    /// The trendline of a scatter plot on a chart's second axes was placed by the first X axis: along the
+    /// plot's right side, then, cut at that side, nowhere.
+    #[test]
+    fn a_trendline_on_a_scatter_charts_second_axes_is_along_its_own() {
+        let (from, to) = trend_on_second_axes(r#"<c:valAx><c:axId val="3"/><c:axPos val="t"/></c:valAx>"#);
+        assert!(to - from > 200.0, "over the plot: {from} to {to}");
+        // With its own X axis deleted, or none, it is on the first one, which goes as far as it does.
+        for x in [r#"<c:valAx><c:axId val="3"/><c:delete val="1"/><c:axPos val="t"/></c:valAx>"#, ""] {
+            let (on_first, end) = trend_on_second_axes(x);
+            assert!(on_first - from > 50.0 && end - on_first > 50.0, "{on_first} to {end}, beside {from} to {to}");
+        }
     }
 
     #[test]
