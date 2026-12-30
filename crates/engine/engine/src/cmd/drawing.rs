@@ -448,15 +448,12 @@ fn described(s: &Session, o: &InlineObject, frame: Xfrm, placement: dm::Placemen
             ..Default::default()
         };
     }
-    if let InlineObject::Shape { kind: DrawingKind::Ink, ink, uid, .. } = o {
-        // The stored points are the frame's own; described, the page's.
-        let ink = ink
-            .iter()
-            .map(|st| kition_office_core::ink::InkStroke {
-                points: st.points.iter().map(|p| [p[0] + frame.x, p[1] + frame.y, p[2]]).collect(),
-                ..st.clone()
-            })
-            .collect();
+    if let InlineObject::Shape { kind: DrawingKind::Ink, uid, .. } = o {
+        // The stored points are the object's own, which its group may scale; described, the page's.
+        let mut ink = kition_doc_layout::display::ink_in(o, kition_doc_geom::Rect::new(0.0, 0.0, frame.width as f32, frame.height as f32));
+        for p in ink.iter_mut().flat_map(|stroke| &mut stroke.points) {
+            (p[0], p[1]) = (p[0] + frame.x, p[1] + frame.y);
+        }
         return DrawingObject { id: id_of(*uid), kind: dm::ObjectKind::Ink, frame, placement, ink: Some(ink), ..Default::default() };
     }
     let InlineObject::Shape { kind, story, geometry, fill, stroke, effects, uid, connection, warp, text: body, .. } = o else {
@@ -1780,6 +1777,28 @@ mod tests {
             assert!(near("width", 1.0) && near("rotation", 30.0), "{i}: {}", o["frame"]);
         }
         assert!(s.run("drawing.describe", &json!({ "ids": ["shape:2", "shape:99999"] })).is_err());
+    }
+
+    /// Ink in a group drawn at half its width: its points are where the group shows them. They were the
+    /// stored ones, from the scaled frame's corner.
+    #[test]
+    fn a_grouped_ink_strokes_points_are_where_it_is_drawn() {
+        use kition_doc_doc::para::{Anchor, GroupChild};
+        let mut ink = InlineObject::new_shape(DrawingKind::Ink, kition_doc_doc::drawing::rect(), 40.0, 40.0);
+        ink.set_object_uid(2);
+        if let InlineObject::Shape { ink, .. } = &mut ink {
+            ink.push(kition_office_core::ink::InkStroke { width: 1.0, points: vec![[10.0, 10.0, 0.5], [30.0, 20.0, 0.5]], ..Default::default() });
+        }
+        let float = Float { wrap: Wrap::Square, h_rel: Anchor::Page, v_rel: Anchor::Page, x: 100.0, y: 200.0, ..Default::default() };
+        let children = vec![GroupChild { x: 10.0, y: 10.0, obj: ink }];
+        let group = InlineObject::Group { w: 100.0, h: 200.0, float, ch_w: 200.0, ch_h: 200.0, children, uid: 1 };
+        let mut doc = Document::new();
+        doc.insert_object(&Pos::body(0, 0), group, &CharProps::default()).unwrap();
+        let mut s = Session::new(Document::new());
+        s.set_document(doc);
+        let points: Vec<[i64; 2]> =
+            obj(&mut s, "shape:2").ink.unwrap()[0].points.iter().map(|p| [p[0], p[1]].map(|v| (v * 100.0).round() as i64)).collect();
+        assert_eq!(points, [[110_00, 220_00], [120_00, 230_00]]);
     }
 
     /// The shapes of a group a file gives no ids: ungrouping answered none of them.

@@ -15,6 +15,9 @@ steps:
   - cargo-test:
       package: kition-doc-engine
       filter: a_large_groups_members_are_described_in_one_pass
+  - cargo-test:
+      package: kition-doc-engine
+      filter: a_grouped_ink_strokes_points_are_where_it_is_drawn
 expected:
   - actual: exit
     compare: exit
