@@ -705,7 +705,7 @@ features:
     status: has
     commands: [format.state, list.get, style.inspect, view.state, equation.get, file.inspect, file.text, file.paragraph, file.selection, file.layout, drawing.describe, ink.state, readAloud.status]
     requirements: [AX13]
-    cases: [doc.agent.observe/title-line, regressions/issue-summary-is-a-size, doc.agent.observe/whole-template]
+    cases: [doc.agent.observe/title-line, regressions/issue-summary-is-a-size, doc.agent.observe/whole-template, regressions/issue-listed-objects-have-ids]
     since: "2026-11-17"
   - id: doc.agent.act
     title: An agent formats words inside a paragraph

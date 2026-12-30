@@ -377,6 +377,57 @@ fn the_blocks_give_every_place_a_position_counts() {
     assert_eq!(texts(&doc)[0], "ABC-xyz");
 }
 
+/// Each drawing and picture in `objects` has the id `drawing.describe` gives it, so of several in one
+/// paragraph the one that is meant is cut and pasted elsewhere, and the others stay.
+#[test]
+fn the_objects_of_a_paragraph_are_told_apart_by_their_ids() {
+    use base64::Engine as _;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(1, 1, image::Rgba([10, 0, 0, 255])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let png = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
+    for moved in 0..4 {
+        let mut doc = written(&["Four objects", "Elsewhere"]);
+        let paragraphs = ids(&doc);
+        let mut made = Vec::new();
+        for width in [40, 50] {
+            agent(&mut doc, "select.range", caret(&paragraphs[0], 0));
+            let shape = json!({ "kind": "shape", "geometry": { "preset": "rect" }, "frame": { "width": width, "height": 20 } });
+            made.push(agent(&mut doc, "drawing.insert", shape)["id"].clone());
+        }
+        for width in [60, 70] {
+            doc.execute("select.range", caret(&paragraphs[0], 0)).unwrap();
+            made.push(doc.execute("image.insert", json!({ "data": png, "width": width })).unwrap()["id"].clone());
+        }
+        let listed = |doc: &DocDocument, block: usize| blocks(doc)[block]["objects"].as_array().cloned().unwrap_or_default();
+        let ids_of = |objects: &[Value]| objects.iter().map(|object| object["id"].clone()).collect::<Vec<_>>();
+        let described = |doc: &mut DocDocument, id: &Value| {
+            let answer = agent(doc, "drawing.describe", json!({ "ids": [id] }));
+            (answer["objects"][0]["kind"].clone(), answer["objects"][0]["frame"]["width"].clone())
+        };
+        let before = listed(&doc, 0);
+        assert_eq!(before.len(), 4, "{before:?}");
+        for id in &made {
+            let of_id = before.iter().find(|object| object["id"] == *id).unwrap_or_else(|| panic!("{id}: {before:?}"));
+            let kind = if of_id["kind"] == "image" { "picture" } else { "shape" };
+            assert_eq!(described(&mut doc, id).0, kind);
+        }
+
+        let what = described(&mut doc, &made[moved]);
+        let off = before.iter().find(|object| object["id"] == made[moved]).unwrap()["off"].as_u64().unwrap();
+        let on_it = json!({ "anchor": { "para": paragraphs[0], "off": off }, "focus": { "para": paragraphs[0], "off": off + 1 } });
+        agent(&mut doc, "select.range", on_it);
+        agent(&mut doc, "edit.cut", json!({}));
+        agent(&mut doc, "select.range", caret(&paragraphs[1], 0));
+        agent(&mut doc, "edit.paste", json!({}));
+        let stay: Vec<Value> = ids_of(&before).into_iter().filter(|id| *id != made[moved]).collect();
+        assert_eq!(ids_of(&listed(&doc, 0)), stay);
+        let there = ids_of(&listed(&doc, 1));
+        assert_eq!(there.len(), 1);
+        assert_eq!(described(&mut doc, &there[0]), what);
+        assert_eq!(texts(&doc), ["Four objects", "Elsewhere"]);
+    }
+}
+
 /// The blocks' `text` is a paragraph's own characters. What a reader sees besides is in `objects`,
 /// each with the place it takes in the text, as a position counts it.
 #[test]

@@ -97,7 +97,7 @@ fn fail(cmd: &str, e: DrawingError) -> CmdError {
 
 /// Objects `KitDrawing` describes: shapes and text boxes, ink (1.2), not shapes of custom paths
 /// (freeforms), charts (1.1), and pictures.
-fn is_drawing(o: &InlineObject) -> bool {
+pub(crate) fn is_drawing(o: &InlineObject) -> bool {
     match o {
         InlineObject::Image { .. } => true,
         InlineObject::Shape { kind, geometry, .. } => *kind == DrawingKind::Ink || !matches!(geometry, Geom::Custom { .. }),

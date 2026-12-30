@@ -10,6 +10,8 @@
 - An agent can paste the RTF it gives to `edit.pasteSpecial`, as it can HTML and text.
 - `text.insertFromFile`, `object.insert`, `file.compare` and `file.combine` answer `unreadParts` and `flattened` for the
   file they read, as `file.open` does.
+- An object that both `doc_inspect` and `drawing.describe` list has the same `id` in both: `doc_inspect` gives it in the
+  `objects` of its paragraph.
 
 ## 0.2.2026123020
 
