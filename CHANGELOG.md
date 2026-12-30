@@ -20,6 +20,10 @@
 - Rejecting a tracked move keeps the comments that moved with the text, with their replies. So does accepting a tracked deletion.
 - What a document says about its file as it opens (parts that could not be read, deep nesting) is in the answer of `file.open` as well, and follows the file when another program saves it.
 - A rectangle with words in it is still a shape, not a text box, after a .docx is saved and opened again.
+- Letters filled with a gradient, or with no fill, in a .docx are drawn so on the screen and in a PDF. They were
+  black. They are still found and copied as text, and a colour chosen for them replaces the gradient.
+- The shadow, glow and reflection a .docx gives letters are drawn behind them.
+- Letters with an outline keep it when the document is saved as .kdoc and opened again.
 - An old text watermark is as large and turned in a PDF as on the screen. It was a few small letters in the middle of
   the page. Art text in a PDF is bent and stretched as well, and what it says can still be found and copied.
 - Text in the automatic colour is white on dark shading in a PDF too, as on the screen. It was black.

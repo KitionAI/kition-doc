@@ -19,6 +19,7 @@ pub mod gridlines;
 pub mod hit;
 mod inline_groups;
 pub mod kinsoku;
+mod letters;
 mod lookahead;
 pub mod math;
 pub mod para;

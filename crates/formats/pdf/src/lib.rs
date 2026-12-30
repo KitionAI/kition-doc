@@ -306,7 +306,7 @@ fn gradient_paint(g: &Gradient, r: &Rect) -> krilla::paint::Paint {
                 let c = rgb_of(&st.color);
                 rgb::Color::new(c.0, c.1, c.2).into()
             },
-            opacity: norm(1.0),
+            opacity: norm(kition_doc_doc::effects::opacity(&st.color)),
         })
         .collect();
     let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);

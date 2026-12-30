@@ -401,6 +401,7 @@ fn color(s: &mut Session, v: &Value) -> CmdResult {
     apply(s, &|x| {
         x.color = Some(c.clone());
         x.color_kept = None;
+        x.drop_text_fill();
     })
 }
 

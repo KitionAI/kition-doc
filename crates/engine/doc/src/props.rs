@@ -819,7 +819,7 @@ pub struct CharProps {
     /// The w14 text effects (`w14:textFill`, `w14:textOutline`, `w14:shadow`, `w14:glow`,
     /// `w14:reflection`, `w14:ligatures`, `w14:numForm`…) and what else a `.docx` says of the look
     /// of the text that the model does not hold (`w:em`, `w:effect`), kept as their XML for round
-    /// trip; layout does not draw them.
+    /// trip; [`crate::text_look`] reads what is drawn of them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_effects: Option<String>,
     /// A visible text outline among the text effects (`w14:textOutline` with its `w14:textFill`),
@@ -829,7 +829,7 @@ pub struct CharProps {
     pub text_outline: Option<TextOutline>,
     /// A blurred effect among the text effects (`w14:shadow` with a blur, `w14:glow` with a size,
     /// or `w14:reflection`), read from them for drawing: such letters print as a picture,
-    /// so they are drawn as ink, not text (the effects themselves are not drawn). `None` without
+    /// so they are drawn as ink, not text. `None` without
     /// one. Derived from [`CharProps::text_effects`], which is what is saved.
     #[serde(skip)]
     pub text_blur: Option<bool>,
@@ -912,7 +912,13 @@ impl CharProps {
     /// both, so a run's size or bold isn't overridden for its Persian/Arabic characters by an
     /// inherited `w:szCs` / `w:bCs`. The complex-script font inherits on its own (a document
     /// often sets only the Latin font and lets complex-script text keep the style's).
+    ///
+    /// A patch that sets the colour and no text effects takes the fill out of the effects that are
+    /// there: letters filled with a gradient that are given a colour are drawn in it.
     pub fn overlay(&mut self, patch: &CharProps) {
+        if patch.color.is_some() && patch.text_effects.is_none() {
+            self.drop_text_fill();
+        }
         overlay_fields!(self, patch; style, font, size, bold, italic, underline, underline_color, color, highlight,
             shading, border, vert_align, hidden, spacing, scale, fit_text, position, kern, outline, shadow, emboss, engrave, lang, no_proof, rtl,
             cs, font_cs, font_ea, font_hint, size_cs, bold_cs, italic_cs, lang_bidi, lang_ea, text_effects, text_outline, text_blur, font_theme, link, ins, del, fmt_change);
@@ -946,6 +952,14 @@ impl CharProps {
         }
         if patch.italic.is_some() && patch.italic_cs.is_none() {
             self.italic_cs = None;
+        }
+    }
+    /// Takes out the fill the text effects give the letters in place of their colour.
+    pub fn drop_text_fill(&mut self) {
+        let Some(effects) = self.text_effects.as_deref().filter(|xml| xml.contains("<w14:textFill")) else { return };
+        self.text_effects = crate::text_look::without_fill(effects);
+        if let Some(outline) = &mut self.text_outline {
+            outline.fill = None;
         }
     }
     pub fn overlaid(mut self, patch: &CharProps) -> CharProps {

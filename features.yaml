@@ -59,13 +59,13 @@ features:
     cases: [regressions/issue-drop-cap-size-space]
     since: "2026-11-17"
   - id: doc.layout.text-outline
-    title: Text with a visible outline (w14 text effects) is drawn as outlined letters, and text with a blurred shadow, glow or reflection as ink
+    title: Text effects (w14) are drawn, an outline, a solid, gradient or empty fill, a shadow, a glow and a reflection; letters with an outline or a blurred effect are ink, the others stay text
     dimension: [fidelity]
     priority: P1
     status: partial
-    paths: [crates/formats/docx/src/read/props.rs, crates/engine/doc/src/props.rs, crates/engine/layout/src/display.rs]
-    gap: Colour modifiers in text effects (lumMod, tint, shade) and gradients beyond their first stop are not applied, and the shadow, glow, reflection and 3-D effects themselves are not drawn (their letters are only drawn as ink).
-    cases: [regressions/issue-text-outline-read, regressions/issue-text-outline-draw, regressions/issue-text-outline-warp, regressions/issue-text-blur-read, regressions/issue-text-blur-draw]
+    paths: [crates/engine/doc/src/text_look.rs, crates/formats/docx/src/read/props.rs, crates/engine/doc/src/props.rs, crates/engine/layout/src/letters.rs, crates/engine/layout/src/display.rs]
+    gap: 3-D effects, dashed outlines and an outline with a gradient (drawn in its first colour) are not drawn. Art text bent to a shape has no shadow, glow or reflection, and vertical text with upright letters neither these nor a gradient. The blur of a reflection is not drawn. No command sets the effects.
+    cases: [regressions/issue-text-outline-read, regressions/issue-text-outline-draw, regressions/issue-text-outline-warp, regressions/issue-text-blur-read, regressions/issue-text-blur-draw, regressions/issue-text-gradient-and-no-fill, regressions/issue-text-shadow-glow-reflection, regressions/issue-text-outline-in-kdoc]
     since: "2026-11-17"
   - id: doc.drawing.picture-adjust
     title: Pictures are drawn with their colour adjustments (brightness, contrast, washout, grey scale, black and white, opacity)

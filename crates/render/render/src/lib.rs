@@ -115,7 +115,10 @@ fn gradient_paint(g: &Gradient, r: kurbo::Rect, opts: &RenderOptions) -> peniko:
     let stops: Vec<peniko::ColorStop> = g
         .stops
         .iter()
-        .map(|s| peniko::ColorStop { offset: (s.pos as f32).clamp(0.0, 1.0), color: color(opts.ink(rgb_of(&s.color)), 1.0).into() })
+        .map(|s| peniko::ColorStop {
+            offset: (s.pos as f32).clamp(0.0, 1.0),
+            color: color(opts.ink(rgb_of(&s.color)), kition_doc_doc::effects::opacity(&s.color)).into(),
+        })
         .collect();
     let c = r.center();
     if g.path.is_some() {

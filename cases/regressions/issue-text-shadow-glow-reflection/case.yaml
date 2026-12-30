@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-text-shadow-glow-reflection
+feature: doc.layout.text-outline
+intent: The shadow, the glow and the reflection a .docx gives letters are drawn behind them, on the screen and in a PDF.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/letters.rs, after a .docx whose art letters had no effects
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_shadow_a_glow_and_a_reflection_are_drawn_behind_the_letters
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_shape_grown_on_all_sides_has_no_hole_along_its_old_edge
+  - cargo-test:
+      package: kition-doc-doc
+      filter: effects_that_draw_nothing_are_none
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-text-outline-in-kdoc
+feature: doc.layout.text-outline
+intent: Letters with an outline or a blurred effect look the same after the document is saved as .kdoc and opened again. The outline was lost.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/doc/src/resolve.rs, a document that holds the effects alone
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-doc
+      filter: the_look_of_letters_comes_from_their_kept_effects
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

@@ -11,6 +11,7 @@ use kition_doc_doc::{Block, Document, Path, StoryRef};
 use kition_doc_fonts::{BezPath, FaceRef};
 use kition_doc_geom::{Rect, Spin};
 
+use crate::letters::Letters;
 use crate::math::MItem;
 use crate::para::{ClKind, LineEnd, ParaLayout};
 use crate::{Page, Placed};
@@ -210,6 +211,20 @@ pub struct DisplayOptions {
     /// The comment ranges that run across paragraphs (found by [`page_display`] for the page it
     /// draws): each comment's id, its story and the paragraphs it starts and ends in.
     pub comment_spans: std::sync::Arc<Vec<(u32, StoryRef, Path, Path)>>,
+    pub letters: LetterLook,
+}
+
+/// How much of the look of letters ([`kition_doc_doc::text_look::TextLook`]) is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LetterLook {
+    #[default]
+    All,
+    /// Not the shadow, glow and reflection behind them: letters that are bent to fill a shape.
+    // Note: bend the effects with the letters if art text with both is reported.
+    Bent,
+    /// Letters in one colour, without effects: letters that are turned one by one.
+    // Note: turn their paths with them if vertical text with effects is reported.
+    Turned,
 }
 
 /// The comment ranges of `doc` that run across paragraphs (tables included): each comment's id,
@@ -255,6 +270,7 @@ impl Default for DisplayOptions {
             gridlines: false,
             revisions: MarkupOptions::default(),
             comment_spans: Default::default(),
+            letters: LetterLook::All,
         }
     }
 }
@@ -569,8 +585,9 @@ impl Together<'_> {
         match it {
             Placed::Warp { rect, warp, spin, .. } => {
                 let mut flat = Vec::new();
+                let opts = DisplayOptions { letters: LetterLook::Bent, ..opts.clone() };
                 for (it, background) in inside.iter().zip(self.backgrounds.iter().skip(1)) {
-                    item(doc, it, opts, alpha, *background, &mut flat);
+                    item(doc, it, &opts, alpha, *background, &mut flat);
                 }
                 let adjust: Vec<(String, f64)> = match warp {
                     Geom::Preset { adjust, .. } => adjust.iter().map(|(k, v)| (k.clone(), *v)).collect(),
@@ -597,9 +614,10 @@ impl Together<'_> {
     /// letters are outlines. Each line's item with its draws.
     pub fn unseen_text(&self, doc: &Document, opts: &DisplayOptions) -> Vec<(&Placed, Vec<Draw>)> {
         let Some((Placed::Warp { rect, spin, .. }, lines)) = self.items.split_first() else { return Vec::new() };
+        let opts = DisplayOptions { letters: LetterLook::Bent, ..opts.clone() };
         let unseen = |it: &Placed| {
             let (mut drawn, mut out) = (Vec::new(), Vec::new());
-            item(doc, it, opts, 0.0, None, &mut drawn);
+            item(doc, it, &opts, 0.0, None, &mut drawn);
             spun(*spin, *rect, glyphs_only(drawn), &mut out);
             out
         };
@@ -624,40 +642,45 @@ fn glyphs_only(draws: Vec<Draw>) -> Vec<Draw> {
 /// outlines filling `rect`, bent by `preset` at its `adjust` values with the warp geometry Kition's kits share.
 /// Underlines, highlights and other marks are left out.
 pub fn warp_draws(flat: &[Draw], rect: Rect, preset: &str, adjust: &[(String, f64)]) -> Vec<Draw> {
-    // Each run's letters with how they are painted: filled in the text's colour, or (outlined
-    // letters, already drawn as paths) with their own fill and outline.
-    let runs: Vec<(Option<Rgb>, Option<(Rgb, f32)>, Vec<BezPath>)> = flat
+    // Each run's letters with how they are painted: filled in the text's colour, or (letters with
+    // a look of their own, already drawn as paths) as they are.
+    let runs: Vec<(Draw, Vec<BezPath>)> = flat
         .iter()
         .filter_map(|d| match d {
-            Draw::Path { segs, fill, stroke, stroke_width, .. } => Some((*fill, stroke.map(|s| (s, *stroke_width)), vec![bez_path(segs)])),
-            _ => glyph_outlines(d).map(|(color, paths)| (Some(color), None, paths)),
+            Draw::Path { segs, .. } => Some((d.clone(), vec![bez_path(segs)])),
+            Draw::Glyphs { alpha, .. } if *alpha <= 0.0 => None,
+            Draw::Glyphs { color, alpha, .. } => Some((filled(Vec::new(), *color, *alpha), glyph_outlines(d)?.1)),
+            _ => None,
         })
         .collect();
-    let ink = runs.iter().flat_map(|(_, _, ps)| ps).map(kurbo::Shape::bounding_box).reduce(|a, b| a.union(b));
+    let ink = runs.iter().flat_map(|(_, ps)| ps).map(kurbo::Shape::bounding_box).reduce(|a, b| a.union(b));
     let Some(ink) = ink.filter(|b| b.width() > 0.0 && b.height() > 0.0) else { return Vec::new() };
     let (w, h) = (f64::from(rect.w).max(1.0), f64::from(rect.h).max(1.0));
     // The ink fills the box, then bends with it.
     let fit = kurbo::Affine::scale_non_uniform(w / ink.width(), h / ink.height()) * kurbo::Affine::translate(-ink.origin().to_vec2());
     let back = kurbo::Affine::translate((f64::from(rect.x), f64::from(rect.y)));
     runs.into_iter()
-        .filter(|(_, _, ps)| !ps.is_empty())
-        .map(|(fill, stroke, paths)| {
-            let mut segs = Vec::new();
-            for p in paths {
-                // A bent path comes back flattened; the plain warp keeps the letters' curves.
-                path_segs(&(back * kition_office_core::warp::warp_path_adj(preset, adjust, w, h, &(fit * &p))), &mut segs);
+        .filter(|(_, ps)| !ps.is_empty())
+        .map(|(mut drawn, paths)| {
+            if let Draw::Path { segs, gradient, .. } = &mut drawn {
+                segs.clear();
+                for p in paths {
+                    // A bent path comes back flattened; the plain warp keeps the letters' curves.
+                    path_segs(&(back * kition_office_core::warp::warp_path_adj(preset, adjust, w, h, &(fit * &p))), segs);
+                }
+                // A gradient runs across the shape the letters fill.
+                if let Some(g) = gradient {
+                    *g = std::sync::Arc::new(PathGradient { gradient: g.gradient.clone(), rect });
+                }
             }
-            Draw::Path {
-                segs,
-                fill,
-                fill_alpha: 1.0,
-                gradient: None,
-                stroke: stroke.map(|s| s.0),
-                stroke_width: stroke.map_or(0.0, |s| s.1),
-                stroke_alpha: 1.0,
-            }
+            drawn
         })
         .collect()
+}
+
+/// A path filled in one colour.
+pub(crate) fn filled(segs: Vec<PathSeg>, color: Rgb, alpha: f32) -> Draw {
+    Draw::Path { segs, fill: Some(color), fill_alpha: alpha, gradient: None, stroke: None, stroke_width: 0.0, stroke_alpha: 1.0 }
 }
 
 /// [`PathSeg`]s as a path.
@@ -677,7 +700,7 @@ fn bez_path(segs: &[PathSeg]) -> BezPath {
 
 /// The outlines of a glyph run's glyphs where they are placed, in page points, with its colour.
 /// `None` for a draw that isn't glyphs.
-fn glyph_outlines(d: &Draw) -> Option<(Rgb, Vec<BezPath>)> {
+pub(crate) fn glyph_outlines(d: &Draw) -> Option<(Rgb, Vec<BezPath>)> {
     let Draw::Glyphs { face, size, horizontal_scale, glyphs, color, synth_italic, .. } = d else { return None };
     let db = kition_doc_fonts::FontDb::global();
     let k = f64::from(*size) / face.upem.max(1.0);
@@ -699,14 +722,18 @@ fn glyph_outlines(d: &Draw) -> Option<(Rgb, Vec<BezPath>)> {
 fn outlined(draws: Vec<Draw>) -> Vec<Draw> {
     draws
         .iter()
-        .filter_map(glyph_outlines)
-        .filter(|(_, paths)| !paths.is_empty())
-        .map(|(color, paths)| {
+        .filter_map(|d| match d {
+            // Unseen letters are not ink.
+            Draw::Glyphs { alpha, .. } if *alpha > 0.0 => glyph_outlines(d).map(|(color, paths)| (color, *alpha, paths)),
+            _ => None,
+        })
+        .filter(|(_, _, paths)| !paths.is_empty())
+        .map(|(color, alpha, paths)| {
             let mut segs = Vec::new();
             for p in paths {
                 path_segs(&p, &mut segs);
             }
-            Draw::Path { segs, fill: Some(color), fill_alpha: 1.0, gradient: None, stroke: None, stroke_width: 0.0, stroke_alpha: 1.0 }
+            filled(segs, color, alpha)
         })
         .collect()
 }
@@ -728,7 +755,7 @@ fn inked(draws: Vec<Draw>) -> Vec<Draw> {
 }
 
 /// A path's elements as [`PathSeg`]s, quadratic curves raised to cubics.
-fn path_segs(path: &BezPath, segs: &mut Vec<PathSeg>) {
+pub(crate) fn path_segs(path: &BezPath, segs: &mut Vec<PathSeg>) {
     let mut last = kurbo::Point::ZERO;
     let f = |q: kurbo::Point| (q.x as f32, q.y as f32);
     for el in path.elements() {
@@ -755,6 +782,22 @@ fn path_segs(path: &BezPath, segs: &mut Vec<PathSeg>) {
     }
 }
 
+/// The box of the text around cluster `k` that has its look and size, on its line: at `x`, with
+/// its baseline at `base`. Spaces at the end of the line are not in it.
+fn look_area(pl: &ParaLayout, line: &crate::para::Line, k: usize, x: f32, base: f32) -> Rect {
+    let style = |k: usize| pl.clusters.get(k).and_then(|c| pl.styles.get(usize::from(c.style)));
+    let Some(st) = style(k).filter(|st| st.rc.look.is_some()) else { return Rect::default() };
+    let same = |k: usize| style(k).is_some_and(|o| o.size == st.size && o.shift == st.shift && o.rc.look == st.rc.look);
+    let start = (line.c0..k).rev().take_while(|k| same(*k)).last().unwrap_or(k);
+    let mut end = (k..line.c1).take_while(|k| same(*k)).last().map_or(k, |k| k + 1);
+    while end == line.c1 && end > k + 1 && pl.clusters.get(end - 1).is_some_and(|c| c.kind != ClKind::Text) {
+        end -= 1;
+    }
+    let (x0, x1) = line.spans(start, end).iter().fold((f32::MAX, f32::MIN), |(a, b), s| (a.min(s.0), b.max(s.1)));
+    let base = base - st.shift - st.row_shift;
+    Rect::new(x + x0, base - st.ascent, (x1 - x0).max(0.0), st.ascent + st.descent)
+}
+
 /// `background`: the shading under a paragraph's lines, for their automatic text colour.
 fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, background: Option<Rgb>, out: &mut Vec<Draw>) {
     match it {
@@ -774,6 +817,8 @@ fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, backgrou
         Placed::Cell { .. } | Placed::Object { .. } | Placed::Warp { .. } | Placed::Flat { .. } | Placed::Clip { .. } => {}
         Placed::Lines { story, path, para, l0, l1, x, y, turn } if turn.is_turned() => {
             let mut items = Vec::new();
+            let upright = *turn == TextDirection::Down && para.upright != crate::para::Upright::None;
+            let opts = &if upright { DisplayOptions { letters: LetterLook::Turned, ..opts.clone() } } else { opts.clone() };
             lines(doc, *story, path, para, *l0, *l1, 0.0, 0.0, opts, alpha, background, &mut items);
             // Link areas are axis-aligned page rectangles: turned text gets none.
             for d in &mut items {
@@ -781,7 +826,7 @@ fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, backgrou
                     *link = None;
                 }
             }
-            if *turn == TextDirection::Down && para.upright != crate::para::Upright::None {
+            if upright {
                 items = upright_east_asian(items);
             }
             out.push(Draw::Turned { x: *x, y: *y, turn: *turn, items });
@@ -943,6 +988,8 @@ fn lines(
                 ranges: Vec::new(),
             });
         }
+        // What is behind the letters: under all of them, over their shading.
+        let (letters_at, mut behind) = (out.len(), Vec::new());
         // Glyph runs grouped by style.
         let mut k = line.c0;
         while k < line.c1 {
@@ -1084,38 +1131,28 @@ fn lines(
                     link: rc.link.clone(),
                     ranges,
                 };
-                match rc.text_outline {
-                    // Outlined letters (a visible `w14:textOutline`) are drawn as outlines:
-                    // filled and stroked, not text.
-                    Some(o) => {
-                        let fill = match o.fill {
-                            None => Some(color),
-                            Some(paint) => paint.map(|p| p.resolve(&pal)),
-                        };
-                        if let Some((_, paths)) = glyph_outlines(&run) {
-                            let mut segs = Vec::new();
-                            for p in paths {
-                                path_segs(&p, &mut segs);
-                            }
-                            out.push(Draw::Path {
-                                segs,
-                                fill,
-                                fill_alpha: alpha,
-                                gradient: None,
-                                stroke: Some(o.stroke.resolve(&pal)),
-                                stroke_width: o.width,
-                                stroke_alpha: alpha,
-                            });
-                        }
+                let letters = Letters {
+                    run,
+                    color,
+                    alpha,
+                    look: rc.look.as_deref().filter(|_| ins.is_none() && del.is_none()),
+                    outline: rc.text_outline,
+                    ink: rc.text_blur,
+                    turned: opts.letters == LetterLook::Turned || set_across.is_some(),
+                    area: look_area(pl, line, run_start, x, base),
+                    palette: &pal,
+                };
+                if opts.letters == LetterLook::All && set_across.is_none() {
+                    letters.draw_behind(&mut behind);
+                }
+                let along = |r: std::ops::Range<usize>| pl.clusters.get(r).unwrap_or(&[]).iter().map(|c| c.adv).sum();
+                match set_across.filter(|_| rc.text_outline.is_none() && !rc.text_blur) {
+                    Some(r) => {
+                        let mut drawn = Vec::new();
+                        letters.draw(&mut drawn);
+                        out.extend(drawn.into_iter().map(|run| across_line(run, x + line.cl_left(run_start).unwrap_or(0.0), along(r.clone()))));
                     }
-                    // Letters with a blurred shadow, glow or reflection are ink, printed as a
-                    // picture (the effects aren't drawn).
-                    None if rc.text_blur => out.extend(outlined(vec![run])),
-                    None if let Some(r) = set_across => {
-                        let along = pl.clusters.get(r.clone()).unwrap_or(&[]).iter().map(|c| c.adv).sum();
-                        out.push(across_line(run, x + line.cl_left(run_start).unwrap_or(0.0), along));
-                    }
-                    None => out.push(run),
+                    None => letters.draw(out),
                 }
             }
             // Decorations across the run (underline skips trailing spaces of the line). Right-to-left
@@ -1165,6 +1202,7 @@ fn lines(
                 }
             }
         }
+        out.splice(letters_at..letters_at, behind);
         // Proofing squiggles.
         for (a, b, grammar) in pl.issues.iter().filter(|_| opts.proofing) {
             if *b <= line.start || *a >= line.stop {

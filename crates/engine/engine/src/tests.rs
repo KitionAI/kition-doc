@@ -4028,3 +4028,20 @@ fn update_table_knows_the_entries_of_a_localized_word_by_their_style_name() {
     run(&mut s, "toc.update", json!({}));
     assert_eq!((body_texts(&s).len(), styles(&s)), before);
 }
+
+/// Letters a file fills with a gradient take the colour they are given; their other effects stay.
+#[test]
+fn a_colour_replaces_the_gradient_of_letters() {
+    use kition_doc_doc::props::CharProps;
+    let fill = |color: &str| format!(r#"<w14:textFill><w14:solidFill><w14:srgbClr w14:val="{color}"/></w14:solidFill></w14:textFill>"#);
+    let glow = r#"<w14:glow w14:rad="63500"><w14:srgbClr w14:val="FF0000"/></w14:glow>"#;
+    let mut s = s();
+    let look = CharProps { text_effects: Some(format!("{glow}{}", fill("00FF00"))), ..Default::default() };
+    s.doc.body = vec![kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text("letters", look))];
+    run(&mut s, "edit.selectAll", json!({}));
+    run(&mut s, "format.color", json!({"color": "#0000FF"}));
+    let p = s.doc.para(StoryRef::Body, &kition_doc_doc::Path::top(0)).expect("the paragraph");
+    let props = p.props_of_char(0);
+    assert_eq!(props.text_effects.as_deref(), Some(glow));
+    assert_eq!(props.color, Some(kition_doc_doc::Rgb(0, 0, 255).into()));
+}

@@ -1,5 +1,9 @@
 //! What an exported page draws: its paths, where they are and with what they are painted.
 
+use hayro_interpret::font::Glyph;
+use hayro_interpret::{
+    BlendMode, ClipPath, Context, Device, GlyphDrawMode, Image, InterpreterCache, InterpreterSettings, Paint, PathDrawMode, SoftMask, interpret_page,
+};
 use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, solid_line};
 use kition_doc_doc::para::{Anchor, Float, InlineObject, Wrap};
 use kition_doc_doc::{CharProps, Document, Paragraph, PartKind, Pos, Rgb, StoryRef, para_block};
@@ -29,38 +33,35 @@ impl Seen {
     }
 }
 
+fn color(paint: &Paint<'_>) -> Option<[u8; 4]> {
+    match paint {
+        Paint::Color(c) => Some(c.to_rgba().to_rgba8()),
+        Paint::Pattern(_) => None,
+    }
+}
+
+impl Device<'_> for Seen {
+    fn set_soft_mask(&mut self, _: Option<SoftMask<'_>>) {}
+    fn set_blend_mode(&mut self, _: BlendMode) {}
+    fn draw_path(&mut self, path: &BezPath, at: Affine, paint: &Paint<'_>, mode: &PathDrawMode) {
+        self.paths.push(Drawn { path: at * path.clone(), stroked: matches!(mode, PathDrawMode::Stroke(_)), color: color(paint) });
+    }
+    fn push_clip_path(&mut self, _: &ClipPath) {}
+    fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'_>>, _: BlendMode) {}
+    fn draw_glyph(&mut self, g: &Glyph<'_>, _: Affine, _: Affine, paint: &Paint<'_>, _: &GlyphDrawMode) {
+        let text = match g.as_unicode() {
+            Some(hayro_cmap::BfString::Char(c)) => c.to_string(),
+            Some(hayro_cmap::BfString::String(s)) => s,
+            None => '\u{FFFD}'.to_string(),
+        };
+        self.text.push((text, color(paint)));
+    }
+    fn draw_image(&mut self, _: Image<'_, '_>, _: Affine) {}
+    fn pop_clip_path(&mut self) {}
+    fn pop_transparency_group(&mut self) {}
+}
+
 fn seen(d: &Document) -> Seen {
-    use hayro_interpret::font::Glyph;
-    use hayro_interpret::{
-        BlendMode, ClipPath, Context, Device, GlyphDrawMode, Image, InterpreterCache, InterpreterSettings, Paint, PathDrawMode, SoftMask,
-        interpret_page,
-    };
-    fn color(paint: &Paint<'_>) -> Option<[u8; 4]> {
-        match paint {
-            Paint::Color(c) => Some(c.to_rgba().to_rgba8()),
-            Paint::Pattern(_) => None,
-        }
-    }
-    impl Device<'_> for Seen {
-        fn set_soft_mask(&mut self, _: Option<SoftMask<'_>>) {}
-        fn set_blend_mode(&mut self, _: BlendMode) {}
-        fn draw_path(&mut self, path: &BezPath, at: Affine, paint: &Paint<'_>, mode: &PathDrawMode) {
-            self.paths.push(Drawn { path: at * path.clone(), stroked: matches!(mode, PathDrawMode::Stroke(_)), color: color(paint) });
-        }
-        fn push_clip_path(&mut self, _: &ClipPath) {}
-        fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'_>>, _: BlendMode) {}
-        fn draw_glyph(&mut self, g: &Glyph<'_>, _: Affine, _: Affine, paint: &Paint<'_>, _: &GlyphDrawMode) {
-            let text = match g.as_unicode() {
-                Some(hayro_cmap::BfString::Char(c)) => c.to_string(),
-                Some(hayro_cmap::BfString::String(s)) => s,
-                None => '\u{FFFD}'.to_string(),
-            };
-            self.text.push((text, color(paint)));
-        }
-        fn draw_image(&mut self, _: Image<'_, '_>, _: Affine) {}
-        fn pop_clip_path(&mut self) {}
-        fn pop_transparency_group(&mut self) {}
-    }
     let pdf = hayro_syntax::Pdf::new(export(d, &PdfOptions::default()).expect("exported")).expect("a PDF");
     let cache = InterpreterCache::new();
     // A PDF page counts up from its bottom left corner.
@@ -169,4 +170,29 @@ fn automatic_text_on_dark_shading_is_white_in_a_file() {
     let page = seen(&d);
     assert_eq!(color("plain", &page), Some([0, 0, 0, 255]));
     assert_eq!(color("dark", &page), Some([255, 255, 255, 255]));
+}
+
+/// Letters painted with a gradient, or not filled at all, are still found and copied in a file.
+#[test]
+fn letters_with_a_gradient_or_no_fill_are_text_in_a_file() {
+    let page = |fill: &str| {
+        let effects = Some(format!("<w14:textFill>{fill}</w14:textFill>"));
+        let mut d = Document::from_text("Body");
+        d.body.push(para_block(Paragraph::with_text("HOLD", CharProps { text_effects: effects, size: Some(40.0), ..Default::default() })));
+        seen(&d)
+    };
+    let stop = |pos: u32, rgb: &str| format!(r#"<w14:gs w14:pos="{pos}"><w14:srgbClr w14:val="{rgb}"/></w14:gs>"#);
+    let gradient = format!(
+        r#"<w14:gradFill><w14:gsLst>{}{}</w14:gsLst><w14:lin w14:ang="5400000"/></w14:gradFill>"#,
+        stop(0, "FF0000"),
+        stop(100_000, "0000FF")
+    );
+    for (fill, painted) in [(gradient.as_str(), 1), ("<w14:noFill/>", 0)] {
+        let page = page(fill);
+        assert_eq!(page.paths.iter().filter(|p| p.color.is_none() && !p.stroked).count(), painted, "{fill}: letters painted with a gradient");
+        let words = page.words();
+        assert!(words.contains("HOLD"), "{fill}: {words}");
+        let alphas: Vec<_> = page.text.iter().filter(|(t, _)| "HOLD".contains(t.as_str())).filter_map(|(_, c)| c.map(|c| c[3])).collect();
+        assert_eq!(alphas, [0; 4], "{fill}");
+    }
 }
