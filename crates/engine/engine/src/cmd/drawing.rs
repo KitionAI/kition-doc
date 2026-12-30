@@ -947,6 +947,11 @@ pub(super) fn rgb_of(c: &dm::Color, property: &str) -> Result<Rgb, DrawingError>
 }
 
 fn insert(s: &mut Session, v: &Value) -> CmdResult {
+    // A document's table is a block of its text, no drawing object.
+    if v.get("kind").and_then(Value::as_str) == Some("table") {
+        let form = r#"a table in a document is table.insert {"cells": [["Region", "Sales"], ["North", "1.2M"]]}"#;
+        return Err(fail("drawing.insert", DrawingError::unsupported("kind", form)));
+    }
     let DrawingOp::Insert(o) = DrawingOp::parse("drawing.insert", v).map_err(|e| fail("drawing.insert", e))? else {
         return Err(CmdError::Params("drawing.insert: not an insert".into()));
     };
@@ -978,13 +983,7 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
             dm::ObjectKind::TextBox => (144.0, 72.0),
             // A new one is 6 by 3.5 inches, narrowed to fit the column later by layout.
             dm::ObjectKind::Chart => (432.0, 252.0),
-            dm::ObjectKind::Shape | dm::ObjectKind::Ink | dm::ObjectKind::Group | dm::ObjectKind::Picture => (108.0, 72.0),
-            dm::ObjectKind::Table => {
-                return Err(fail(
-                    "drawing.insert",
-                    DrawingError::unsupported("kind", "a table in a document is table.insert {rows, columns, cells}"),
-                ));
-            }
+            dm::ObjectKind::Shape | dm::ObjectKind::Ink | dm::ObjectKind::Group | dm::ObjectKind::Picture | dm::ObjectKind::Table => (108.0, 72.0),
         }
     };
     if o.kind == dm::ObjectKind::Ink {

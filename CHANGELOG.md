@@ -12,6 +12,7 @@
   text box alone while text boxes do not count.
 - A scatter chart's trendline ends at the sides of the plot, and a scatter plot on a chart's second axes is drawn along
   its own X axis.
+- `drawing.insert` of kind `table` names `table.insert`, which puts a table in the document's text.
 
 ## 0.2.2026122913
 

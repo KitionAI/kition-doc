@@ -139,7 +139,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `fill` object, the fill as drawing.describe reads it: {"color": {"rgb": "#1F6F54"}}, {"gradient": {"stops": [{"position", "color"}], "angle"?}}, {"pattern": {"preset", "fg", "bg"}}, {"background": true} or {"none": true}
   - `frame` object, {x,y,width,height,rotation?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret); points on page "placement.page"; without x/y the object goes in line at the caret
   - `geometry` object, {"preset", "adjust"?}
-  - `kind` string, one of `shape` | `textBox` | `chart` | `picture`
+  - `kind` string, one of `shape` | `textBox` | `chart` | `picture`, a table is text of the document: table.insert {"cells": [["Region", "Sales"], ["North", "1.2M"]]}
   - `page` integer, read by the command beside its listed parameters
   - `picture` object, kind picture: the image file to insert
   - `placement` object, the page's id, from 1

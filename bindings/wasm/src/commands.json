@@ -1851,6 +1851,11 @@
  "drawing.insert": {
   "description": "Inserts a drawing object (shape, text box, chart, or a picture from an image file of the workspace) with geometry, a frame in page points, placement, fill, stroke and text; answers its id.",
   "params": {
+   "kind": {
+    "type": "string",
+    "enum": ["shape", "textBox", "chart", "picture"],
+    "description": "a table is text of the document: table.insert {\"cells\": [[\"Region\", \"Sales\"], [\"North\", \"1.2M\"]]}"
+   },
    "fill": {
     "type": "object",
     "additionalProperties": true,

@@ -543,3 +543,25 @@ fn an_anchor_given_back_is_the_place_it_came_from() {
     agent(&mut doc, "comment.move", json!({ "id": made["id"], "anchor": listed }));
     assert_eq!(at(&mut doc, &made["id"])["ids"], second["ids"], "and back, as comment.list answered it");
 }
+
+/// A table is text of the document. Asked for as a drawing object, with a frame or without one and with
+/// its cells or without them, it is refused, an agent told the call that makes one; nothing is put in.
+#[test]
+fn a_table_asked_for_as_a_drawing_is_refused() {
+    let mut doc = written(&["Alpha beta."]);
+    let id = ids(&doc)[0].clone();
+    agent(&mut doc, "select.range", caret(&id, 5));
+    let before = doc.save(None).unwrap();
+    let (cells, frame) = (json!({ "cells": [["Region", "Sales"], ["North", "1.2M"]] }), json!({ "x": 72, "y": 300, "width": 200, "height": 60 }));
+    for params in [
+        json!({ "kind": "table" }),
+        json!({ "kind": "table", "frame": frame }),
+        json!({ "kind": "table", "table": cells }),
+        json!({ "kind": "table", "table": cells, "frame": frame }),
+    ] {
+        let refused = doc.execute_as("drawing.insert", params.clone(), &Origin::agent("agent:test")).unwrap_err();
+        assert!(refused.contains(r#"table.insert {"cells": "#), "{params}: {refused}");
+        assert!(doc.execute_as("drawing.insert", params.clone(), &Origin::person("person:local")).is_err(), "{params}");
+        assert!(doc.save(None).unwrap() == before, "{params}: the file changed");
+    }
+}

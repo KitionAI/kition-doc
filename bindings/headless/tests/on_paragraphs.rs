@@ -290,6 +290,25 @@ async fn a_table_goes_after_the_paragraph_it_is_inserted_on() {
     ws.close().await;
 }
 
+/// It is not drawn: `drawing.insert` of kind table names `table.insert`, and the file stays as it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_table_is_not_drawn_on_the_paragraph_it_is_asked_for_on() {
+    let ws = Workspace::new().await;
+    let (named, before) = (ws.blocks().await[1]["id"].clone(), std::fs::read(ws.root.join(ws.file())).unwrap());
+    let (cells, frame) = (json!({ "cells": [["Region", "Sales"], ["North", "1.2M"]] }), json!({ "x": 72, "y": 300, "width": 200, "height": 60 }));
+    for params in [
+        json!({ "kind": "table" }),
+        json!({ "kind": "table", "frame": frame }),
+        json!({ "kind": "table", "table": cells }),
+        json!({ "kind": "table", "table": cells, "frame": frame }),
+    ] {
+        let refused = ws.run("drawing.insert", params.clone(), json!([named])).await.unwrap_err();
+        assert!(refused.contains(r#"table.insert {"cells": "#), "{params}: {refused}");
+        assert!(std::fs::read(ws.root.join(ws.file())).unwrap() == before, "{params}: the file changed");
+    }
+    ws.close().await;
+}
+
 /// So does every other command that puts something new in the document: the text of the paragraph
 /// (or paragraphs) `on` names stays, and what is new comes after it.
 #[tokio::test(flavor = "multi_thread")]

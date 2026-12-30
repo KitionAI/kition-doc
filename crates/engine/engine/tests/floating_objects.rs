@@ -97,6 +97,25 @@ fn drawing_insert_takes_the_wrap_it_is_given() {
     assert_eq!(s.doc.shapes().len(), before);
 }
 
+/// A document's table is text, not a drawing object: `drawing.insert` names the command that makes one,
+/// with or without a frame and the cells, and puts nothing in.
+#[test]
+fn a_table_is_not_drawn() {
+    let cells = json!({ "cells": [["Region", "Sales"], ["North", "1.2M"]] });
+    let mut s = columns(1);
+    let before = s.doc.clone();
+    for params in [
+        json!({ "kind": "table" }),
+        json!({ "kind": "table", "table": cells }),
+        json!({ "kind": "table", "table": cells, "frame": { "width": 200, "height": 60 } }),
+        json!({ "kind": "table", "table": cells, "frame": { "x": 72, "y": 300, "width": 200, "height": 60 }, "placement": { "page": "page:1" } }),
+    ] {
+        let refused = s.run("drawing.insert", &params).map_or_else(|error| error.to_string(), |made| panic!("{params}: {made}"));
+        assert!(refused.contains(r#"table.insert {"cells": "#), "{params}: {refused}");
+        assert!(s.doc == before, "{params}: the document changed");
+    }
+}
+
 #[test]
 fn dashed_outlines_are_drawn_and_saved() {
     let mut s = Session::new(Document::new());
