@@ -840,3 +840,31 @@ fn a_comments_place_is_checked_before_its_words() {
     assert_eq!((&listed["range"], &listed["quote"]), (&range(4, 13), &json!("abc again")), "{listed}");
     assert_ne!(listed["ids"], whole["ids"], "{listed}");
 }
+
+/// Text goes where `text.move` says as `select.range` says a position: a paragraph by its id. An agent
+/// names it no other way; a person's editor counts blocks too.
+#[test]
+fn text_goes_to_a_paragraph_named_by_its_id() {
+    let mut doc = written(&["Alpha beta.", "Gamma.", "Delta."]);
+    let [first, second] = [0, 1].map(|i| ids(&doc)[i].clone());
+    let select = |doc: &mut DocDocument| {
+        agent(doc, "select.range", json!({ "anchor": { "para": first, "off": 5 }, "focus": { "para": first, "off": 10 } }));
+    };
+    let before = texts(&doc);
+    for to in [json!({ "block": 1, "off": 5 }), json!({ "story": "body", "path": [1], "off": 5 }), json!({ "para": second, "block": 1, "off": 5 })] {
+        select(&mut doc);
+        let refused = doc.execute_as("text.move", json!({ "to": to }), &Origin::agent("agent:test"));
+        let refused = refused.map_or_else(|error| error, |done| panic!("{to}: {done}"));
+        assert!(refused.contains("names its paragraph by id"), "{to}: {refused}");
+        assert_eq!(texts(&doc), before, "{to}");
+    }
+    select(&mut doc);
+    let refused = doc.execute_as("text.move", json!({ "to": { "para": "para:00000001", "off": 0 } }), &Origin::agent("agent:test")).unwrap_err();
+    assert!(refused.contains("which the document does not have"), "{refused}");
+    agent(&mut doc, "text.move", json!({ "to": { "para": second, "off": 5 } }));
+    assert_eq!(texts(&doc), ["Alpha.", "Gamma beta.", "Delta."]);
+    doc.execute("text.move", json!({ "to": { "block": 2, "off": 5 } })).unwrap();
+    assert_eq!(texts(&doc), ["Alpha.", "Gamma.", "Delta beta."]);
+    doc.execute("text.move", json!({ "to": { "para": first, "off": 5 }, "copy": true })).unwrap();
+    assert_eq!(texts(&doc), ["Alpha beta.", "Gamma.", "Delta beta."]);
+}

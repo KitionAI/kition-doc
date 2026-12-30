@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-move-text-by-paragraph-id
+feature: doc.agent.act
+intent: >-
+  text.move takes the place its text goes to as select.range takes a position, a paragraph by its id.
+  An agent that counts blocks or gives a path is refused with the form to write, and the text stays.
+  The editor counts blocks too.
+layer: gate
+source:
+  kind: issue
+  from: Text moved to a paragraph by its id (2026-12-29)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: text_goes_to_a_paragraph_named_by_its_id }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-29"

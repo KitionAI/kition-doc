@@ -375,6 +375,7 @@ fn positions(command: &str) -> &'static [&'static str] {
     match command {
         "select.range" | "select.column" => &["anchor", "focus"],
         "spelling.suggestions" | "equation.edit" => &["pos"],
+        "text.move" => &["to"],
         _ => &[],
     }
 }

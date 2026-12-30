@@ -26,6 +26,7 @@
 - `drawing.format` sets how text wraps around a chart. Effects are refused, as a chart takes none.
 - `drawing.format` with another page in its `placement` says how an object goes there: with the character that anchors it,
   cut and pasted in a paragraph of that page.
+- An agent says where `text.move` puts the text as it says any place: by the paragraph's id, `{"para", "off"}`.
 - A comment on a picture alone stays on it when its anchor is given back, and so does one on words beside a picture, also
   in paragraphs that were joined.
 - After a refused command, objects are placed on the pages of the document as it is.
