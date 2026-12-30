@@ -7,14 +7,13 @@ use kition_office_core::preset::Geometry;
 use crate::drawing::Geom;
 
 /// The outline of a shape of geometry `geom` filling the box at (`x`, `y`) sized `w` × `h`, page
-/// points. `None` for custom paths, which are drawn from themselves, for the plain `line` preset
-/// (drawn from corner to corner), and for a box that is not finite.
+/// points. `None` for custom paths, which are drawn from themselves, and for a box that is not
+/// finite.
 pub fn shape_outline(geom: &Geom, x: f64, y: f64, w: f64, h: f64) -> Option<BezPath> {
     if !(x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite()) {
         return None;
     }
     let name = match geom {
-        Geom::Preset { preset, adjust } if preset == "line" && adjust.is_empty() => return None,
         Geom::Preset { preset, .. } if !preset.is_empty() => preset.as_str(),
         Geom::Preset { .. } => "rect",
         Geom::Custom { .. } => return None,
@@ -56,7 +55,7 @@ mod tests {
         // A preset with a guide given and one not: the other takes its default.
         let arrow = Geom::Preset { preset: "rightArrow".into(), adjust: [("adj2".to_string(), 20000.0)].into_iter().collect() };
         assert!(shape_outline(&arrow, 0.0, 0.0, 100.0, 40.0).is_some());
-        assert!(shape_outline(&Geom::preset("line"), 0.0, 0.0, 10.0, 10.0).is_none());
+        assert!(shape_outline(&Geom::preset("line"), 0.0, 0.0, 10.0, 10.0).is_some());
         assert!(shape_outline(&Geom::preset("ellipse"), f64::NAN, 0.0, 10.0, 10.0).is_none());
         // An unknown preset falls back to the frame.
         assert!(shape_outline(&Geom::preset("noSuchShape"), 0.0, 0.0, 10.0, 10.0).is_some());
