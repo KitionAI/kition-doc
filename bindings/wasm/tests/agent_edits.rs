@@ -650,3 +650,18 @@ fn a_comments_place_given_back_later_is_found_by_its_words() {
     let refused = doc.execute_as("comment.move", json!({ "anchor": anchor, "id": made["id"] }), &Origin::agent("agent:test")).unwrap_err();
     assert!(refused.contains("does not have its `quote`") && refused.contains("has 4 characters"), "{refused}");
 }
+
+/// The page a new object goes to is its placement's. `page` beside it, which the command does not
+/// read, is refused, and nothing is put in.
+#[test]
+fn a_new_object_takes_its_page_from_its_placement() {
+    let mut doc = written(&["Alpha beta."]);
+    let id = ids(&doc)[0].clone();
+    agent(&mut doc, "select.range", caret(&id, 5));
+    let kept = doc.execute("drawing.describe", json!({})).unwrap();
+    for who in [Origin::agent("agent:test"), Origin::person("person:local")] {
+        let refused = doc.execute_as("drawing.insert", json!({ "kind": "shape", "page": 2 }), &who).unwrap_err();
+        assert!(refused.contains("no parameter `page`") && refused.contains("placement"), "{refused}");
+        assert_eq!(doc.execute("drawing.describe", json!({})).unwrap(), kept);
+    }
+}

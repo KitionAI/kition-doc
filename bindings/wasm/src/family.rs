@@ -1029,6 +1029,10 @@ fn layout_paragraphs(
         }
         LayoutRead::Caret => id(b.story, &b.path).into_iter().collect(),
     };
+    // A new object goes in at the caret when that is on the page it names, and on the page's text else.
+    if command == "drawing.insert" {
+        out.extend(id(b.story, &b.path));
+    }
     let moving = matches!(command, "drawing.connect" | "drawing.group" | "arrange.group")
         || (command == "drawing.transform" && ["/dx", "/dy", "/frame/x", "/frame/y"].iter().any(|at| params.pointer(at).is_some()))
         || (command == "arrange.bounds" && ["/frame/x", "/frame/y"].iter().any(|at| params.pointer(at).is_some()))
@@ -1079,6 +1083,12 @@ fn hold_paragraph(doc: &Document, pos: &kition_doc_engine::doc::Pos, fields: &[&
     }
 }
 
+/// Whether `drawing.insert` puts its object somewhere of its own, not only in line at the caret: at an
+/// `x` or `y`, or on the page `placement.page` names.
+fn places_object(params: &Value) -> bool {
+    ["/frame/x", "/frame/y", "/placement/page"].iter().any(|at| params.pointer(at).is_some())
+}
+
 /// Movement resolves its destination after inserting/resizing the drawing. Project only these
 /// document-local commands so the premise names that resulting anchor, including reflow.
 fn drawing_destinations(
@@ -1089,7 +1099,7 @@ fn drawing_destinations(
     b: &kition_doc_engine::doc::Pos,
 ) -> Vec<kition_doc_engine::doc::Pos> {
     let moves = match command {
-        "drawing.insert" => params.get("frame").is_some_and(|frame| frame.get("x").is_some() || frame.get("y").is_some()),
+        "drawing.insert" => places_object(params),
         "drawing.transform" => ["dx", "dy", "x", "y"].iter().any(|key| params.get(*key).is_some()),
         "drawing.connect" => true,
         "ink.stroke" | "drawing.ink" => true,
@@ -1381,9 +1391,7 @@ impl DocDocument {
         }
         if matches!(command, "drawing.arrange" | "drawing.connect" | "drawing.reconnect" | "drawing.transform" | "drawing.format")
             || (command == "drawing.insert"
-                && params
-                    .get("frame")
-                    .is_some_and(|f| params.get("kind").and_then(Value::as_str) != Some("chart") || f.get("x").is_some() || f.get("y").is_some()))
+                && (places_object(params) || params.get("frame").is_some() && params.get("kind").and_then(Value::as_str) != Some("chart")))
         {
             under.premises.push(Premise::on(ROOT).fields(["~drawingFrames"]).positions(Vec::<String>::new()));
         }

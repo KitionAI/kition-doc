@@ -15,6 +15,8 @@
 - `drawing.insert` of kind `table` names `table.insert`, which puts a table in the document's text.
 - The place a comment is given is the text it says: whole paragraphs, or a range with both ends within them. Any other is
   refused with the form to write. An anchor that `comment.list` answered is still found by its words.
+- Charts and pictures go to the page `placement.page` names, as shapes and text boxes do, also without a place on it. A
+  page the document does not have is refused.
 
 ## 0.2.2026122913
 

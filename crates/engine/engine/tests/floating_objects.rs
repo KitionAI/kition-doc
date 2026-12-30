@@ -116,6 +116,128 @@ fn a_table_is_not_drawn() {
     }
 }
 
+/// Three pages parted by page breaks, and pages that text flows over: each with the caret at the start.
+fn pages() -> [Session; 2] {
+    let mut parted = Session::new(Document::new());
+    for page in 1..=3 {
+        if page > 1 {
+            parted.run("page.break", &json!({})).unwrap();
+        }
+        parted.run("text.insert", &json!({ "text": format!("Page {page}.") })).unwrap();
+    }
+    [parted, columns(60)].map(|mut s| {
+        s.sel = Selection::caret(s.doc.start_of(kition_doc_engine::doc::StoryRef::Body));
+        s
+    })
+}
+
+/// The four kinds of `drawing.insert`, the picture's file in a folder that goes with the answer.
+fn kinds(test: &str) -> (Folder, [Value; 4]) {
+    let folder = Folder(std::env::temp_dir().join(format!("kition-doc-{test}-{}", std::process::id())));
+    std::fs::create_dir_all(&folder.0).unwrap();
+    let path = folder.0.join("square.png");
+    image::RgbaImage::from_pixel(40, 40, image::Rgba([200, 30, 30, 255])).save(&path).unwrap();
+    let picture = json!({ "kind": "picture", "picture": { "path": path.to_string_lossy() } });
+    (folder, [json!({ "kind": "shape" }), json!({ "kind": "textBox", "text": "Box" }), json!({ "kind": "chart" }), picture])
+}
+
+struct Folder(std::path::PathBuf);
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// `kind`'s parameters with a page and, when there is one, a frame.
+fn on_page(kind: &Value, page: &Value, frame: &Value) -> Value {
+    let mut params = kind.clone();
+    params["placement"] = json!({ "page": page });
+    if !frame.is_null() {
+        params["frame"] = frame.clone();
+    }
+    params
+}
+
+/// Every kind of object goes to the page `placement.page` names, the caret on another one: at its `x`
+/// and `y`, or on the page's text without them; and it is there when the document is opened again.
+#[test]
+fn a_new_object_goes_to_the_page_it_names() {
+    let (_folder, kinds) = kinds("page-named");
+    for start in pages() {
+        let mut start = start;
+        let last = start.layout().pages.len();
+        assert!(last > 2, "{last} pages");
+        for (kind, page) in kinds.iter().flat_map(|kind| [(kind, 2), (kind, last)]) {
+            let page = json!(format!("page:{page}"));
+            for frame in [
+                Value::Null,
+                json!({ "width": 120, "height": 60 }),
+                json!({ "x": 150, "y": 200, "width": 120, "height": 60 }),
+                json!({ "x": 90, "y": 500, "width": 200, "height": 100 }),
+            ] {
+                let params = on_page(kind, &page, &frame);
+                let mut s = Session::new(start.doc.clone());
+                s.sel = start.sel.clone();
+                let id = s.run("drawing.insert", &params).unwrap()["id"].clone();
+                let made = s.run("drawing.describe", &json!({ "ids": [id] })).unwrap()["objects"][0].clone();
+                assert_eq!(made["placement"]["page"], page, "{params}: {made}");
+                for (member, value) in frame.as_object().into_iter().flatten() {
+                    assert_eq!(made["frame"][member].as_f64(), value.as_f64(), "{params}: {made}");
+                }
+                let bytes = io::save_bytes("page.docx", &s.doc).unwrap();
+                let again = describe_all(&mut Session::new(io::open_bytes("page.docx", &bytes).unwrap()));
+                assert_eq!(again["objects"][0]["placement"]["page"], page, "{params}, opened again: {again}");
+            }
+        }
+    }
+}
+
+/// With the caret on the page it names, an object without a place goes in line there, as it does with
+/// no page named.
+#[test]
+fn an_object_goes_in_line_at_the_caret_on_the_page_it_names() {
+    let (_folder, kinds) = kinds("page-of-the-caret");
+    for start in pages() {
+        for kind in &kinds {
+            let mut named = Session::new(start.doc.clone());
+            named.sel = start.sel.clone();
+            let mut plain = Session::new(start.doc.clone());
+            plain.sel = start.sel.clone();
+            named.run("drawing.insert", &on_page(kind, &json!("page:1"), &Value::Null)).unwrap();
+            plain.run("drawing.insert", kind).unwrap();
+            let made = describe_all(&mut named);
+            assert_eq!(made["objects"][0]["placement"]["kind"], "inline", "{kind}: {made}");
+            assert_eq!(made, describe_all(&mut plain), "{kind}");
+        }
+    }
+}
+
+/// A page the document does not have is refused by the name it was given, and so is one that is no
+/// page's id: no kind of object is put in.
+#[test]
+fn no_object_goes_in_without_the_page_it_names() {
+    let (_folder, kinds) = kinds("page-missing");
+    let [mut s, _] = pages();
+    let before = (s.doc.clone(), s.sel.clone());
+    for kind in &kinds {
+        for frame in [Value::Null, json!({ "width": 120, "height": 60 }), json!({ "x": 150, "y": 200, "width": 120, "height": 60 })] {
+            for (page, why) in [
+                (json!("page:99"), "`placement.page` is page:99, and the document's last page is page:3"),
+                (json!("page:4"), "`placement.page` is page:4, and the document's last page is page:3"),
+                (json!("page:0"), "page:<n>"),
+                (json!(2), "page:<n>"),
+                (Value::Null, "page:<n>"),
+            ] {
+                let params = on_page(kind, &page, &frame);
+                let refused = s.run("drawing.insert", &params).map_or_else(|error| error.to_string(), |made| panic!("{params}: {made}"));
+                assert!(refused.contains(why), "{params}: {refused}");
+                assert!((&s.doc, &s.sel) == (&before.0, &before.1), "{params}: the document or the selection changed");
+            }
+        }
+    }
+}
+
 #[test]
 fn dashed_outlines_are_drawn_and_saved() {
     let mut s = Session::new(Document::new());

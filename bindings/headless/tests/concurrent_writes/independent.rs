@@ -1890,6 +1890,49 @@ async fn a_drawing_insert_rests_on_its_destination_text() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Sent to a page without a place on it, a new object rests on the text it is anchored to there.
+#[tokio::test]
+async fn a_drawing_insert_rests_on_the_text_of_the_page_it_names() {
+    let paged = || {
+        let mut doc = document();
+        doc.execute("caret.set", json!({ "pos": { "block": 3, "off": 0 } })).unwrap();
+        doc.execute("page.break", json!({})).unwrap();
+        doc.execute("caret.set", json!({ "pos": { "block": 0, "off": 0 } })).unwrap();
+        doc
+    };
+    let params = json!({ "kind": "chart", "placement": { "page": "page:2" } });
+    let mut doc = paged();
+    doc.execute("drawing.insert", params.clone()).unwrap();
+    let destination = doc.execute("file.selection", json!({})).unwrap()["anchor"]["path"][0].as_u64().unwrap();
+    assert!(destination >= 3, "{destination}");
+    let bytes = paged().save(None).unwrap();
+    for outside in [false, true] {
+        for relevant in [true, false] {
+            let f = Fixture::with(Guard::Premise, &bytes);
+            let basis = f.basis().await;
+            let at = json!({ "block": destination, "off": 0 });
+            let end = json!({ "block": destination, "off": 1 });
+            let steps = if relevant {
+                vec![("select.range", json!({ "anchor": at, "focus": end })), ("format.underline", json!({}))]
+            } else {
+                vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
+            };
+            if outside {
+                f.colleague(&steps);
+            } else {
+                same_server(&f, &steps).await;
+            }
+            let result = f.run(Some(basis), json!([by_index(0, 0, 0), { "command": "drawing.insert", "params": params }])).await;
+            if relevant {
+                conflict(&result.unwrap_err(), "changed");
+            } else {
+                result.unwrap();
+            }
+            f.close().await;
+        }
+    }
+}
+
 #[tokio::test]
 async fn an_eraser_rests_on_the_ink_geometry_even_when_a_hit_disappears() {
     let mut doc = document();

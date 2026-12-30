@@ -289,10 +289,12 @@ ratios are from 0 to 1 (`view.zoom` takes `zoom`, 1 is 100%). A drawing object's
 `drawing.describe` gives (`fill`, `stroke`, `effects`, `geometry`, `text`, and `frame` as
 `{x, y, width, height, rotation?, flipH?, flipV?}` in points and degrees; a turn is
 `drawing.transform {"ids", "rotateBy"}` or `{"ids", "frame": {"rotation"}}`); `placement.page` is the
-page's id (`page:2`), as every page an answer names is. Four sides are named: `{"left", "top",
-"right", "bottom"}` (a table's `cellInsets`, a section's `margins`). A width is points or
-`{"share": 0.5}` (a table's of the text column), a row's height `{"points"}` or `{"atLeast"}`; a
-section's page is `pageSize {"width", "height"}` and `orientation`.
+page's id (`page:2`), as every page an answer names is, and one the document has: a new object goes
+to that page, without `x` and `y` in line at the caret when it is there, else at the top left of the
+page's text. Four sides are named: `{"left", "top", "right", "bottom"}` (a table's `cellInsets`, a
+section's `margins`). A width is points or `{"share": 0.5}` (a table's of the text column), a row's
+height `{"points"}` or `{"atLeast"}`; a section's page is `pageSize {"width", "height"}` and
+`orientation`.
 
 ## Pitfalls
 
