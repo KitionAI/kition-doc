@@ -1108,7 +1108,7 @@ fn drawing_destinations(
     if !moves {
         return Vec::new();
     }
-    let mut projected = kition_doc_engine::Session::new(session.doc.clone());
+    let mut projected = session.beside();
     projected.sel = kition_doc_engine::Selection { anchor: a.clone(), focus: b.clone() };
     projected.view = session.view.clone();
     projected.pending = session.pending.clone();

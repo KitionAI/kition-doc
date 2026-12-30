@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-chart-wrap
+feature: doc.drawing.objects
+intent: >-
+  drawing.format sets how text wraps around a chart, one in line too, which keeps its size, and the
+  wrap is there when the file is opened again. Effects on a chart are refused, with a wrap beside them
+  too, and the chart stays as it was.
+layer: gate
+source:
+  kind: issue
+  from: Text around a chart (2026-12-29)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: floating_objects, filter: a_chart_is_wrapped_as_a_shape_is }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-29"

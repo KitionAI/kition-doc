@@ -972,15 +972,29 @@ impl NamedPage {
     }
 
     /// Sends `object`, as it went in, to this page: at the place it was given (`placed`), else at
-    /// the corner of the page's text, unless it went in on the page. Answers whether it moves.
+    /// the corner of the page's text, unless it is in line at the caret there. Answers whether it moves.
     fn send(&self, object: &mut DrawingObject, placed: bool) -> bool {
-        let there = !self.elsewhere && object.placement.extra.get("page").and_then(Value::as_str) == Some(self.id.as_str());
         object.placement.extra.insert("page".into(), json!(self.id));
-        if !placed && !there {
+        if !placed && self.elsewhere {
             (object.frame.x, object.frame.y) = self.corner;
         }
-        placed || !there
+        placed || self.elsewhere
     }
+}
+
+/// Refuses an object that is not on the page `drawing.insert`'s parameters `v` name now that it has its
+/// size and its wrap: one in line goes where its line has room for it, and text goes around another.
+fn stays_on_its_page(s: &mut Session, v: &Value, made: &Value) -> Result<(), CmdError> {
+    let Some(named) = v.get("placement").and_then(|p| p.get("page")).and_then(placement_page) else { return Ok(()) };
+    let at = made.get("id").and_then(Value::as_str).and_then(kition_doc_doc::ids::parse_shape).and_then(|uid| place_of(s, uid));
+    let Some(at) = at else { return Ok(()) };
+    s.touch();
+    let Some(page) = s.layout().object(&at, s.page_hint).map(|hit| hit.page).filter(|page| *page != named) else { return Ok(()) };
+    let [named, page] = [named + 1, page + 1].map(kition_doc_doc::ids::page);
+    let why = format!(
+        "`placement.page` is {named}, and with this size and place the object goes to {page}: give it a smaller `frame`, or the `x` and `y` of a place on {named}"
+    );
+    Err(fail("drawing.insert", DrawingError::invalid(why)))
 }
 
 /// Where layout puts an object: its frame in points on its page, and its placement.
@@ -1007,6 +1021,12 @@ pub(super) fn rgb_of(c: &dm::Color, property: &str) -> Result<Rgb, DrawingError>
 }
 
 fn insert(s: &mut Session, v: &Value) -> CmdResult {
+    let made = put_in(s, v)?;
+    stays_on_its_page(s, v, &made)?;
+    Ok(made)
+}
+
+fn put_in(s: &mut Session, v: &Value) -> CmdResult {
     // A document's table is a block of its text, no drawing object.
     if v.get("kind").and_then(Value::as_str) == Some("table") {
         let form = r#"a table in a document is table.insert {"cells": [["Region", "Sales"], ["North", "1.2M"]]}"#;
@@ -1528,28 +1548,34 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         }
         s.run("arrange.bounds", &params)?;
     }
-    // How text wraps around it (`drawing.format {placement}`): through the editor's Wrap Text, on
-    // the object selected.
-    let wrap_of = |p: &dm::Placement| p.extra.get("wrap").cloned();
-    if wrap_of(&after.placement) != wrap_of(&before.placement) {
-        let Some(wrap) = wrap_of(&after.placement) else {
-            return Err(fail(
-                cmd,
-                DrawingError::invalid(
-                    "`placement.wrap` is how text wraps around it: inline, square, tight, through, topAndBottom, behindText or inFrontOfText",
-                ),
-            ));
-        };
-        let (pos, _) = find(s, cmd, uid)?;
-        let end = Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos.clone() };
-        s.sel = Selection { anchor: pos, focus: end };
-        s.run("arrange.wrap", &json!({ "wrap": wrap }))?;
+    wrap_back(s, cmd, uid, before, after)
+}
+
+/// How text wraps around object `uid` (`drawing.format {placement}`), when it differs: through the
+/// editor's Wrap Text, on the object selected.
+fn wrap_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, after: &DrawingObject) -> Result<(), CmdError> {
+    let wrap_of = |o: &DrawingObject| o.placement.extra.get("wrap").cloned();
+    if wrap_of(after) == wrap_of(before) {
+        return Ok(());
     }
+    let Some(wrap) = wrap_of(after) else {
+        return Err(fail(
+            cmd,
+            DrawingError::invalid(
+                "`placement.wrap` is how text wraps around it: inline, square, tight, through, topAndBottom, behindText or inFrontOfText",
+            ),
+        ));
+    };
+    let (pos, _) = find(s, cmd, uid)?;
+    let end = Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos.clone() };
+    s.sel = Selection { anchor: pos, focus: end };
+    s.run("arrange.wrap", &json!({ "wrap": wrap }))?;
     Ok(())
 }
 
 /// Writes what differs between `before` and `after` into chart `uid`: its frame (a chart does not
-/// turn, and has no fill, outline, outline shape or text of a shape's) and its part.
+/// turn, and has no fill, outline, outline shape, text or effects of a shape's), how text wraps
+/// around it, and its part.
 fn chart_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, after: &DrawingObject, moved: bool) -> Result<(), CmdError> {
     if (after.frame.rotation, after.frame.flip_h, after.frame.flip_v) != (before.frame.rotation, before.frame.flip_h, before.frame.flip_v) {
         return Err(fail(cmd, DrawingError::unsupported("frame.rotation", "a chart does not turn")));
@@ -1563,6 +1589,9 @@ fn chart_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         if changed {
             return Err(fail(cmd, DrawingError::unsupported(property, "a chart's look is changed with drawing.chart")));
         }
+    }
+    if after.effects != before.effects {
+        return Err(fail(cmd, DrawingError::unsupported("effects", "a chart takes no effects: its look is changed with drawing.chart")));
     }
     let (pos, o) = find(s, cmd, uid)?;
     let InlineObject::Graphic { graphic, .. } = &o else { return Err(fail(cmd, DrawingError::not_found(&id_of(uid)))) };
@@ -1606,7 +1635,7 @@ fn chart_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
             }
         })?;
     }
-    Ok(())
+    wrap_back(s, cmd, uid, before, after)
 }
 
 fn edit(s: &mut Session, pos: &Pos, f: impl FnOnce(&mut InlineObject)) -> Result<(), CmdError> {

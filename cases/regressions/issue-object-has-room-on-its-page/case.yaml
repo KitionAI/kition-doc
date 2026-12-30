@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-object-has-room-on-its-page
+feature: doc.drawing.objects
+intent: >-
+  drawing.insert at a caret low on the page `placement.page` names puts a picture or a chart there in
+  line with the size it is given. One the page has no room for is refused, naming the page it would go
+  to, and the document and the selection stay as they were, also for the next insert.
+layer: gate
+source:
+  kind: issue
+  from: A tall picture at the end of a page (2026-12-29)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: floating_objects, filter: an_object_in_line_has_room_on_the_page_it_names }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-29"

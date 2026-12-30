@@ -742,6 +742,44 @@ fn an_object_is_not_sent_to_another_page_by_its_placement() {
     }
 }
 
+/// A page that is none (a negative one, or one counted from 0 past the last), and a `page` beside another
+/// `placement.page`, are refused, and no ink of the caret's page is drawn or erased. The same page
+/// named both ways is that page.
+#[test]
+fn ink_stays_when_the_page_named_is_none_or_two() {
+    let mut doc = two_pages();
+    let person = Origin::person("person:local");
+    let stroke = json!({ "tool": "pen", "color": { "rgb": "#C00000" }, "width": 2, "points": [[100, 100], [200, 100]] });
+    for page in ["page:1", "page:2"] {
+        agent(&mut doc, "drawing.ink", json!({ "placement": { "page": page }, "strokes": [stroke] }));
+    }
+    let kept = doc.execute("drawing.describe", json!({})).unwrap();
+    for (page, placement) in [
+        (json!(-1), Value::Null),
+        (json!(99), Value::Null),
+        (json!(-1), json!({ "page": "page:1" })),
+        (json!(99), json!({ "page": "page:1" })),
+        (json!(0), json!({ "page": "page:2" })),
+        (json!(1), json!({ "page": "page:1" })),
+    ] {
+        for (command, mut params) in [
+            ("drawing.ink", json!({ "strokes": [stroke] })),
+            ("drawing.erase", json!({ "x": 150, "y": 100 })),
+            ("drawing.erase", json!({ "path": [[150, 80], [150, 120]] })),
+        ] {
+            params["page"] = page.clone();
+            if !placement.is_null() {
+                params["placement"] = placement.clone();
+            }
+            let refused = doc.execute_as(command, params.clone(), &person).map_or_else(|error| error, |made| panic!("{command} {params}: {made}"));
+            assert!(refused.contains("page"), "{command} {params}: {refused}");
+            assert_eq!(doc.execute("drawing.describe", json!({})).unwrap(), kept, "{command} {params}");
+        }
+    }
+    let both = json!({ "page": 0, "placement": { "page": "page:1" }, "x": 150, "y": 100 });
+    assert_eq!(doc.execute_as("drawing.erase", both, &person).unwrap()["erased"], 1);
+}
+
 /// The words of an anchor do not mend what is wrong beside them: `ids` that name nothing, or not one
 /// paragraph after the other, and a range the paragraphs do not have. The text itself, a comment's text
 /// and a caret in the middle of words are no place for a comment either. An anchor given back whole still

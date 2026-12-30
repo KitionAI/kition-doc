@@ -236,6 +236,83 @@ fn an_object_goes_in_line_at_the_caret_on_the_page_it_names() {
     }
 }
 
+/// In line at the caret on the page it names, an object goes in with the size it is given or not at all:
+/// one the page has no more room for is refused, and the document and the selection stay.
+#[test]
+fn an_object_in_line_has_room_on_the_page_it_names() {
+    let (_folder, [_, _, chart, picture]) = kinds("page-room");
+    let mut s = Session::new(Document::new());
+    // Down to where the page has room for some lines more.
+    loop {
+        s.run("text.insert", &json!({ "text": "A line." })).unwrap();
+        let caret = s.layout().caret_on(&s.sel.focus, 0).unwrap();
+        assert_eq!(caret.page, 0);
+        if caret.top > 540.0 {
+            break;
+        }
+        s.run("text.newParagraph", &json!({})).unwrap();
+    }
+    let before = (s.doc.clone(), s.sel.clone());
+    let first = json!("page:1");
+    for (kind, frame) in [
+        (&picture, json!({ "width": 40, "height": 300 })),
+        (&picture, json!({ "width": 300 })),
+        (&picture, json!({ "width": 300, "height": 300 })),
+        (&chart, json!({ "width": 40, "height": 300 })),
+    ] {
+        let params = on_page(kind, &first, &frame);
+        let refused = s.run("drawing.insert", &params).map_or_else(|error| error.to_string(), |made| panic!("{params}: {made}"));
+        assert!(refused.contains("`placement.page` is page:1") && refused.contains("goes to page:2"), "{params}: {refused}");
+        assert!((&s.doc, &s.sel) == (&before.0, &before.1), "{params}: the document or the selection changed");
+    }
+    for (kind, frame) in [
+        (&picture, json!({ "width": 40, "height": 60 })),
+        (&picture, json!({ "width": 300, "height": 60 })),
+        (&chart, json!({ "width": 40, "height": 60 })),
+    ] {
+        let params = on_page(kind, &first, &frame);
+        s.run("drawing.insert", &params).unwrap();
+        let made = describe_all(&mut s)["objects"][0].clone();
+        assert_eq!((&made["placement"]["kind"], &made["placement"]["page"]), (&json!("inline"), &first), "{params}: {made}");
+        for (member, value) in frame.as_object().unwrap() {
+            assert_eq!(made["frame"][member].as_f64(), value.as_f64(), "{params}: {made}");
+        }
+        s.run("edit.undo", &json!({})).unwrap();
+        s.sel = before.1.clone();
+    }
+}
+
+/// Text goes around a chart as `drawing.format` says, a chart in line starting to float, and a saved one
+/// keeps it. A chart has no effects of a shape: they are refused, and it stays as it was.
+#[test]
+fn a_chart_is_wrapped_as_a_shape_is() {
+    let mut s = columns(2);
+    s.sel = Selection::caret(s.doc.start_of(kition_doc_engine::doc::StoryRef::Body));
+    let id = s.run("drawing.insert", &json!({ "kind": "chart", "frame": { "width": 200, "height": 120 } })).unwrap()["id"].clone();
+    let describe = |s: &mut Session| s.run("drawing.describe", &json!({ "ids": [id] })).unwrap()["objects"][0].clone();
+    for wrap in ["square", "topAndBottom", "behindText", "inline", "tight"] {
+        s.run("drawing.format", &json!({ "ids": [id], "placement": { "wrap": wrap } })).unwrap();
+        let now = describe(&mut s);
+        assert_eq!(now["placement"]["wrap"], wrap, "{now}");
+        assert_eq!((now["frame"]["width"].as_f64(), now["frame"]["height"].as_f64()), (Some(200.0), Some(120.0)), "{wrap}: {now}");
+        let bytes = io::save_bytes("wrap.docx", &s.doc).unwrap();
+        let again = describe_all(&mut Session::new(io::open_bytes("wrap.docx", &bytes).unwrap()));
+        assert_eq!(again["objects"][0]["placement"]["wrap"], wrap, "opened again: {again}");
+    }
+    let before = s.doc.clone();
+    for effects in [json!({ "glow": { "color": { "rgb": "#FF0000" }, "radius": 5 } }), json!({ "softEdge": 4 })] {
+        let mut params = json!({ "ids": [id], "effects": effects });
+        for wrap in [Value::Null, json!("square")] {
+            if !wrap.is_null() {
+                params["placement"] = json!({ "wrap": wrap });
+            }
+            let refused = s.run("drawing.format", &params).map_or_else(|error| error.to_string(), |done| panic!("{params}: {done}"));
+            assert!(refused.contains("a chart takes no effects"), "{params}: {refused}");
+            assert!(s.doc == before, "{params}: the document changed");
+        }
+    }
+}
+
 /// A page the document does not have is refused by the name it was given, and so is one that is no
 /// page's id: no kind of object is put in.
 #[test]

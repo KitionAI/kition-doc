@@ -19,12 +19,16 @@
   refused with the form to write, also with a `quote` beside it. An anchor that `comment.list` answered is still found by
   its words. A comment goes on the document's text, and an answer to a comment is `comment.reply`.
 - Charts and pictures go to the page `placement.page` names, as shapes and text boxes do, also without a place on it. A
-  page the document does not have is refused.
-- `drawing.ink` and `drawing.erase` refuse a page the document does not have, by the id they are given.
+  page the document does not have is refused, and so is an object in line that the page has no room for at its size.
+- An agent's picture for a page is held back when someone changed the text it goes to since the agent read it.
+- `drawing.ink` and `drawing.erase` refuse a page the document does not have, by the id they are given, and a `page` that
+  is not the one `placement.page` names.
+- `drawing.format` sets how text wraps around a chart. Effects are refused, as a chart takes none.
 - `drawing.format` with another page in its `placement` says how an object goes there: with the character that anchors it,
   cut and pasted in a paragraph of that page.
 - A comment on a picture alone stays on it when its anchor is given back, and so does one on words beside a picture, also
   in paragraphs that were joined.
+- After a refused command, objects are placed on the pages of the document as it is.
 
 ## 0.2.2026122913
 
