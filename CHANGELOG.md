@@ -4,6 +4,14 @@
 
 - A document can be read as soon as its editor is there. Its text is drawn with the fonts of the system, on the
   lines it will have, until the kit's own fonts are downloaded. Chinese text stayed blank for up to three seconds.
+- Grouping objects that together have more than 20,000 shapes is refused, and they stay as they are. Saving left out the
+  shapes past the limit.
+- Describing the shapes of a large group no longer takes minutes. Shapes in a group that a file gives no ids, or one that
+  another drawing has, have their own once it is open, and ungrouping answers every object it frees, a chart too.
+- Word Count with text boxes and notes ticked counts those in the selection too. The status bar shows words selected in a
+  text box alone while text boxes do not count.
+- A scatter chart's trendline ends at the sides of the plot, and a scatter plot on a chart's second axes is drawn along
+  its own X axis.
 
 ## 0.2.2026122913
 

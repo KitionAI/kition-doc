@@ -1711,6 +1711,33 @@ impl Session {
         if self.prefs.count_notes { self.doc.word_count_including_notes() } else { self.doc.word_count() }
     }
 
+    /// The stories of `doc` (the session's, or what is selected of it) whose words count.
+    pub fn counted_stories(&self, doc: &Document) -> Vec<StoryRef> {
+        if self.prefs.count_notes { doc.counted_stories() } else { vec![StoryRef::Body] }
+    }
+
+    /// `fragment`, what is selected, as a document to count. A note's own number leads to the note: selected
+    /// in the note, it does not bring the note's whole text.
+    pub fn selected_document(&self, fragment: &Fragment) -> Document {
+        let mut selected = fragment.as_document();
+        if let StoryRef::Part(id) = self.sel.focus.story {
+            selected.parts.remove(&id);
+        }
+        selected
+    }
+
+    /// Words in `fragment`, what is selected, counted as [`Self::word_count`] counts the document's.
+    pub fn words_in(&self, fragment: &Fragment) -> usize {
+        if self.prefs.count_notes { self.selected_document(fragment).word_count_including_notes() } else { fragment.word_count() }
+    }
+
+    /// Whether the selection's text is among what [`Self::word_count`] counts: that of a text box or a note
+    /// is only when those count, and that of a header, a footer or a comment never is.
+    pub fn selection_counted(&self) -> bool {
+        let story = self.sel.focus.story;
+        story == StoryRef::Body || (self.prefs.count_notes && self.doc.counted_stories().contains(&story))
+    }
+
     /// Selected plain text.
     pub fn selected_text(&self) -> String {
         self.selected_fragment().plain_text()

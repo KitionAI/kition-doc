@@ -1885,6 +1885,30 @@ fn the_status_bar_counts_the_selected_words_as_word_count_does() {
     assert_eq!(info["selectedWords"], json!(4), "我 们 用 Kition");
 }
 
+/// Three words selected in a text box, of a document of two words that leaves text boxes out of its
+/// count: the status bar showed "3 of 2 words".
+#[test]
+fn the_status_bar_knows_a_selection_its_count_leaves_out() {
+    use kition_doc_engine::doc::{Path, Pos};
+    let mut doc = DocDocument::create("Count.docx", 0, 0).unwrap();
+    doc.execute("text.insert", json!({ "text": "one two " })).unwrap();
+    let id = doc.execute("textBox.insert", json!({ "text": "three four five" })).unwrap()["story"].as_u64().unwrap() as u32;
+    let inside = |off| Pos { story: StoryRef::Part(id), path: Path::top(0), off };
+    let body = json!({ "anchor": Pos::body(0, 0), "focus": Pos::body(0, 9) });
+    let boxed = json!({ "anchor": inside(0), "focus": inside(15) });
+    let shown = |doc: &mut DocDocument, range: &Value| {
+        doc.execute("select.range", range.clone()).unwrap();
+        let info = doc.inspect().unwrap();
+        assert_eq!(info["selectedWords"], doc.execute("file.wordCount", json!({})).unwrap()["words"], "the status bar and Word Count agree");
+        (info["selectedWords"].as_u64().unwrap(), info["words"].as_u64().unwrap(), info["selectionCounted"].as_bool().unwrap())
+    };
+    assert_eq!(shown(&mut doc, &body), (2, 2, true));
+    assert_eq!(shown(&mut doc, &boxed), (3, 2, false), "not among the two");
+    doc.execute("file.wordCount", json!({ "includeTextBoxes": true })).unwrap();
+    assert_eq!(shown(&mut doc, &body), (5, 5, true));
+    assert_eq!(shown(&mut doc, &boxed), (3, 5, true));
+}
+
 /// Where the caret's story is, as `inspect` says (`body`, `headerFooter`, `textBox`, …).
 fn story_now(doc: &DocDocument) -> String {
     doc.inspect().unwrap()["story"].as_str().unwrap_or_default().to_owned()

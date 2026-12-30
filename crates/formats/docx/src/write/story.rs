@@ -729,7 +729,7 @@ impl Writer<'_> {
                 w.empty("a:chExt", &[("cx", &emu(ch_w.max(0.0))), ("cy", &emu(ch_h.max(0.0)))]);
                 w.close("a:xfrm");
                 w.close("wpg:grpSpPr");
-                for c in children.iter().take(kition_doc_doc::para::MAX_GROUP_CHILDREN) {
+                for c in children {
                     let at = (c.x, c.y);
                     match &c.obj {
                         InlineObject::Image { media, uid, .. } => {

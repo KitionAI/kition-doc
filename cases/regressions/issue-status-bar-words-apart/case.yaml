@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-status-bar-words-apart
+feature: doc.editor.chinese-words
+intent: >-
+  The status bar never says "3 of 2 words": words selected in a text box or a note are shown alone
+  while the document's count leaves text boxes and notes out.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: the review before launch (2026-12-28)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: the_status_bar_knows_a_selection_its_count_leaves_out
+  - exec:
+      cmd: [node, --test, web/src/doc.test.mjs]
+  - cargo-test:
+      package: kition-doc-engine
+      filter: a_notes_number_selected_in_it_does_not_bring_the_whole_note
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-12-28"

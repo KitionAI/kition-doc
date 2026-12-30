@@ -1714,6 +1714,77 @@ fn word_count_leaves_text_boxes_out_until_asked() {
     assert_eq!(s.word_count(), 2);
 }
 
+/// The tick for text boxes did nothing for a selection: the answer said they were counted, and they
+/// were not.
+#[test]
+fn word_count_of_a_selection_takes_its_text_boxes_when_asked() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "one two "}));
+    run(&mut s, "textBox.insert", json!({"text": "three four five"}));
+    run(&mut s, "caret.set", json!({"pos": Pos::body(0, 0)}));
+    for (counted, words) in [(true, 5), (false, 2)] {
+        run(&mut s, "caret.set", json!({"pos": Pos::body(0, 0)}));
+        let whole = run(&mut s, "file.wordCount", json!({"includeTextBoxes": counted}));
+        assert_eq!(whole["words"].as_u64(), Some(words));
+        // All of the text selected counts as the document does, in every number.
+        run(&mut s, "select.range", json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, 8 + 1)}));
+        assert_eq!(run(&mut s, "file.wordCount", json!({})), whole);
+        // Text without the box counts itself.
+        run(&mut s, "select.range", json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, 7)}));
+        assert_eq!(run(&mut s, "file.wordCount", json!({}))["words"].as_u64(), Some(2));
+    }
+}
+
+/// A note begins with its own number, which leads to the note. Selected with a word after it, it brought the
+/// note's whole text into the count: three words selected in a document of two.
+#[test]
+fn a_notes_number_selected_in_it_does_not_bring_the_whole_note() {
+    for insert in ["footnote.insert", "endnote.insert"] {
+        let mut s = s();
+        let id = run(&mut s, insert, json!({"text": "one two"}))["id"].as_u64().unwrap() as u32;
+        let at = |off| Pos { story: StoryRef::Part(id), path: kition_doc_doc::Path::top(0), off };
+        let whole = run(&mut s, "file.wordCount", json!({"includeTextBoxes": true}));
+        assert_eq!(whole["words"].as_u64(), Some(2), "{insert}");
+        // Positions of commands count characters: the note's number is one.
+        for (to, words) in [(1 + " one".len(), 1), (1 + " one two".len(), 2)] {
+            run(&mut s, "select.range", json!({"anchor": at(0), "focus": at(to)}));
+            assert_eq!(run(&mut s, "file.wordCount", json!({}))["words"].as_u64(), Some(words), "{insert}");
+            assert_eq!(s.words_in(&s.selected_fragment()) as u64, words, "the status bar, {insert}");
+        }
+    }
+}
+
+/// The writer, the drawing and the ungrouping of a group leave out a group in it, however many shapes that
+/// one has. No command makes one, and a file with one is not opened.
+#[test]
+fn a_file_with_a_group_in_a_group_is_not_opened() {
+    use base64::Engine;
+    use kition_doc_doc::InlineObject;
+    use kition_doc_doc::para::GroupChild;
+    let group = |obj| InlineObject::Group {
+        w: 50.0,
+        h: 50.0,
+        float: Default::default(),
+        ch_w: 50.0,
+        ch_h: 50.0,
+        children: vec![GroupChild { x: 0.0, y: 0.0, obj }],
+        uid: 0,
+    };
+    let shape = InlineObject::new_shape(kition_doc_doc::drawing::DrawingKind::Shape, kition_doc_doc::drawing::rect(), 10.0, 10.0);
+    let file = |object| {
+        let mut doc = kition_doc_doc::Document::new();
+        doc.insert_object(&Pos::body(0, 0), object, &Default::default()).unwrap();
+        crate::io::save_bytes("Plan.json", &doc).unwrap()
+    };
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Kept"}));
+    let nested = base64::engine::general_purpose::STANDARD.encode(file(group(group(shape.clone()))));
+    assert!(s.run("file.open", &json!({"path": "Plan.json", "data": nested})).is_err());
+    assert_eq!(text(&s), "Kept");
+    // The same with the shape in one group is opened: it is the group in the group that is refused.
+    assert!(crate::io::open_bytes("Plan.json", &file(group(shape))).is_ok());
+}
+
 /// The laid-out area of the only text box.
 fn box_area(s: &mut Session) -> kition_doc_layout::hit::ObjectHit {
     let l = s.layout();

@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-word-count-selected-boxes
+feature: doc.editor.chinese-words
+intent: >-
+  With text boxes, footnotes and endnotes ticked, the word count of a selection takes in those the
+  selected text holds, as the count of the whole document does.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: the review before launch (2026-12-28)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: word_count_of_a_selection_takes_its_text_boxes_when_asked
+  - cargo-test:
+      package: kition-doc-doc
+      filter: a_selections_text_boxes_and_notes_are_counted_as_the_documents
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-12-28"

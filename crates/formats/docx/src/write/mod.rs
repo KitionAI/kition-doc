@@ -11,6 +11,7 @@ pub(crate) use props::{KEPT_RUN_PROPS, rpr};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kition_doc_doc::numbering::{Level, LevelSuffix};
+use kition_doc_doc::para::{InlineObject, MAX_GROUP_CHILDREN};
 use kition_doc_doc::styles::{Style, StyleKind};
 use kition_doc_doc::{Block, Blocks, Document, PartKind};
 
@@ -222,7 +223,26 @@ fn refuse_unwritable(doc: &Document) -> Result<(), DocxError> {
     crate::unwritable(doc).map_or(Ok(()), |(c, near)| Err(DocxError::Unwritable { code: u32::from(c), near }))
 }
 
+/// Refuses a group of more members than a file is opened with, wherever in the document it is:
+/// written, it could not be opened again.
+fn refuse_large_groups(doc: &Document) -> Result<(), DocxError> {
+    let large = |o: &InlineObject| matches!(o, InlineObject::Group { children, .. } if children.len() > MAX_GROUP_CHILDREN);
+    if doc.any_object(large) {
+        return Err(DocxError::Limit(format!(
+            "a drawing group of more than {MAX_GROUP_CHILDREN} members could not be opened again, so no file was written. Ungroup it, and group its members in smaller groups."
+        )));
+    }
+    Ok(())
+}
+
+/// The ids of `o` and of its members, when it is a group (0: not given yet).
+fn tool_ids(o: &InlineObject) -> impl Iterator<Item = u32> {
+    let members = if let InlineObject::Group { children, .. } = o { children.as_slice() } else { &[] };
+    o.tool_uid().into_iter().chain(members.iter().filter_map(|c| c.obj.tool_uid()))
+}
+
 fn package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
+    refuse_large_groups(doc)?;
     let alone = Beside { macros: flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true, styles: true };
     let entries = |doc: &Document| parts_of(doc, flavor, alone, &Names::default(), &KeptStyles::of(doc)).entries;
     let mut parts = entries(doc);
@@ -277,6 +297,7 @@ pub(crate) struct Written {
 /// the styles that are written as a file had them.
 pub(crate) fn written(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, kept: &KeptStyles) -> Result<Written, DocxError> {
     refuse_unwritable(doc)?;
+    refuse_large_groups(doc)?;
     Ok(parts_of(doc, flavor, beside, names, kept))
 }
 
@@ -309,7 +330,7 @@ fn write_package(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, 
         first_bookmark: if beside.last_change == 0 { 0 } else { beside.last_change.saturating_add(1) },
         next_rev_id: beside.last_change,
         docpr: beside.last_drawing,
-        shape_ids: doc.numbered().into_iter().filter_map(|(_, o)| o.tool_uid().filter(|u| *u > 0)).collect(),
+        shape_ids: doc.numbered().into_iter().flat_map(|(_, o)| tool_ids(o)).filter(|u| *u > 0).collect(),
         z: STACK_BASE,
         footnotes: Vec::new(),
         endnotes: Vec::new(),

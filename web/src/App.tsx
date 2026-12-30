@@ -34,7 +34,7 @@ import { DocFrame, PaletteAction, RegexOption } from './DocFrame'
 import { engineManifest } from './engine'
 import { useEngineBackdrop } from './backdrop'
 import { CATALOGS } from './strings'
-import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
+import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe, wordsShown } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
 import { DocAssets, completeForCopy, waitsForAssets, type AssetStore, type LeftOut, type PageAssets } from './assets'
@@ -1148,8 +1148,8 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
           state ? (
             <>
               <span data-testid="doc-status">{t('pageOf', { page: statusPage + 1, pages: state.pages.length })}</span>
-              {/* Words: "selected / total" with a selection, counted as the word count counts them. */}
-              <span data-testid="doc-words">{state.selected ? t('wordsOf', { selected: state.selectedWords, count: state.words }) : t('words', { count: state.words })}</span>
+              {/* Words: "selected / total" with a selection, counted as the word count counts them; the selected ones alone where the total leaves them out. */}
+              <span data-testid="doc-words">{t(...wordsShown(state))}</span>
             </>
           ) : null
         }

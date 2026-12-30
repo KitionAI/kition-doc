@@ -596,7 +596,7 @@ impl PasteIds {
         self.bookmarks.insert(name.to_owned(), new);
     }
 
-    fn object(&mut self, o: &mut InlineObject) -> Result<()> {
+    fn object(&mut self, o: &mut InlineObject, in_group: bool) -> Result<()> {
         if let Some((old, kind)) = story(o) {
             let new = self.parts.get(&old).filter(|(_, k)| *k == kind).map(|&(id, _)| id);
             match o {
@@ -620,6 +620,12 @@ impl PasteIds {
         match o {
             InlineObject::BookmarkStart { name } => self.bookmark(name),
             InlineObject::Equation { uid, .. } => *uid = 0,
+            // A chart in a group has none until it is ungrouped: a file does not keep it.
+            InlineObject::Graphic { .. } if in_group => {
+                if o.tool_uid().is_some_and(|uid| uid != 0) {
+                    o.set_tool_uid(0);
+                }
+            }
             _ => {
                 if let Some(old) = o.tool_uid() {
                     let new = self.drawing_ids.take((old != 0).then_some(old))?;
@@ -646,7 +652,7 @@ impl PasteIds {
             }
             InlineObject::Group { children, .. } => {
                 for child in children {
-                    self.object(&mut child.obj)?;
+                    self.object(&mut child.obj, true)?;
                 }
             }
             _ => {}
@@ -706,7 +712,7 @@ impl PasteIds {
                         self.wrappers(&mut r.props.sdt)?;
                     }
                     for o in &mut p.objects {
-                        self.object(o)?;
+                        self.object(o, false)?;
                     }
                     p.touch();
                 }

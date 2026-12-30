@@ -495,6 +495,7 @@ pub enum InlineObject {
         ch_w: f32,
         #[serde(rename = "childHeight")]
         ch_h: f32,
+        #[serde(deserialize_with = "flat_members")]
         children: Vec<GroupChild>,
         /// The group's id in the document (`KitDrawing` DR2, the drawing's `wp:docPr/@id`); 0 until
         /// one is given (then left out). Stored as its id, `"shape:<n>"`.
@@ -658,7 +659,17 @@ pub struct GroupChild {
     pub obj: InlineObject,
 }
 
-/// Most members a group keeps (hostile files).
+/// A group's members as stored. None is a group: a .docx's groups in groups are taken apart as they are
+/// read, and what draws, writes and ungroups a group goes by that, so another file with one is not opened.
+fn flat_members<'de, D: serde::Deserializer<'de>>(stored: D) -> std::result::Result<Vec<GroupChild>, D::Error> {
+    let members = Vec::<GroupChild>::deserialize(stored)?;
+    if members.iter().any(|member| matches!(member.obj, InlineObject::Group { .. })) {
+        return Err(serde::de::Error::custom("a group among a group's members"));
+    }
+    Ok(members)
+}
+
+/// Most members of a group: a .docx with more in one is not opened, so none is made or written.
 pub const MAX_GROUP_CHILDREN: usize = 20_000;
 
 impl InlineObject {
@@ -775,7 +786,6 @@ impl InlineObject {
         let sy = if fin(*ch_h) > 0.0 { fin(h) / ch_h } else { 1.0 };
         children
             .iter()
-            .take(MAX_GROUP_CHILDREN)
             .filter_map(|c| {
                 let (cw, chh, _) = c.obj.frame()?;
                 let r = [x + fin(c.x) * sx, y + fin(c.y) * sy, (fin(cw) * sx).clamp(0.0, 4000.0), (fin(chh) * sy).clamp(0.0, 4000.0)];
