@@ -6,6 +6,7 @@
   draws it. Who only looks at a document and searches it downloads that one alone; exporting it, printing it or saving
   a copy brings the rest. Who edits it gets the others in the background, and what is typed before they are there is
   done once they are.
+- A press is as many clicks as the page counted (`clicks` of the pointer event), however late it reaches the engine.
 - What is typed right after a paste, or while another command is still at work, goes into the text after it, every key once.
 
 ## 0.2.2026123007

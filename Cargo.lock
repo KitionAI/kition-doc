@@ -1140,7 +1140,6 @@ version = "0.2.2026123007"
 dependencies = [
  "base64",
  "image",
- "js-sys",
  "kdm-model",
  "kition-doc-doc",
  "kition-doc-docbin",

@@ -496,20 +496,6 @@ pub fn now_unix() -> u64 {
     u64::try_from(kition_kit::clock::now().div_euclid(1000)).unwrap_or(0)
 }
 
-/// Milliseconds on the wall clock (the browser's on the web): how far apart two presses were, to
-/// tell a double click from two clicks. Never `SOURCE_DATE_EPOCH`; 0 when there is no clock.
-pub fn clock_ms() -> f64 {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let ms = js_sys::Date::now();
-        if ms.is_finite() { ms } else { 0.0 }
-    }
-}
-
 /// Seconds since the Unix epoch of an ISO 8601 time (`2026-05-04T10:30:00Z`, `…+08:00`,
 /// `…-0530`, or without a zone, read as UTC; fractions of a second dropped); `None` when it is none.
 pub fn unix_from_iso(iso: &str) -> Option<i64> {

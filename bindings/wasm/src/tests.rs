@@ -783,10 +783,14 @@ fn with_mods(action: PointerAction, (x, y): (f64, f64), mods: ToolMods) -> ToolP
     ToolPointer { action, x, y, mods, pressure: 1.0, zoom: 1.0, button: PointerButton::default(), clicks: 1 }
 }
 
-/// A press and its release at `at`, `clock` milliseconds into the test.
-fn press(doc: &mut DocDocument, at: (f64, f64), clock: f64, mods: ToolMods) {
-    doc.text_tool.clock = Some(clock);
-    doc.pointer(&with_mods(PointerAction::Down, at, mods)).unwrap();
+/// A press that is the `clicks`th of a run, as the page counts them.
+fn down(doc: &mut DocDocument, at: (f64, f64), clicks: u8, mods: ToolMods) {
+    doc.pointer(&ToolPointer { clicks, ..with_mods(PointerAction::Down, at, mods) }).unwrap();
+}
+
+/// Such a press and its release at `at`.
+fn press(doc: &mut DocDocument, at: (f64, f64), clicks: u8, mods: ToolMods) {
+    down(doc, at, clicks, mods);
     doc.pointer(&with_mods(PointerAction::Up, at, mods)).unwrap();
 }
 
@@ -800,32 +804,45 @@ fn ends(doc: &DocDocument) -> ((usize, usize), (usize, usize)) {
     ((a.path.last(), a.off), (b.path.last(), b.off))
 }
 
-/// Presses near in time and place are one more click: a caret, the word with its
-/// space, the paragraph with its mark, a fourth press the paragraph still; presses far apart in
-/// time or place start again at one. The browser's double click after two counted presses adds
-/// nothing; selecting never edits.
+/// A press selects by how many clicks the page counted: a caret, the word with its space, the
+/// paragraph with its mark, a fourth press the paragraph still; then again at one. The browser's
+/// double click after two counted presses adds nothing; selecting never edits.
 #[test]
 fn clicks_count_into_word_and_paragraph() {
     let mut doc = paragraphs(4);
     let before = doc.revision();
     let word = at_char(&mut doc, 1, 12);
     let none = ToolMods::default();
-    press(&mut doc, word, 0.0, none);
+    press(&mut doc, word, 1, none);
     assert_eq!(selected(&doc), "");
-    press(&mut doc, word, 200.0, none);
+    press(&mut doc, word, 2, none);
     assert_eq!(selected(&doc), "of ", "the word with the space after it");
     doc.pointer(&with_mods(PointerAction::DoubleClick, word, none)).unwrap();
     assert_eq!(selected(&doc), "of ", "the browser's double click adds nothing");
-    press(&mut doc, word, 400.0, none);
+    press(&mut doc, word, 3, none);
     assert_eq!(ends(&doc), ((1, 0), (2, 0)), "three clicks: the paragraph with its mark");
-    press(&mut doc, word, 600.0, none);
+    press(&mut doc, word, 4, none);
     assert_eq!(ends(&doc), ((1, 0), (2, 0)), "a fourth click keeps the paragraph");
-    press(&mut doc, word, 1400.0, none);
-    assert_eq!(selected(&doc), "", "too late: one click again");
-    press(&mut doc, word, 1600.0, none);
-    press(&mut doc, (word.0 + 20.0, word.1), 1700.0, none);
-    assert_eq!(selected(&doc), "", "too far: one click again");
+    press(&mut doc, word, 1, none);
+    assert_eq!(selected(&doc), "", "one click again");
+    press(&mut doc, word, 2, none);
+    press(&mut doc, (word.0 + 20.0, word.1), 1, none);
+    assert_eq!(selected(&doc), "", "beside it, one click again");
     assert_eq!(doc.revision(), before, "selecting is no edit");
+}
+
+/// Presses that waited come one right after the other: each is what the page counted, however
+/// soon and near the next one is, and what is typed after them takes the place of nothing.
+#[test]
+fn presses_right_after_each_other_are_the_clicks_the_page_counted() {
+    let mut doc = paragraphs(3);
+    let word = at_char(&mut doc, 1, 12);
+    for _ in 0..3 {
+        press(&mut doc, word, 1, ToolMods::default());
+        assert_eq!(selected(&doc), "");
+    }
+    KitTools::text(&mut doc, "x", 1.0).unwrap();
+    assert!(text(&doc).contains("Paragraph 2 xof the stage 0B test, long enough to read."), "{}", text(&doc));
 }
 
 /// A double click held and dragged grows by whole words, the first word kept whichever way it
@@ -839,9 +856,8 @@ fn a_held_multi_click_drags_by_its_unit() {
     let of = at_char(&mut doc, 1, 13);
     let stage = at_char(&mut doc, 1, 21);
     let start = at_char(&mut doc, 1, 2);
-    press(&mut doc, of, 0.0, none);
-    doc.text_tool.clock = Some(100.0);
-    doc.pointer(&with_mods(PointerAction::Down, of, none)).unwrap();
+    press(&mut doc, of, 1, none);
+    down(&mut doc, of, 2, none);
     doc.pointer(&with_mods(PointerAction::Drag, stage, none)).unwrap();
     assert_eq!(selected(&doc), "of the stage ");
     doc.pointer(&with_mods(PointerAction::Drag, start, none)).unwrap();
@@ -851,16 +867,14 @@ fn a_held_multi_click_drags_by_its_unit() {
     assert_eq!(selected(&doc), "Paragraph 2 of ", "the browser's double click after the drag changes nothing");
     // Three clicks, dragged into the next paragraph: both paragraphs whole.
     let below = at_char(&mut doc, 2, 5);
-    press(&mut doc, of, 2000.0, none);
-    press(&mut doc, of, 2100.0, none);
-    doc.text_tool.clock = Some(2200.0);
-    doc.pointer(&with_mods(PointerAction::Down, of, none)).unwrap();
+    press(&mut doc, of, 1, none);
+    press(&mut doc, of, 2, none);
+    down(&mut doc, of, 3, none);
     doc.pointer(&with_mods(PointerAction::Drag, below, none)).unwrap();
     doc.pointer(&with_mods(PointerAction::Up, below, none)).unwrap();
     assert_eq!(ends(&doc), ((1, 0), (3, 0)));
     // One click dragged from inside a word: exact characters.
     let inside = at_char(&mut doc, 1, 15);
-    doc.text_tool.clock = Some(5000.0);
     doc.pointer(&with_mods(PointerAction::Down, inside, none)).unwrap();
     doc.pointer(&with_mods(PointerAction::Drag, stage, none)).unwrap();
     doc.pointer(&with_mods(PointerAction::Up, stage, none)).unwrap();
@@ -878,26 +892,25 @@ fn the_selection_bar_selects_lines_paragraphs_and_all() {
     let (left, y1) = at_char(&mut doc, 1, 0);
     let (_, y3) = at_char(&mut doc, 3, 0);
     let bar = |y: f64| (area.x + 20.0, y);
-    press(&mut doc, bar(y1), 0.0, none);
+    press(&mut doc, bar(y1), 1, none);
     assert_eq!(ends(&doc), ((1, 0), (2, 0)), "the line (a one-line paragraph: with its mark)");
     assert_eq!(doc.inspect().unwrap()["all"], json!(false));
-    press(&mut doc, bar(y1), 100.0, none);
+    press(&mut doc, bar(y1), 2, none);
     assert_eq!(ends(&doc), ((1, 0), (2, 0)), "two clicks: the paragraph");
-    press(&mut doc, bar(y1), 200.0, none);
+    press(&mut doc, bar(y1), 3, none);
     assert_eq!(ends(&doc), ((0, 0), (4, doc.session.borrow().doc.para_at(&kition_doc_engine::doc::Pos::body(4, 0)).unwrap().len())));
     assert_eq!(doc.inspect().unwrap()["all"], json!(true), "the whole document: the view stays");
     // Shift in the bar grows by lines from the anchor.
-    press(&mut doc, bar(y1), 1000.0, none);
-    press(&mut doc, bar(y3), 2000.0, ToolMods { shift: true, ..ToolMods::default() });
+    press(&mut doc, bar(y1), 1, none);
+    press(&mut doc, bar(y3), 1, ToolMods { shift: true, ..ToolMods::default() });
     assert_eq!(ends(&doc), ((1, 0), (4, 0)));
     // A drag in the bar grows by lines.
-    doc.text_tool.clock = Some(3000.0);
     doc.pointer(&with_mods(PointerAction::Down, bar(y3), none)).unwrap();
     doc.pointer(&with_mods(PointerAction::Drag, bar(y1), none)).unwrap();
     doc.pointer(&with_mods(PointerAction::Up, bar(y1), none)).unwrap();
     assert_eq!(ends(&doc), ((1, 0), (4, 0)), "upwards: the first line kept, the line above taken whole");
     // Right beside the text it is a click in the text.
-    press(&mut doc, (left - 2.0, y3), 4000.0, none);
+    press(&mut doc, (left - 2.0, y3), 1, none);
     assert_eq!(ends(&doc), ((3, 0), (3, 0)));
 }
 
@@ -906,7 +919,7 @@ fn the_selection_bar_selects_lines_paragraphs_and_all() {
 fn cmd_click_selects_the_paragraphs_text() {
     let mut doc = paragraphs(3);
     let at = at_char(&mut doc, 1, 20);
-    press(&mut doc, at, 0.0, ToolMods { command: true, ..ToolMods::default() });
+    press(&mut doc, at, 1, ToolMods { command: true, ..ToolMods::default() });
     assert_eq!(selected(&doc), "Paragraph 2 of the stage 0B test, long enough to read.");
 }
 
@@ -921,7 +934,6 @@ fn a_drag_selects_across_pages() {
     let from = at_char(&mut doc, 0, 3);
     let to = at_char(&mut doc, last, 6);
     assert_eq!(doc.inspect().unwrap()["caret"]["page"], json!(1));
-    doc.text_tool.clock = Some(0.0);
     doc.pointer(&with_mods(PointerAction::Down, from, ToolMods::default())).unwrap();
     doc.pointer(&with_mods(PointerAction::Drag, to, ToolMods::default())).unwrap();
     doc.pointer(&with_mods(PointerAction::Up, to, ToolMods::default())).unwrap();
@@ -948,7 +960,6 @@ fn dragging_the_selected_text_moves_or_copies_it() {
     assert_eq!(selected(&doc), " of");
     let over = doc.pointer(&with_mods(PointerAction::Move, word, none)).unwrap();
     assert_eq!(over.cursor, "default", "the arrow over the selected text");
-    doc.text_tool.clock = Some(0.0);
     doc.pointer(&with_mods(PointerAction::Down, word, none)).unwrap();
     doc.pointer(&with_mods(PointerAction::Drag, (word.0 + 1.0, word.1), none)).unwrap();
     let held = doc.pointer(&with_mods(PointerAction::Drag, end, none)).unwrap();
@@ -967,7 +978,6 @@ fn dragging_the_selected_text_moves_or_copies_it() {
     )
     .unwrap();
     let cmd = ToolMods { command: true, ..ToolMods::default() };
-    doc.text_tool.clock = Some(5000.0);
     doc.pointer(&with_mods(PointerAction::Down, word, none)).unwrap();
     doc.pointer(&with_mods(PointerAction::Drag, end, cmd)).unwrap();
     let copying = doc.pointer(&with_mods(PointerAction::Drag, end, cmd)).unwrap();
@@ -981,7 +991,6 @@ fn dragging_the_selected_text_moves_or_copies_it() {
         json!({ "anchor": { "story": "body", "path": [1], "off": 11 }, "focus": { "story": "body", "path": [1], "off": 14 } }),
     )
     .unwrap();
-    doc.text_tool.clock = Some(10_000.0);
     doc.pointer(&with_mods(PointerAction::Down, word, none)).unwrap();
     doc.pointer(&with_mods(PointerAction::Drag, end, none)).unwrap();
     doc.key("Escape", none, 1.0).unwrap();
@@ -989,13 +998,12 @@ fn dragging_the_selected_text_moves_or_copies_it() {
     assert_eq!(text(&doc, 1), original);
     assert_eq!(selected(&doc), " of");
     // Let go on itself: it stays. A press let go where it went down: the caret there.
-    doc.text_tool.clock = Some(15_000.0);
     doc.pointer(&with_mods(PointerAction::Down, word, none)).unwrap();
     doc.pointer(&with_mods(PointerAction::Drag, (word.0 + 8.0, word.1), none)).unwrap();
     doc.pointer(&with_mods(PointerAction::Up, (word.0 + 8.0, word.1), none)).unwrap();
     assert_eq!(text(&doc, 1), original);
     assert_eq!(selected(&doc), " of");
-    press(&mut doc, word, 20_000.0, none);
+    press(&mut doc, word, 1, none);
     assert_eq!(selected(&doc), "");
     assert_eq!(ends(&doc).0, (1, 12));
 }
@@ -1063,7 +1071,6 @@ fn a_right_click_settles_the_selection_and_says_what_the_menu_is_for() {
     assert_eq!(answer["at"], json!([caret["x"].as_f64().unwrap(), foot]));
     assert_eq!(doc.revision(), revision, "settling the selection edits nothing");
     // A press held with the left button: a right-click changes nothing.
-    doc.text_tool.clock = Some(0.0);
     doc.pointer(&with_mods(PointerAction::Down, inside, ToolMods::default())).unwrap();
     doc.context_menu(Some(outside), 1.0).unwrap();
     assert_eq!(selected(&doc), kept, "not while a press is held");
@@ -1375,7 +1382,6 @@ fn a_drag_across_cells_selects_a_block_of_cells() {
     let a1 = cell_box(&doc, 0, 0);
     let b2 = cell_box(&doc, 1, 1);
     let revision = doc.revision();
-    doc.text_tool.clock = Some(0.0);
     doc.pointer(&event(PointerAction::Down, a1.0 + 8.0, (a1.1 + a1.3) / 2.0, false)).unwrap();
     doc.pointer(&event(PointerAction::Drag, (b2.0 + b2.2) / 2.0, (b2.1 + b2.3) / 2.0, false)).unwrap();
     doc.pointer(&event(PointerAction::Up, (b2.0 + b2.2) / 2.0, (b2.1 + b2.3) / 2.0, false)).unwrap();
@@ -1393,7 +1399,6 @@ fn a_drag_across_cells_selects_a_block_of_cells() {
     doc.execute("edit.undo", json!({})).unwrap();
     // Shift+click B2 from A1, then Delete: the four cells empty, C1 and the third row keep theirs.
     doc.execute("caret.set", json!({ "pos": { "story": "body", "path": [1, 0, 0, 0], "off": 0 } })).unwrap();
-    doc.text_tool.clock = Some(5000.0);
     click(&mut doc, (b2.0 + b2.2) / 2.0, (b2.1 + b2.3) / 2.0, true);
     assert_eq!(doc.inspect().unwrap()["cells"]["count"], json!(4));
     doc.key("Delete", ToolMods::default(), 1.0).unwrap();
@@ -1411,28 +1416,24 @@ fn rows_the_handle_and_the_keys_on_a_table() {
     let mut doc = table_doc();
     let a2 = cell_box(&doc, 1, 0);
     let left = a2.0 - 30.0;
-    doc.text_tool.clock = Some(0.0);
     doc.state(left, (a2.1 + a2.3) / 2.0, ToolMods::default(), 1.0);
     click(&mut doc, left, (a2.1 + a2.3) / 2.0, false);
     let cells = doc.inspect().unwrap()["cells"].clone();
     assert_eq!((cells["rows"].clone(), cells["whole"].clone()), (json!([1, 1]), json!("rows")), "{cells}");
     // A drag down the margin: more rows.
     let a3 = cell_box(&doc, 2, 0);
-    doc.text_tool.clock = Some(5000.0);
     doc.pointer(&event(PointerAction::Down, left, (a2.1 + a2.3) / 2.0, false)).unwrap();
     doc.pointer(&event(PointerAction::Drag, left, (a3.1 + a3.3) / 2.0, false)).unwrap();
     doc.pointer(&event(PointerAction::Up, left, (a3.1 + a3.3) / 2.0, false)).unwrap();
     assert_eq!(doc.inspect().unwrap()["cells"]["rows"], json!([1, 2]));
     // The band over the top edge: a column (B), down to the last row.
     let b1 = cell_box(&doc, 0, 1);
-    doc.text_tool.clock = Some(7000.0);
     click(&mut doc, (b1.0 + b1.2) / 2.0, b1.1 - 3.0, false);
     let cells = doc.inspect().unwrap()["cells"].clone();
     assert_eq!((cells["rows"].clone(), cells["columns"].clone()), (json!([0, 2]), json!([1, 1])), "{cells}");
     // The handle shows while the caret is in the table, and selects it.
     let a1 = cell_box(&doc, 0, 0);
     let handle = (a1.0 - 6.0, a1.1 - 6.0);
-    doc.text_tool.clock = Some(10_000.0);
     click(&mut doc, handle.0, handle.1, false);
     assert_eq!(doc.inspect().unwrap()["cells"]["whole"], json!("table"));
     let blocks = |doc: &DocDocument| doc.inspect().unwrap()["blocks"].as_array().unwrap().len();
@@ -1692,22 +1693,21 @@ fn the_word_keys_and_clicks_follow_the_word_breaker() {
     // No breaker: the stretch up to the full stop is one word.
     let mut doc = start(None);
     let on = middle(&mut doc, 6);
-    press(&mut doc, on, 0.0, none);
-    press(&mut doc, on, 150.0, none);
+    press(&mut doc, on, 1, none);
+    press(&mut doc, on, 2, none);
     assert_eq!(selected(&doc), "我们一起去公园散步的时候很开心");
 
     // Pairs of characters: 我们|一起|去公|园散|步的|时候|很开|心。
     let mut doc = start(Some(std::rc::Rc::new(EveryChars(2))));
     let before = doc.revision();
     let on = middle(&mut doc, 6);
-    press(&mut doc, on, 0.0, none);
-    press(&mut doc, on, 150.0, none);
+    press(&mut doc, on, 1, none);
+    press(&mut doc, on, 2, none);
     assert_eq!(selected(&doc), "园散", "a double click: the word it is on");
     // Held and dragged on: by whole words.
     let later = middle(&mut doc, 10);
-    press(&mut doc, on, 1000.0, none);
-    doc.text_tool.clock = Some(1100.0);
-    doc.pointer(&with_mods(PointerAction::Down, on, none)).unwrap();
+    press(&mut doc, on, 1, none);
+    down(&mut doc, on, 2, none);
     doc.pointer(&with_mods(PointerAction::Drag, later, none)).unwrap();
     doc.pointer(&with_mods(PointerAction::Up, later, none)).unwrap();
     assert_eq!(selected(&doc), "园散步的时候", "dragged by words");
@@ -1729,8 +1729,8 @@ fn the_word_keys_and_clicks_follow_the_word_breaker() {
     // Another breaker, other words: threes.
     let mut doc = start(Some(std::rc::Rc::new(EveryChars(3))));
     let on = middle(&mut doc, 6);
-    press(&mut doc, on, 0.0, none);
-    press(&mut doc, on, 150.0, none);
+    press(&mut doc, on, 1, none);
+    press(&mut doc, on, 2, none);
     assert_eq!(selected(&doc), "园散步");
     doc.execute("caret.docStart", json!({})).unwrap();
     doc.key("ArrowRight", alt, 1.0).unwrap();
@@ -1944,10 +1944,10 @@ fn a_double_click_goes_into_the_header_and_back_to_the_body() {
     let target = at_char(&mut doc, 2, 10);
     let line = at_char(&mut doc, 1, 4);
     doc.execute("caret.docStart", json!({})).unwrap();
-    press(&mut doc, header, 0.0, none);
+    press(&mut doc, header, 1, none);
     assert_eq!(story_now(&doc), "body", "one click above the text is the body's");
     assert_eq!(ends(&doc).0.0, 0, "on the first line");
-    press(&mut doc, header, 150.0, none);
+    press(&mut doc, header, 2, none);
     assert_eq!(story_now(&doc), "headerFooter", "the double click opened the header");
     assert_eq!(doc.selected_object(), None);
     KitTools::text(&mut doc, "Head", 1.0).unwrap();
@@ -1958,10 +1958,10 @@ fn a_double_click_goes_into_the_header_and_back_to_the_body() {
     assert_eq!(story_now(&doc), "headerFooter");
     // One click on the body does nothing.
     let before = doc.session.borrow().sel.clone();
-    press(&mut doc, line, 2000.0, none);
+    press(&mut doc, line, 1, none);
     assert_eq!(doc.session.borrow().sel, before, "a single click on the body does not leave");
     // One click on the footer area: the footer (made), the caret in it.
-    press(&mut doc, footer, 4000.0, none);
+    press(&mut doc, footer, 1, none);
     assert_eq!(story_now(&doc), "headerFooter");
     let kind = {
         let session = doc.session.borrow();
@@ -1970,14 +1970,14 @@ fn a_double_click_goes_into_the_header_and_back_to_the_body() {
     };
     assert_eq!(kind, Some(kition_doc_engine::doc::PartKind::Footer));
     // A double click on the body: back, the caret where it was double-clicked.
-    press(&mut doc, target, 6000.0, none);
+    press(&mut doc, target, 1, none);
     assert_eq!(story_now(&doc), "headerFooter", "the first press of it does nothing");
-    press(&mut doc, target, 6150.0, none);
+    press(&mut doc, target, 2, none);
     assert_eq!(story_now(&doc), "body");
     assert_eq!(ends(&doc), ((2, 10), (2, 10)), "the caret where it was double-clicked, no word selected");
     // The header has text now: a double click on it goes in again, the caret in the word.
-    press(&mut doc, header, 8000.0, none);
-    press(&mut doc, header, 8150.0, none);
+    press(&mut doc, header, 1, none);
+    press(&mut doc, header, 2, none);
     assert_eq!(story_now(&doc), "headerFooter");
     assert_eq!(focus_text(&doc), "Head");
     assert!(doc.session.borrow().sel.is_collapsed(), "the double click selects no word");
@@ -2004,9 +2004,9 @@ fn the_header_being_edited_fades_the_body_and_shows_its_edges() {
             .collect::<Vec<_>>()
     };
     assert!(labels(&doc).is_empty());
-    press(&mut doc, header, 0.0, none);
+    press(&mut doc, header, 1, none);
     let before = doc.revision();
-    press(&mut doc, header, 100.0, none);
+    press(&mut doc, header, 2, none);
     assert_eq!(options(&doc), (false, true), "the body faded");
     assert!(doc.revision() > before, "the pages are drawn again");
     assert_eq!(labels(&doc), vec!["Header".to_owned(), "Footer".to_owned()]);
@@ -2028,10 +2028,8 @@ fn the_browsers_double_click_alone_goes_into_the_header() {
     let none = ToolMods::default();
     let (header, _) = flow_points(&mut doc);
     let target = at_char(&mut doc, 1, 3);
-    doc.text_tool.clock = Some(0.0);
     doc.pointer(&with_mods(PointerAction::DoubleClick, header, none)).unwrap();
     assert_eq!(story_now(&doc), "headerFooter");
-    doc.text_tool.clock = Some(5000.0);
     doc.pointer(&with_mods(PointerAction::DoubleClick, target, none)).unwrap();
     assert_eq!(story_now(&doc), "body");
     assert_eq!(ends(&doc), ((1, 3), (1, 3)));
@@ -2055,11 +2053,11 @@ fn a_click_goes_into_a_text_box_and_out() {
     let area = DocDocument::areas(&layout)[hit.page];
     let inside = (area.x + f64::from(hit.rect.x + hit.rect.w / 2.0), area.y + f64::from(hit.rect.y + hit.rect.h / 2.0));
     assert_eq!(story_now(&doc), "body");
-    press(&mut doc, inside, 0.0, none);
+    press(&mut doc, inside, 1, none);
     assert_eq!(story_now(&doc), "textBox", "the press went into the text box");
     assert_eq!(focus_text(&doc), "Boxed words");
     let outside = (inside.0, area.y + f64::from(hit.rect.y + hit.rect.h) + 40.0);
-    press(&mut doc, outside, 2000.0, none);
+    press(&mut doc, outside, 1, none);
     assert_eq!(story_now(&doc), "body", "a press outside comes back to the body");
 }
 
@@ -2086,7 +2084,6 @@ fn cmd_click_follows_a_link_and_the_pointer_is_a_hand() {
     assert_eq!(cursor(&mut doc, web, cmd), "pointer", "Cmd over a link: a hand");
     assert_eq!(cursor(&mut doc, web, none), "text");
     assert_eq!(cursor(&mut doc, plain, cmd), "text", "Cmd off a link: the I-beam");
-    doc.text_tool.clock = Some(0.0);
     let down = doc.pointer(&with_mods(PointerAction::Down, web, cmd)).unwrap();
     doc.pointer(&with_mods(PointerAction::Up, web, cmd)).unwrap();
     assert!(
@@ -2097,13 +2094,13 @@ fn cmd_click_follows_a_link_and_the_pointer_is_a_hand() {
     assert_eq!(ends(&doc), ((0, 0), (0, 0)), "following a link moves no caret");
     assert_eq!(selected(&doc), "");
     // To a bookmark: the caret goes there.
-    press(&mut doc, inner, 2000.0, cmd);
+    press(&mut doc, inner, 1, cmd);
     assert_eq!(ends(&doc).0.0, 2, "the caret at the bookmark");
     // Without Cmd: the caret in the link.
-    press(&mut doc, web, 4000.0, none);
+    press(&mut doc, web, 1, none);
     assert_eq!(ends(&doc), ((1, 3), (1, 3)));
     // Cmd off a link still selects the paragraph's text.
-    press(&mut doc, plain, 6000.0, cmd);
+    press(&mut doc, plain, 1, cmd);
     assert!(selected(&doc).starts_with("ExampleParagraph 2"), "{}", selected(&doc));
 }
 

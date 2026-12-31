@@ -16,10 +16,6 @@ use serde_json::{Value, json};
 
 use crate::{CARET, DocDocument, PageArea};
 
-/// Two presses at most this far apart in time (milliseconds) and place (screen pixels) are one
-/// more click of the same press.
-const MULTI_CLICK_MS: f64 = 500.0;
-const MULTI_CLICK_PX: f64 = 6.0;
 /// The selection bar starts this far (screen pixels) left of the text (within the usual 5 to 12).
 const BAR_REACH_PX: f64 = 6.0;
 /// A press on the selected text becomes a drag of it past this many screen pixels.
@@ -56,7 +52,7 @@ impl Unit {
     /// What `clicks` presses select: in the text a caret, a word, then the paragraph (a fourth
     /// press too); in the selection bar a line, the paragraph, then the whole story; Cmd with
     /// one press the paragraph's text.
-    fn of(clicks: u32, bar: bool, command: bool) -> Unit {
+    fn of(clicks: u8, bar: bool, command: bool) -> Unit {
         match (bar, clicks) {
             (true, 1) => Unit::Line,
             (true, 2) => Unit::Paragraph,
@@ -82,17 +78,16 @@ pub(crate) enum Gesture {
     Cross { page: usize, x: f32, y: f32 },
 }
 
-/// The text tool's own state: the gesture under way, the last press (for counting clicks), and
+/// The text tool's own state: the gesture under way, how many clicks the last press was, and
 /// where the pointer is (for the cursor). Session state, never in the file.
 #[derive(Debug, Default)]
 pub(crate) struct TextTool {
     pub(crate) gesture: Option<Gesture>,
-    /// The last press: when (ms), where (document pixels), and its click count.
-    last: Option<(f64, f64, f64, u32)>,
+    /// The click count of the last press, as the page counted it (`ToolPointer::clicks`): it knows
+    /// when each press was made, which is not when it gets here.
+    clicks: u8,
     /// The pointer's last place (document pixels), its keys and the zoom.
     pub(crate) at: Option<(f64, f64, ToolMods, f64)>,
-    /// The clock a test sets (ms); the wall clock otherwise.
-    pub(crate) clock: Option<f64>,
 }
 
 impl Gesture {
@@ -106,33 +101,12 @@ impl Gesture {
 }
 
 impl TextTool {
-    fn now(&self) -> f64 {
-        self.clock.unwrap_or_else(kition_doc_engine::cmd::clock_ms)
-    }
-
-    /// Counts a press at (`x`, `y`): one more click of the last press when it is near enough, in
-    /// time and place.
-    fn count(&mut self, x: f64, y: f64, zoom: f64) -> u32 {
-        let now = self.now();
-        let clicks = match self.last {
-            Some((then, lx, ly, n)) if now >= then && now - then <= MULTI_CLICK_MS && (x - lx).hypot(y - ly) * zoom <= MULTI_CLICK_PX => {
-                n.saturating_add(1)
-            }
-            _ => 1,
-        };
-        self.last = Some((now, x, y, clicks));
-        clicks
-    }
-
     /// What the browser's double click event, which follows its second press, still has to do:
-    /// nothing when that press was counted as a second click (it selected the word, and a drag
-    /// since may have grown the selection); otherwise (a host that sends only the event, or two
-    /// presses too far apart for this clock) select the word where it is.
+    /// nothing when that press was a second click (it selected the word, and a drag since may have
+    /// grown the selection); otherwise (a host that sends only the event, or counted the two presses
+    /// as one click each) select the word where it is.
     fn double_click_place(&self, x: f64, y: f64) -> Option<(f64, f64)> {
-        match self.last {
-            Some((_, _, _, n)) if n >= 2 => None,
-            _ => Some((x, y)),
-        }
+        (self.clicks < 2).then_some((x, y))
     }
 }
 
@@ -147,7 +121,8 @@ impl DocDocument {
         match event.action {
             PointerAction::Down => {
                 self.text_tool.gesture = None;
-                let clicks = self.text_tool.count(event.x, event.y, zoom);
+                let clicks = event.clicks.max(1);
+                self.text_tool.clicks = clicks;
                 // A double click in the other flow goes into the header or footer, or back to the
                 // body, as it is let go.
                 if clicks == 2 && self.crosses_flow(layout, page, y) {

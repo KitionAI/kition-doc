@@ -3,6 +3,7 @@
 // order once they did, also in a document others edit too.
 //   node tests/packs.mjs <chromium|webkit>
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
 
@@ -51,6 +52,13 @@ async function until(page, check, what) {
 /** A page of the web that is nearly all a table. */
 const WEB = `<!doctype html><html><head><title>Page</title></head><body><table border="1">${'<tr><td>one</td><td>two</td></tr>'.repeat(20)}</table></body></html>`
 
+/** One in another encoding, and one with pictures of every kind a page may have. */
+const { pictures, pages } = JSON.parse(readFileSync(new URL('../scripts/engine-samples.json', import.meta.url), 'utf8'))
+const OTHERS = {
+  'Chinese.html': Buffer.from(pages.gb18030, 'base64'),
+  'Pictures.html': Buffer.from(Object.entries(pictures).map(([name, data]) => `<p><img alt="" src="data:image/${name.split('.').at(-1)};base64,${data}"></p>`).join('')),
+}
+
 /** Opens the sample in a page of its own and waits until its first page is drawn. */
 async function opened(query) {
   asked = []
@@ -98,6 +106,15 @@ try {
     await page.keyboard.press('ControlOrMeta+c')
     await page.waitForTimeout(1500)
     assert.deepEqual(asked, [], `a ${role} of a page of the web needs the first pack alone, also to select its table`)
+    for (const [name, bytes] of Object.entries(OTHERS)) {
+      await page.evaluate(([name, bytes]) => window.devHost.open(name, new Uint8Array(bytes).buffer), [name, [...bytes]])
+      await page.waitForFunction((name) => document.getElementById('status')?.textContent?.startsWith(name), name)
+      await page.waitForTimeout(500)
+      await surface.hover()
+      await page.mouse.wheel(0, 2000)
+      await page.waitForTimeout(1000)
+      assert.deepEqual(asked, [], `a ${role} of ${name} needs the first pack alone`)
+    }
     await page.close()
     console.log(`PASS ${which}: a ${role} reads only the first pack`)
   }
@@ -187,7 +204,19 @@ try {
   held = false
   await until(keys.page, async () => without(await bodyText(keys.page), 'X\ttwoone') === sample, 'every key is done in its turn')
   await keys.page.close()
-  console.log(`PASS ${which}: the keys that move and delete wait too`)
+  // Two clicks a while after each other are no double click, though they are done one right after the other: the next letter takes the place of nothing.
+  held = true
+  const slow = await opened('')
+  const point = await slow.surface.boundingBox()
+  for (let time = 0; time < 3; time += 1) {
+    await slow.page.mouse.click(point.x + point.width / 2, point.y + 160)
+    await slow.page.waitForTimeout(700)
+  }
+  await slow.page.keyboard.type('Quick')
+  held = false
+  await until(slow.page, async () => without(await bodyText(slow.page), 'Quick') === sample, 'what is typed after slow clicks takes the place of nothing')
+  await slow.page.close()
+  console.log(`PASS ${which}: the keys that move and delete wait too, and a click is as many as it was`)
 
   // The marks of the comments are asked for after every change: they hold up nothing that is typed, and no reader needs another pack for them.
   held = false
@@ -279,7 +308,7 @@ try {
     }
     await pasting.page.close()
   }
-  // A press that cannot be done leaves the caret, and what is selected, where it was: what is typed behind it was meant for another place and is refused too, until a press says anew where.
+  // A press that cannot be done leaves the caret, and what is selected, where it was: what is typed behind it was meant for another place and is refused too, until a press says anew where. So it is behind a command for what is selected.
   const extend = async (page) => {
     const { x, y, width } = await page.frameLocator('#kit').getByTestId('kit-canvas-surface').boundingBox()
     await page.keyboard.press('ControlOrMeta+a')
@@ -287,7 +316,14 @@ try {
     await page.mouse.click(x + width / 2, y + 160)
     await page.keyboard.up('Shift')
   }
-  for (const act of [openHeader, extend]) {
+  /** A command for what is selected, which some put the caret elsewhere for. */
+  const bullets = async (page) => {
+    const kit = page.frameLocator('#kit')
+    await page.keyboard.press('Shift+End')
+    await kit.getByTestId('doc-bullets').first().click()
+    await kit.getByTestId('doc-cmd-paragraph.bullets').first().click()
+  }
+  for (const act of [openHeader, extend, bullets]) {
     held = 'rare'
     answer = 404
     const pressed = await opened('')
