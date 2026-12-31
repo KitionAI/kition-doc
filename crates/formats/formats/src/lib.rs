@@ -1,5 +1,5 @@
 //! Kition Doc import/export for the "other" text formats: plain text, Markdown (CommonMark subset
-//! plus GFM tables and strikethrough), HTML, RTF, OpenDocument Text and LaTeX.
+//! plus GFM tables, strikethrough, task lists, footnotes and formulas), HTML, RTF, OpenDocument Text and LaTeX.
 //!
 //! Every format maps to a small flow model ([`model::Flow`]: paragraphs with a kind, list
 //! membership, alignment and formatted spans; tables of cells), which [`model::to_doc`] and
@@ -9,6 +9,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod charset;
+mod formula;
 pub mod html;
 pub mod latex;
 pub mod markdown;

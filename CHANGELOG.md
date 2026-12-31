@@ -20,6 +20,10 @@
 - Rejecting a tracked move keeps the comments that moved with the text, with their replies. So does accepting a tracked deletion.
 - What a document says about its file as it opens (parts that could not be read, deep nesting) is in the answer of `file.open` as well, and follows the file when another program saves it.
 - A rectangle with words in it is still a shape, not a text box, after a .docx is saved and opened again.
+- A Markdown file with formulas ($...$ and $$...$$), footnotes, task lists and quotes in quotes opens with equations,
+  footnotes, check boxes and a further indent for each inner quote. They stayed as their signs. Exporting to Markdown
+  writes them the same way. A formula that is not understood stays as its source.
+- Code with a vertical bar in a table cell no longer adds a column to an exported Markdown table.
 - The circle or square around an enclosed character goes around it. It was too small and ran through the character.
 - Every underline style looks different: dot-dash and dot-dot-dash underlines show their dots, thick waves and dashes
   are thick, and a double wave is two. The thick and long styles are kept when a .docx is saved.

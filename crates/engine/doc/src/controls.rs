@@ -2,6 +2,18 @@
 //! two symbols. What fills a control in writes it so, and what writes a file tells by it whether the
 //! text a control shows is its value.
 
+use crate::ControlKind;
+
+/// The namespace of a file's markup.
+pub const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const W14_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
+
+/// The `w:sdt` of a new control of `kind`; `id` is its wrapper's.
+pub fn control_xml(kind: ControlKind, id: u32) -> String {
+    let namespaces = if kind == ControlKind::Checkbox { format!(" xmlns:w14=\"{W14_NS}\"") } else { String::new() };
+    format!("<w:sdt xmlns:w=\"{W_NS}\"{namespaces}><w:sdtPr><w:id w:val=\"{}\"/></w:sdtPr></w:sdt>", 0x4B00_0000u32.saturating_add(id))
+}
+
 /// An ISO 8601 date (`2026-12-18`) as year, month and day, when it is one.
 pub fn iso_date(text: &str) -> Option<(i32, u32, u32)> {
     let b = text.as_bytes();

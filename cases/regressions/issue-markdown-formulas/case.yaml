@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-markdown-formulas
+feature: doc.file.documents
+intent: Formulas of a Markdown file ($...$ and $$...$$) are equations of the document, and are formulas again in an exported Markdown file. They stayed as their source. A formula that is not understood still does, and prices are not formulas.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/formats/src/tests.rs, a Markdown text
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-formats
+      filter: markdown_formulas_are_equations
+  - cargo-test:
+      package: kition-doc-formats
+      filter: formulas_are_read_and_written
+  - cargo-test:
+      package: kition-doc-formats
+      filter: equations_survive_a_round_trip
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"
