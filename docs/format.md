@@ -205,7 +205,7 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 | `passthrough` | json | members `*` | optional, read-only, Package parts a `.docx` had that the kit does not read (embedded objects, custom XML, ...), by part name, written back as they were. |
 | `properties` | json | [`office.DocProps`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officedocprops) | optional |
 | `revisions` | list | `Revision` |  |
-| `settings` | json | members `trackChanges`, `defaultTab`, `evenOddHeaders`, `mirrorMargins`, `autoHyphenation`, `pageColor`, `watermark`, `footnoteFormat` and 11 more | optional, Document-wide settings. |
+| `settings` | json | members `trackChanges`, `defaultTab`, `evenOddHeaders`, `mirrorMargins`, `autoHyphenation`, `pageColor`, `watermark`, `footnoteFormat` and 13 more | optional, Document-wide settings. |
 | `sources` | json | array of object: `tag`, `kind`, `author`, `title`, `year`, `publisher`, `city`, `journal` and 3 more | optional, Bibliography sources. |
 | `styleDefaults` | json | members `defaultMarks`, `defaultParagraph` | optional, The document's default run and paragraph properties. |
 | `styles` | map | entries `*` | The styles, keyed by style id (`<id>#<n>` for a later style with the same id). |
@@ -259,6 +259,8 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 | `watermark` | object: `text`, `fontFamily`, `color`, `diagonal`, `semitransparent` |  |  | A text watermark. |
 | `footnoteFormat` | one of `decimal`, `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`, `ordinalText`, `decimalZero`, `bullet`, `none`, `chineseCounting` and 5 more |  | required |  |
 | `endnoteFormat` | one of `decimal`, `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`, `ordinalText`, `decimalZero`, `bullet`, `none`, `chineseCounting` and 5 more |  | required |  |
+| `footnoteNumbering` | [`NoteNumbering`](#notenumbering) |  |  | Where footnote numbers start, in the sections that do not say. |
+| `endnoteNumbering` | [`NoteNumbering`](#notenumbering) |  |  | Where endnote numbers start, in the sections that do not say. |
 | `citationStyle` | one of `apa`, `mla`, `chicago`, `ieee` |  |  | How citations and the bibliography are written; without it, as `apa`. |
 | `protection` | string |  |  | The editing restriction a `.docx` gave (`readOnly`, `comments`, `trackedChanges`, `forms`). |
 | `compatMode` | integer |  | required | The `.docx` compatibility mode (15 for the current one). |
@@ -1175,6 +1177,15 @@ A person a comment's text mentions.
 | `start` | integer |  | required | Where `@` is in the comment's `body`, in UTF-16 units. |
 | `length` | integer |  | required | How long the mention is in the `body`, in UTF-16 units: `@` and the name. |
 
+### `NoteNumbering`
+
+Where the numbers of footnotes or endnotes start.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `start` | integer |  |  | The first note's number, and the one each restart begins with; left out: 1. A section whose number is another than the section's before starts with it. |
+| `restart` | one of `page`, `section`, `continuous` |  |  | Where the numbers start over; left out: nowhere. Endnotes do not start over on each page. |
+
 ### `NoteRefObject`
 
 A footnote or endnote reference.
@@ -1373,6 +1384,8 @@ A section's page setup.
 | `pageNumberStart` | integer |  |  | The first page's number. |
 | `pageNumberFormat` | one of `decimal`, `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`, `ordinalText`, `decimalZero`, `bullet`, `none`, `chineseCounting` and 5 more |  | required |  |
 | `lineNumbers` | [`LineNumbering`](#linenumbering) |  |  |  |
+| `footnoteNumbering` | [`NoteNumbering`](#notenumbering) |  |  | Where the section's footnote numbers start; what it leaves out is as the document's settings say. |
+| `endnoteNumbering` | [`NoteNumbering`](#notenumbering) |  |  | Where the section's endnote numbers start; what it leaves out is as the document's settings say. |
 | `verticalAlign` | one of `top`, `center`, `bottom` |  | required | Where the text sits on the page, top to bottom. |
 | `pageBorders` | [`Borders`](#borders) |  |  |  |
 | `pageBordersRelativeTo` | one of `page`, `text` |  |  | What the page borders' spaces are measured from. Left out: the page's edges. |

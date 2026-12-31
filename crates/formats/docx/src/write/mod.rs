@@ -1612,11 +1612,13 @@ fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool) -> Vec<u8> {
         }
     }
     w.val("w:characterSpacingControl", s.char_spacing.as_deref().unwrap_or("doNotCompress"));
-    for (tag, fmt, used, el) in
-        [("w:footnotePr", s.footnote_format, footnotes, "w:footnote"), ("w:endnotePr", s.endnote_format, endnotes, "w:endnote")]
-    {
+    for (tag, fmt, numbering, used, el) in [
+        ("w:footnotePr", s.footnote_format, s.footnote_numbering, footnotes, "w:footnote"),
+        ("w:endnotePr", s.endnote_format, s.endnote_numbering, endnotes, "w:endnote"),
+    ] {
         w.open(tag, &[]);
         w.val("w:numFmt", fmt.ooxml());
+        story::note_numbering(&mut w, numbering);
         if used {
             w.empty(el, &[("w:id", "-1")]);
             w.empty(el, &[("w:id", "0")]);

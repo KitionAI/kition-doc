@@ -136,9 +136,10 @@ const MODELLED: &[&str] = &[
 
 /// A note kind's options (`CT_FtnDocProps`) in schema order, before its separators.
 const NOTE_ORDER: [&str; 4] = ["w:pos", "w:numFmt", "w:numStart", "w:numRestart"];
-/// Of those, what the model does not hold: where the notes go, their first number and where they
-/// start over.
-const NOTE_KEPT: [&str; 3] = ["w:pos", "w:numStart", "w:numRestart"];
+/// Of those, what the document's settings do not hold: where the notes go.
+const NOTE_KEPT: [&str; 1] = ["w:pos"];
+/// Of those, what a section holds: where its notes start counting.
+const NOTE_COUNTING: [&str; 2] = ["w:numStart", "w:numRestart"];
 
 /// Where `e` goes in the sequence: its index in [`ORDER`], extensions after.
 fn rank(e: &El) -> usize {
@@ -202,6 +203,31 @@ pub(crate) fn kept(root: &El) -> String {
     out
 }
 
+/// Puts `options` into the note options `written`, each in its place.
+fn add_note_options<'a>(written: &mut El, options: impl Iterator<Item = &'a El>) {
+    written.kids.extend(options.cloned().map(Node::El));
+    written.kids.sort_by_key(|n| match n {
+        Node::El(c) => NOTE_ORDER.iter().position(|name| *name == c.name).unwrap_or(NOTE_ORDER.len()),
+        Node::Text(_) => NOTE_ORDER.len(),
+    });
+}
+
+/// A section's note options `e` (`w:footnotePr`, `w:endnotePr`) without what the section holds.
+/// `None` when that is all.
+pub(crate) fn section_note_options(e: &El) -> Option<El> {
+    let mut kept = e.clone();
+    kept.kids.retain(|n| matches!(n, Node::El(c) if !NOTE_COUNTING.contains(&c.name.as_str())));
+    (!kept.kids.is_empty()).then_some(kept)
+}
+
+/// A section's note options as `written` from what it holds, with the `kept` ones
+/// ([`section_note_options`]).
+pub(crate) fn merge_section_note_options(written: &El, kept: &El) -> El {
+    let mut all = written.clone();
+    add_note_options(&mut all, kept.els());
+    all
+}
+
 /// Whether a `w:documentProtection` enforces its protection.
 fn enforced(e: &El) -> bool {
     e.attr("w:enforcement").is_some_and(|v| !matches!(v, "0" | "false" | "off"))
@@ -226,15 +252,10 @@ pub(crate) fn merge(written: Vec<u8>, kept: &[u8]) -> Vec<u8> {
                     }
                 }
             }
-            // The note options beyond their number format, around it in schema order.
+            // The note options the settings do not hold, around the others in schema order.
             ("w:footnotePr" | "w:endnotePr", Some(i)) => {
                 if let Some(Node::El(written)) = root.kids.get_mut(i) {
-                    written.kids.extend(e.els().filter(|c| NOTE_KEPT.contains(&c.name.as_str())).cloned().map(Node::El));
-                    let place = |n: &Node| match n {
-                        Node::El(c) => NOTE_ORDER.iter().position(|name| *name == c.name).unwrap_or(NOTE_ORDER.len()),
-                        Node::Text(_) => NOTE_ORDER.len(),
-                    };
-                    written.kids.sort_by_key(place);
+                    add_note_options(written, e.els().filter(|c| NOTE_KEPT.contains(&c.name.as_str())));
                 }
             }
             // The same protection: keep its password hash and options.

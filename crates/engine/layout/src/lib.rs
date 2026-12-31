@@ -21,6 +21,7 @@ mod inline_groups;
 pub mod kinsoku;
 mod lookahead;
 pub mod math;
+mod note_numbers;
 pub mod para;
 mod shown;
 mod spacing_units;
@@ -38,6 +39,7 @@ use kition_doc_doc::props::{Border, CharProps, Rgb, TableFloat, TextDirection};
 use kition_doc_doc::section::{BordersFrom, CharGrid, DocumentGrid, SectionProps, SectionStart};
 use kition_doc_doc::{Block, Blocks, Document, Paragraph, Path, StoryRef};
 use kition_doc_geom::{Point, Rect, Spin};
+use note_numbers::{NotePages, footnote_pages, note_numbers};
 
 pub use fields::FieldCtx;
 pub use fonts_needed::want_fonts;
@@ -635,41 +637,6 @@ fn left_out_objects(doc: &Document, p: &Paragraph, table_chr: Option<&CharProps>
         }
     }
     move |k| left.get(k).copied().unwrap_or(false)
-}
-
-/// Note part ids in document order → numbers (footnotes and endnotes numbered separately). With
-/// `hide_deleted`, notes whose reference mark is a tracked deletion are left out, as in the final text.
-fn note_numbers(doc: &Document, hide_deleted: bool) -> HashMap<u32, u32> {
-    let mut m = HashMap::new();
-    let (mut f, mut e) = (0u32, 0u32);
-    // Reading order, text boxes included where they are. A hidden reference mark still takes
-    // its number; a deleted one (or one in a deleted text box) does not.
-    let mut cur: Option<(usize, Vec<bool>)> = None;
-    doc.objects_in_reading_order_at(&mut |p, k| {
-        let key = p as *const Paragraph as usize;
-        if cur.as_ref().is_none_or(|(at, _)| *at != key) {
-            let deleted = left_out_objects(doc, p, None, true, hide_deleted);
-            cur = Some((key, (0..p.objects.len()).map(deleted).collect()));
-        }
-        if cur.as_ref().is_some_and(|(_, deleted)| deleted.get(k).copied().unwrap_or(false)) {
-            return false;
-        }
-        if let Some(InlineObject::NoteRef { kind, id, .. }) = p.objects.get(k) {
-            let n = match kind {
-                kition_doc_doc::para::NoteKind::Footnote => {
-                    f += 1;
-                    f
-                }
-                kition_doc_doc::para::NoteKind::Endnote => {
-                    e += 1;
-                    e
-                }
-            };
-            m.insert(*id, n);
-        }
-        true
-    });
-    m
 }
 
 /// Additional distance after the preceding paragraph's raw space-after was applied.
@@ -1808,9 +1775,35 @@ pub fn layout(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> 
 }
 
 /// [`layout`] with the paragraph cache as it is.
+///
+/// Footnotes numbered from the start on each page need the pages they are on, which their numbers'
+/// widths can change: the pages are laid out again with the numbers they give until those hold, a
+/// few times at most (then the last numbers stand, the same at the references and the notes).
 fn layout_passes(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> DocLayout {
     let t0 = now_ms();
-    let (first, reach) = layout_pass(doc, cache, opts, ReachBack::new());
+    let mut numbers = note_numbers(doc, opts.hide_deleted, &NotePages::new());
+    let mut laid = layout_numbered(doc, cache, opts, &numbers);
+    if numbers.is_empty() || !note_numbers::by_page(doc) {
+        return laid;
+    }
+    for _ in 0..MAX_NOTE_NUMBER_PASSES {
+        let next = note_numbers(doc, opts.hide_deleted, &footnote_pages(doc, &laid));
+        if next == numbers {
+            break;
+        }
+        numbers = next;
+        laid = layout_numbered(doc, cache, opts, &numbers);
+    }
+    DocLayout { ms: now_ms() - t0, ..laid }
+}
+
+/// How many times the pages are laid out again for footnotes numbered from the start on each page.
+const MAX_NOTE_NUMBER_PASSES: usize = 4;
+
+/// The document laid out with its notes numbered `numbers`.
+fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, numbers: &HashMap<u32, u32>) -> DocLayout {
+    let t0 = now_ms();
+    let (first, reach) = layout_pass(doc, cache, opts, ReachBack::new(), numbers);
     if reach.is_empty() {
         return first;
     }
@@ -1821,7 +1814,7 @@ fn layout_passes(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) 
     // stands. Objects newly reaching back are left for the next edit to settle.
     let mut seeds = reach;
     for _ in 0..MAX_REACH_BACK_PASSES {
-        let (next, again) = layout_pass(doc, cache, opts, seeds.clone());
+        let (next, again) = layout_pass(doc, cache, opts, seeds.clone(), numbers);
         let settled: ReachBack = seeds
             .iter()
             .filter(|(key, (page, rect, _, _))| again.get(key).is_some_and(|(p, r, _, _)| p == page && r == rect))
@@ -1844,7 +1837,7 @@ const MAX_REACH_BACK_PASSES: usize = 3;
 
 /// One layout of the document, with wrap areas `seeds` known on their pages before their text;
 /// with the floating objects reaching back into earlier columns (see [`PageBuilder::reach_back`]).
-fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, seeds: ReachBack) -> (DocLayout, ReachBack) {
+fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, seeds: ReachBack, notes: &HashMap<u32, u32>) -> (DocLayout, ReachBack) {
     let t0 = now_ms();
     let env = env_hash(doc, opts);
     if env != cache.env {
@@ -1859,7 +1852,6 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         peek.env = peek_env;
     }
     peek.used.clear();
-    let notes = note_numbers(doc, opts.hide_deleted);
     let notes_hash = hash_of(&{
         let mut v: Vec<_> = notes.iter().map(|(a, b)| (*a, *b)).collect();
         v.sort();
@@ -1875,7 +1867,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
             pages: 1,
             section_pages: 1,
             section: 1,
-            notes: Arc::new(notes),
+            notes: Arc::new(notes.clone()),
             title: doc.properties.title.as_str().into(),
             author: doc.properties.author.as_str().into(),
             ..Default::default()
@@ -3629,6 +3621,8 @@ mod tests_keep_list;
 mod tests_keep_table;
 #[cfg(test)]
 mod tests_metafile_text;
+#[cfg(test)]
+mod tests_note_numbers;
 #[cfg(test)]
 mod tests_note_places;
 #[cfg(test)]

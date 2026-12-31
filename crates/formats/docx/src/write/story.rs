@@ -3,7 +3,7 @@
 use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, InkStroke};
 use kition_doc_doc::para::{Anchor, CodeField, Float, NoteKind, Wrap, WrapPolygon};
 use kition_doc_doc::props::{CharProps, PropChange, Wrapper};
-use kition_doc_doc::section::{LineNumberRestart, SectionProps, SectionStart};
+use kition_doc_doc::section::{LineNumberRestart, NoteNumbering, SectionProps, SectionStart};
 use kition_doc_doc::styles::StyleSheet;
 use kition_doc_doc::table::Table;
 use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, RevisionKind, Run, WrapperKind};
@@ -1420,8 +1420,30 @@ fn rel_size(w: &mut W, float: &Float) {
     w.close("wp14:sizeRelH");
 }
 
+/// Where notes start counting, inside a `w:footnotePr` or `w:endnotePr`.
+pub fn note_numbering(w: &mut W, numbering: NoteNumbering) {
+    if let Some(start) = numbering.start {
+        w.val("w:numStart", &start.to_string());
+    }
+    if let Some(restart) = numbering.restart {
+        let restart = match restart {
+            LineNumberRestart::Page => "eachPage",
+            LineNumberRestart::Section => "eachSect",
+            LineNumberRestart::Continuous => "continuous",
+        };
+        w.val("w:numRestart", restart);
+    }
+}
+
 fn sectpr_body(w: &mut W, s: &SectionProps) {
     {
+        for (tag, numbering) in [("w:footnotePr", s.footnote_numbering), ("w:endnotePr", s.endnote_numbering)] {
+            if !numbering.is_unset() {
+                w.open(tag, &[]);
+                note_numbering(w, numbering);
+                w.close(tag);
+            }
+        }
         let start = match s.start {
             SectionStart::NextPage => "nextPage",
             SectionStart::Continuous => "continuous",

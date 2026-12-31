@@ -51,7 +51,7 @@ fn place(l: &DocLayout, id: u32) -> (usize, f32) {
 /// returns the number of pages.
 fn notes_stand_with_their_references(d: &Document, notes: &[(u32, Pos)]) -> usize {
     let l = layout(d, &mut LayoutCache::new(), &LayoutOptions::default());
-    assert_eq!(note_numbers(d, false).len(), notes.len());
+    assert_eq!(note_numbers(d, false, &NotePages::new()).len(), notes.len());
     for (id, at) in notes {
         assert_eq!(place(&l, *id).0, l.caret(at).unwrap().page, "note {id} of {at:?}");
     }

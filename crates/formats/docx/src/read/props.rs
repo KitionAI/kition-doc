@@ -8,7 +8,7 @@ use kition_doc_doc::props::{
     RowProps, TabAlign, TabLeader, TabStop, TableFloat, TableLook, TableProps, TextDirection, ThemeFont, ThemeFonts, Underline, VAlign, VMerge,
     VertAlign,
 };
-use kition_doc_doc::section::{BordersFrom, Columns, LineNumberRestart, LineNumbering, NumFormat, SectionProps, SectionStart};
+use kition_doc_doc::section::{BordersFrom, Columns, LineNumberRestart, LineNumbering, NoteNumbering, NumFormat, SectionProps, SectionStart};
 
 use crate::units::{int, measure, on_off, tw, u32_of};
 use crate::xml::El;
@@ -645,6 +645,17 @@ pub struct HfRef {
     pub rid: String,
 }
 
+/// Where the notes of a `w:footnotePr` or `w:endnotePr` start counting.
+pub fn note_numbering(e: &El) -> NoteNumbering {
+    let restart = match e.child_val("w:numRestart") {
+        Some("eachPage") => Some(LineNumberRestart::Page),
+        Some("eachSect") => Some(LineNumberRestart::Section),
+        Some("continuous") => Some(LineNumberRestart::Continuous),
+        _ => None,
+    };
+    NoteNumbering { start: e.child_val("w:numStart").and_then(u32_of), restart }
+}
+
 /// `w:sectPr` (header/footer references are returned for the caller to resolve).
 pub fn sectpr(ctx: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
     let mut s = SectionProps::default();
@@ -732,6 +743,8 @@ pub fn sectpr(ctx: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
                     s.page_number_format = NumFormat::from_ooxml(f);
                 }
             }
+            "w:footnotePr" => s.footnote_numbering = note_numbering(k),
+            "w:endnotePr" => s.endnote_numbering = note_numbering(k),
             "w:lnNumType" => {
                 let mut l = LineNumbering::default();
                 if let Some(v) = k.attr("w:countBy").and_then(u32_of) {

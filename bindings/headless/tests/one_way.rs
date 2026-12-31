@@ -685,6 +685,7 @@ fn section_sample(member: &str) -> Value {
         "pageNumberStart" => json!(3),
         "pageNumberFormat" => json!("lowerRoman"),
         "lineNumbers" => json!({ "countBy": 5 }),
+        "footnoteNumbering" | "endnoteNumbering" => json!({ "start": 3, "restart": "section" }),
         "verticalAlign" => json!("center"),
         "pageBorders" => json!({ "top": border() }),
         "pageBordersRelativeTo" => json!("text"),

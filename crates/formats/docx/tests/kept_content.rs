@@ -433,6 +433,34 @@ fn note_options_stay_in_the_settings_and_the_sections() {
 }
 
 #[test]
+fn where_notes_start_counting_is_read_and_written() {
+    use kition_doc_doc::section::{LineNumberRestart, NoteNumbering};
+    let settings = format!(
+        r#"<?xml version="1.0"?><w:settings {NS}><w:footnotePr><w:pos w:val="beneathText"/><w:numFmt w:val="decimal"/><w:numStart w:val="4"/><w:numRestart w:val="eachPage"/></w:footnotePr><w:endnotePr><w:numRestart w:val="eachSect"/></w:endnotePr></w:settings>"#
+    );
+    let section = r#"<w:sectPr><w:footnotePr><w:pos w:val="beneathText"/><w:numRestart w:val="continuous"/></w:footnotePr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>"#;
+    let bytes = package(
+        &format!("<w:p><w:r><w:t>one</w:t></w:r></w:p>{section}"),
+        &[("rId1", "settings", "settings.xml", false)],
+        &[("word/settings.xml", settings.as_bytes())],
+    );
+    let (mut doc, _) = round_trip(&bytes);
+    assert_eq!(doc.settings.footnote_numbering, NoteNumbering { start: Some(4), restart: Some(LineNumberRestart::Page) });
+    assert_eq!(doc.settings.endnote_numbering, NoteNumbering { start: None, restart: Some(LineNumberRestart::Section) });
+    assert_eq!(doc.last_section.footnote_numbering, NoteNumbering { start: None, restart: Some(LineNumberRestart::Continuous) });
+    // Set otherwise, that is what the file says, beside what it kept.
+    doc.settings.footnote_numbering = NoteNumbering::default();
+    doc.last_section.footnote_numbering = NoteNumbering { start: Some(2), restart: None };
+    doc.last_section.endnote_numbering = NoteNumbering { start: None, restart: Some(LineNumberRestart::Section) };
+    let written = kition_doc_docx::write(&doc).unwrap();
+    has(&part(&written, "word/settings.xml"), r#"<w:footnotePr><w:pos w:val="beneathText"/><w:numFmt w:val="decimal"/></w:footnotePr>"#);
+    has(
+        &part(&written, "word/document.xml"),
+        r#"<w:footnotePr><w:pos w:val="beneathText"/><w:numStart w:val="2"/></w:footnotePr><w:endnotePr><w:numRestart w:val="eachSect"/></w:endnotePr><w:type "#,
+    );
+}
+
+#[test]
 fn embedded_fonts_stay_in_the_file() {
     let table = format!(
         r#"<?xml version="1.0"?><w:fonts {NS}><w:font w:name="House Serif"><w:charset w:val="00"/><w:family w:val="roman"/><w:pitch w:val="variable"/><w:embedRegular r:id="rId1" w:fontKey="{{11111111-2222-3333-4444-555555555555}}"/></w:font></w:fonts>"#

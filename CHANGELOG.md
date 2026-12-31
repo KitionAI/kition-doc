@@ -47,6 +47,8 @@
   opened .docx such a paragraph ends at the size of its text, not of its letter.
 - The dots, hyphens and underscores before a page number in a table of contents are drawn as such in Chinese fonts that
   do not have them, not as boxes.
+- Footnotes and endnotes start with the number a .docx gives, and start over on each page or in each section where it says
+  so, for the whole document or for a section. They were numbered 1, 2, 3 through the document.
 
 ## 0.2.2026122913
 
