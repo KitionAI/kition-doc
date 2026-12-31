@@ -49,6 +49,8 @@
   do not have them, not as boxes.
 - Footnotes and endnotes start with the number a .docx gives, and start over on each page or in each section where it says
   so, for the whole document or for a section. They were numbered 1, 2, 3 through the document.
+- Space between a table's cells opens across the table as it does down, inside its width, and the table's own border is
+  drawn around the cells.
 
 ## 0.2.2026122913
 

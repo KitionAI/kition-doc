@@ -831,8 +831,8 @@ fn box_float_table_rect(
 /// itself.
 fn float_table_outset(ctx: &Ctx, t: &kition_doc_doc::Table, f: &TableFloat) -> f32 {
     match f.h_align {
-        None => table::first_cell_left_margin(ctx, t),
-        Some(FloatAlign::Start) if f.h_rel != Anchor::Page => table::first_cell_left_margin(ctx, t),
+        None => table::first_cell_inset(ctx, t),
+        Some(FloatAlign::Start) if f.h_rel != Anchor::Page => table::first_cell_inset(ctx, t),
         Some(_) => 0.0,
     }
 }
@@ -3595,6 +3595,8 @@ mod tests_auto_paragraph_spacing;
 mod tests_auto_spacing;
 #[cfg(test)]
 mod tests_bidi;
+#[cfg(test)]
+mod tests_cell_spacing;
 #[cfg(test)]
 mod tests_column_start;
 #[cfg(test)]

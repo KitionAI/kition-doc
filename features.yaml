@@ -105,13 +105,13 @@ features:
     cases: [regressions/issue-vml-stroke]
     since: "2026-11-17"
   - id: doc.layout.table-cell-spacing
-    title: Spacing between table cells takes room above every row and below the last
+    title: Spacing between table cells sets every cell apart as a box of its own inside the table's border
     dimension: [fidelity, conversion]
     priority: P1
     status: partial
     paths: [crates/engine/layout/src/table.rs, crates/engine/doc/src/props.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/write/props.rs]
-    gap: Only the vertical room is laid out; cells aren't inset across the row, row-level spacing (w:trPr/w:tblCellSpacing) is ignored, and the cells' separate borders are drawn as shared lines.
-    cases: [regressions/issue-table-cell-spacing]
+    gap: Row-level spacing (w:trPr/w:tblCellSpacing) is ignored, and where a table goes on on another page its border is open there.
+    cases: [regressions/issue-table-cell-spacing, regressions/issue-table-cell-spacing-across]
     since: "2026-11-17"
   - id: doc.layout.turned-sections
     title: Sections whose text runs top to bottom or bottom to top lay their body out turned, East Asian letters upright
