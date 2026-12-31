@@ -39,6 +39,9 @@
 - A comment on a picture alone stays on it when its anchor is given back, and so does one on words beside a picture, also
   in paragraphs that were joined.
 - After a refused command, objects are placed on the pages of the document as it is.
+- Every footnote is on the page that refers to it. The first note of a page that ended in a page break of its own was
+  missing, and its others were on the next page. Notes referred to in a floating table or in a text box in a table's cell
+  are there too.
 
 ## 0.2.2026122913
 
