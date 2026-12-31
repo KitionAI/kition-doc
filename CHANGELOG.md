@@ -9,6 +9,26 @@
   with that password.
 - Radicals of Chinese characters (such as U+2F08), which text copied out of a PDF often holds for the characters that look the
   same, are drawn with those characters, in PDFs too.
+- The circle or square around an enclosed character goes around it. It was too small and ran through the character.
+- Every underline style looks different: dot-dash and dot-dot-dash underlines show their dots, thick waves and dashes
+  are thick, and a double wave is two. The thick and long styles are kept when a .docx is saved.
+- Lines and connectors are drawn with their arrowheads, on the screen and in a PDF. A flowchart did not show its
+  direction.
+- The faces of a cube, a can, a bevel and other solid shapes are lighter and darker than the shape's colour. They were
+  all alike.
+- Letters filled with a gradient, or with no fill, in a .docx are drawn so on the screen and in a PDF. They were
+  black. They are still found and copied as text, and a colour chosen for them replaces the gradient.
+- The shadow, glow and reflection a .docx gives letters are drawn behind them.
+- Letters with an outline keep it when the document is saved as .kdoc and opened again.
+- An old text watermark is as large and turned in a PDF as on the screen. It was a few small letters in the middle of
+  the page. Art text in a PDF is bent and stretched as well, and what it says can still be found and copied.
+- Text in the automatic colour is white on dark shading in a PDF too, as on the screen. It was black.
+- A sloping straight line is drawn the way the document says, on the screen and in a PDF: it was upside down. A line
+  drawn by a drag runs from where the drag began to where it ended, and a level line is level. A line that was drawn
+  in Kition Doc before and looks upside down now has to be flipped once.
+
+## 0.2.2026123007
+
 - A document can be read as soon as its editor is there. Its text is drawn with the fonts of the system, on the
   lines it will have, until the kit's own fonts are downloaded. Chinese text stayed blank for up to three seconds.
 - Grouping objects that together have more than 20,000 shapes is refused, and they stay as they are. Saving left out the
@@ -27,23 +47,6 @@
 - Rejecting a tracked move keeps the comments that moved with the text, with their replies. So does accepting a tracked deletion.
 - What a document says about its file as it opens (parts that could not be read, deep nesting) is in the answer of `file.open` as well, and follows the file when another program saves it.
 - A rectangle with words in it is still a shape, not a text box, after a .docx is saved and opened again.
-- The circle or square around an enclosed character goes around it. It was too small and ran through the character.
-- Every underline style looks different: dot-dash and dot-dot-dash underlines show their dots, thick waves and dashes
-  are thick, and a double wave is two. The thick and long styles are kept when a .docx is saved.
-- Lines and connectors are drawn with their arrowheads, on the screen and in a PDF. A flowchart did not show its
-  direction.
-- The faces of a cube, a can, a bevel and other solid shapes are lighter and darker than the shape's colour. They were
-  all alike.
-- Letters filled with a gradient, or with no fill, in a .docx are drawn so on the screen and in a PDF. They were
-  black. They are still found and copied as text, and a colour chosen for them replaces the gradient.
-- The shadow, glow and reflection a .docx gives letters are drawn behind them.
-- Letters with an outline keep it when the document is saved as .kdoc and opened again.
-- An old text watermark is as large and turned in a PDF as on the screen. It was a few small letters in the middle of
-  the page. Art text in a PDF is bent and stretched as well, and what it says can still be found and copied.
-- Text in the automatic colour is white on dark shading in a PDF too, as on the screen. It was black.
-- A sloping straight line is drawn the way the document says, on the screen and in a PDF: it was upside down. A line
-  drawn by a drag runs from where the drag began to where it ended, and a level line is level. A line that was drawn
-  in Kition Doc before and looks upside down now has to be flipped once.
 - A document fetches and keeps six pictures at a time. One the app does not answer for gives its place to the next after 20 seconds, and still goes in when it comes later.
 - `drawing.insert` of kind `table` names `table.insert`, which puts a table in the document's text.
 - `drawing.insert` names what an object of its `kind` does not take: `chart` without `kind: "chart"`, and the text or the
