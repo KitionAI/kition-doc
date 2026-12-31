@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-22
+feature: doc.tables.edit
+intent: >-
+  Convert to Text keeps the rows of tables inside cells in reading order, with the chosen separator.
+  They survive save and reopen, and undo restores the tables. Beyond the nesting limit the document stays as it was.
+layer: gate
+dimension: data-safety
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition-doc/issues/22
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+      filter: conversion_keeps_the_text_of_nested_tables
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+      filter: conversion_keeps_the_innermost_words_at_the_depth_limit
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

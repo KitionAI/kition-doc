@@ -999,6 +999,33 @@ fn sort_table(s: &mut Session, v: &Value) -> CmdResult {
     })
 }
 
+/// Convert nested tables in place among the cell's paragraphs, using the same separator at every level.
+fn table_text(table: &Table, sep: &str, depth: usize, out: &mut String) -> Result<(), CmdError> {
+    if depth >= kition_doc_doc::MAX_TABLE_DEPTH {
+        return Err(CmdError::Failed("The tables are nested too deeply to convert. Convert an inner table first.".into()));
+    }
+    for (r, row) in table.rows.iter().enumerate() {
+        if r > 0 {
+            out.push('\n');
+        }
+        for (c, cell) in row.cells.iter().enumerate() {
+            if c > 0 {
+                out.push_str(sep);
+            }
+            for (i, block) in cell.blocks.iter().enumerate() {
+                if i > 0 {
+                    out.push('\n');
+                }
+                match &**block {
+                    Block::Para(p) => out.push_str(&p.plain_text()),
+                    Block::Table(inner) => table_text(inner, sep, depth + 1, out)?,
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn to_text(s: &mut Session, v: &Value) -> CmdResult {
     let (tp, _, _) = cell(s)?;
     let sep = match p::str(v, "separator").unwrap_or("tab") {
@@ -1008,15 +1035,12 @@ fn to_text(s: &mut Session, v: &Value) -> CmdResult {
         other => return Err(CmdError::Params(format!("table.toText: `separator` is one of tab, comma, paragraph; got `{other}`"))),
     };
     let story = s.sel.focus.story;
-    let t = s.doc.table(story, &tp).cloned().ok_or_else(|| CmdError::Failed("no table".into()))?;
+    let t = s.doc.table(story, &tp).ok_or_else(|| CmdError::Failed("no table".into()))?;
+    let mut text = String::new();
+    table_text(t, sep, 0, &mut text)?;
     s.doc.remove_block(story, &tp)?;
-    let mut i = tp.last();
-    for row in &t.rows {
-        let text: Vec<String> = row.cells.iter().map(cell_text).collect();
-        for line in text.join(sep).split('\n') {
-            s.doc.insert_block(story, &tp.with_last(i), Block::Para(Paragraph::with_text(line, Default::default())))?;
-            i += 1;
-        }
+    for (i, line) in text.split('\n').enumerate() {
+        s.doc.insert_block(story, &tp.with_last(tp.last() + i), Block::Para(Paragraph::with_text(line, Default::default())))?;
     }
     s.sel = Selection::caret(Pos { story, path: tp, off: 0 });
     sel_result(s)
