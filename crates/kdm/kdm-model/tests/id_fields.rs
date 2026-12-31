@@ -92,6 +92,8 @@ const HANDLED: &[&str] = &[
     "section.rs: count_by: u32",
     "section.rs: start: u32",
     "section.rs: page_number_start: Option<u32>",
+    // `NoteNumbering::start`: the number the first footnote or endnote shows.
+    "section.rs: start: Option<u32>",
     // Document-grid measurements, in twips and signed 1/4096-point units, not object ids.
     "section.rs: line_pitch: Option<i32>",
     "section.rs: char_space: Option<i32>",
