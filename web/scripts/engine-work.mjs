@@ -12,12 +12,13 @@ const resources = new URL('../public/', import.meta.url)
 const lock = new Map(JSON.parse(readFileSync(new URL('resources.lock.json', resources))).files.map((file) => [file.path, file]))
 
 /**
- * The modules that go into a pack whole: what reads a .docx, lays it out, draws it and searches it, and the
- * pictures in it, so a document with something no recorded one had does not wait for another pack; and what
- * writes one, types and comments, with what the compiler makes for each kind of value (its copy, comparison, end, maps, sorting).
+ * The modules that go into a pack whole: what reads a .docx or a page of the web, lays it out, draws it and
+ * searches it, and the pictures in it, so a document with something no recorded one had does not wait for
+ * another pack; and what writes one, types and comments, with what the compiler makes for each kind of value
+ * (its copy, comparison, end, maps, sorting).
  */
 export const whole = {
-  core: ['kition_doc_docx::read::', 'kition_doc_docx::xml::', 'kition_doc_docx::marks::', 'kition_doc_docx::settings::', 'kition_doc_docx::theme_fonts::', 'kition_doc_docx::font_table::', 'kition_doc_docx::package::', 'kition_doc_docx::doc_field::', 'kition_doc_layout::', 'kition_doc_render::', 'kition_doc_fonts::', 'kition_doc_metafile::', 'kition_doc_proof::', '<kition_doc_doc::Document>::', '<kition_doc_doc::para::Paragraph>::', 'kition_doc_doc::resolve::', 'kition_doc_doc::words::', 'kition_fontbook::', 'vello_cpu::', 'peniko::', 'kurbo::', 'harfrust::', 'unicode_bidi::', 'dec2flt', 'parse_exponent', 'kition_office_core::math::', 'kition_office_core::smartart::', 'zune_jpeg::', 'fdeflate::', 'png::', 'regex_automata::', 'regex_syntax::', 'aho_corasick::', 'memchr::'],
+  core: ['kition_doc_docx::read::', 'kition_doc_docx::xml::', 'kition_doc_docx::marks::', 'kition_doc_docx::settings::', 'kition_doc_docx::theme_fonts::', 'kition_doc_docx::font_table::', 'kition_doc_docx::package::', 'kition_doc_docx::doc_field::', 'kition_doc_layout::', 'kition_doc_render::', 'kition_doc_fonts::', 'kition_doc_metafile::', 'kition_doc_formats::html::', 'kition_doc_formats::model::Builder', 'kition_doc_formats::import', 'kition_doc_formats::charset::', 'kition_doc_proof::', '<kition_doc_doc::Document>::', '<kition_doc_doc::para::Paragraph>::', 'kition_doc_doc::resolve::', 'kition_doc_doc::words::', 'kition_fontbook::', 'vello_cpu::', 'peniko::', 'kurbo::', 'harfrust::', 'unicode_bidi::', 'dec2flt', 'parse_exponent', 'kition_office_core::math::', 'kition_office_core::smartart::', 'zune_jpeg::', 'fdeflate::', 'png::', 'regex_automata::', 'regex_syntax::', 'aho_corasick::', 'memchr::'],
   edit: ['kition_doc_docx::', 'kition_doc_engine::cmd::cells', 'kition_doc_engine::cmd::format', 'kition_doc_engine::cmd::lists', 'kition_doc_engine::cmd::para', 'kition_doc_engine::cmd::review::', 'kition_doc_engine::cmd::text', 'kition_kdm::tx::', 'zip::', 'btree::map::entry', 'btree::map::IntoIter', 'hashbrown::map::HashMap', 'hashbrown::raw::RawTable', 'serde_json::value::ser', 'DocDocument>::make_header_footer', 'as core::clone::Clone>::clone', 'as core::cmp::PartialEq>::eq', 'core::ptr::drop_glue', 'btree::node', 'core::slice::sort::', '<str>::replace'],
 }
 
@@ -49,7 +50,7 @@ export const early = [
 
 /** What each work must have done on some document, or the list would leave out a whole part of it unseen. */
 export const must = {
-  core: ['addAsset', 'assetBytes', 'caret.set', 'comment.goto', 'comment.list', 'comment.locate', 'commandScopes', 'edit.copy', 'edit.find', 'exportLive', 'exportLiveBatch', 'file.properties', 'format.state', 'lacking', 'objectPlaces', 'pointerScopes', 'queries', 'receiveLive', 'reconcileComments', 'renderArea', 'restoreEditorState', 'startLive', 'toolState', 'view.zoom'],
+  core: ['addAsset', 'assetBytes', 'caret.set', 'comment.goto', 'comment.list', 'comment.locate', 'commandScopes', 'edit.advancedFind', 'edit.copy', 'edit.find', 'exportLive', 'exportLiveBatch', 'file.properties', 'format.state', 'lacking', 'objectPlaces', 'pointerScopes', 'queries', 'receiveLive', 'reconcileComments', 'renderArea', 'restoreEditorState', 'startLive', 'table.selectCell', 'table.selectRow', 'table.selectTable', 'toolState', 'view.zoom'],
   edit: early,
 }
 
@@ -283,11 +284,33 @@ function read(doc) {
   for (const params of [{ text: 'the' }, { text: 'the', matchCase: true, wholeWord: true }, { text: '[a-c]+', regex: true }, { text: 'the', backward: true }, { text: '\u7684' }]) run(doc, 'edit.find', params)
   // How a word is looked for is in how long it is.
   for (let letters = 1; letters <= 24; letters++) for (const more of [{}, { matchCase: true }, { wholeWord: true }]) run(doc, 'edit.find', { regex: false, matchCase: false, wholeWord: false, ...more, text: 'eta nois rhcldupm fgywbvkx'.slice(0, letters) })
+  for (const params of [{ text: 'the' }, { text: 'the', matchCase: true, wholeWord: true, highlight: true }]) run(doc, 'edit.advancedFind', params)
+  look(doc, 0)
+  // Select All takes the table the caret is in.
+  for (const command of ['table.selectCell', 'table.selectRow', 'table.selectTable']) {
+    inTable(doc)
+    run(doc, command)
+    state(doc)
+    look(doc, 0)
+    run(doc, 'edit.copy')
+  }
   for (const id of reading.filter((id) => id.startsWith('view.'))) {
     run(doc, id)
     look(doc, 0, 1)
   }
 }
+
+/** Puts the caret in the first table. */
+function inTable(doc) {
+  run(doc, 'caret.docStart')
+  for (let line = 0; line < 200; line++) {
+    if (JSON.parse(run(doc, 'file.selection') ?? 'null')?.focus?.path?.length > 1) return
+    run(doc, 'caret.down')
+  }
+}
+
+/** A page of the web, which Doc shows and does not write again. */
+const WEB = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Page</title><style>p { color: red } .b { font-weight: bold }</style></head><body><h1>Title</h1><p class="b" style="text-align: center; font-size: 14pt; background: #ff0">Text <b>bold</b> <i>slanted</i> <u>under</u> <s>out</s> <sub>1</sub><sup>2</sup> <span style="color: rgb(1, 2, 3); font-family: Arial">span</span> <a href="https://example.com">link</a> &amp; &eacute; \u4e2d\u6587<br>line</p><ul><li>one<ul><li>two</li></ul></li></ul><ol start="3"><li>three</li></ol><blockquote>said</blockquote><pre><code>a  b</code></pre><hr><table border="1"><caption>c</caption><thead><tr><th colspan="2">a</th></tr></thead><tbody><tr><td rowspan="2">b</td><td>c</td></tr><tr><td>d</td></tr></tbody></table><img alt="dot" width="20" height="20" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="></body></html>'
 
 export async function core(sdk, name, bytes, ran, another) {
   const doc = open(sdk, name, bytes, ran, 'view')
@@ -318,6 +341,9 @@ export async function core(sdk, name, bytes, ran, another) {
   state(commenter)
   scopes(commenter)
   look(commenter, 0)
+  const web = open(sdk, 'a.html', new TextEncoder().encode(WEB), ran, 'view')
+  look(web, 0)
+  read(web)
   // A new, empty one.
   look(told(sdk.createBlankDocument ? sdk.createBlankDocument('a.docx', 0, 0) : sdk.DocDocument.create('a.docx', 0, 0), ran), 0)
   // With what is kept beside the file, and following another person's typing.

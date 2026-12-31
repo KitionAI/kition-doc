@@ -35,6 +35,13 @@ test('what who only looks at a document has the editor call is in the first pack
   assert.deepEqual([...calls].filter((name) => !runs.core.includes(name)).sort(), writes)
 })
 
+test('what the viewer offers runs with the first pack, but for what hands out a file', () => {
+  const [, offered] = sources.map((source) => /READING_COMMANDS = new Set\(\[([^\]]+)\]/.exec(source)).find(Boolean)
+  const commands = [...offered.matchAll(/'([\w.]+)'/g)].map(([, id]) => id)
+  assert(commands.length > 15, `the commands are found: ${commands}`)
+  assert.deepEqual(commands.filter((id) => !runs.core.includes(id)).sort(), ['file.export', 'file.print', 'file.saveCopy'])
+})
+
 test('every command the editor queries is in the work of a pack, and holds up nothing that is typed after it', () => {
   assert(queries.size > 8, `the queries are found: ${[...queries]}`)
   // A dialog reads a table's properties with the command that sets them, which waits for every pack.

@@ -48,6 +48,9 @@ async function until(page, check, what) {
   throw new Error(`timed out: ${what}`)
 }
 
+/** A page of the web that is nearly all a table. */
+const WEB = `<!doctype html><html><head><title>Page</title></head><body><table border="1">${'<tr><td>one</td><td>two</td></tr>'.repeat(20)}</table></body></html>`
+
 /** Opens the sample in a page of its own and waits until its first page is drawn. */
 async function opened(query) {
   asked = []
@@ -86,6 +89,15 @@ try {
     await kit.getByTestId('doc-find-bar-count').filter({ hasText: /^[1-9]/ }).waitFor()
     await page.waitForTimeout(1500)
     assert.deepEqual(asked, [], `a ${role} who looks at the document and searches it needs the first pack alone`)
+    // A page of the web, and the table the caret is in, which Select All takes.
+    await page.evaluate((bytes) => window.devHost.open('Page.html', new Uint8Array(bytes).buffer), [...new TextEncoder().encode(WEB)])
+    await page.waitForFunction(() => document.getElementById('status')?.textContent?.startsWith('Page.html'))
+    await page.waitForTimeout(500)
+    await page.mouse.click(at.x + at.width / 2 - 40, at.y + 140)
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('ControlOrMeta+c')
+    await page.waitForTimeout(1500)
+    assert.deepEqual(asked, [], `a ${role} of a page of the web needs the first pack alone, also to select its table`)
     await page.close()
     console.log(`PASS ${which}: a ${role} reads only the first pack`)
   }
@@ -160,6 +172,23 @@ try {
     console.log(`PASS ${which}: what is typed and saved before a pack came is done once it did, a list and an input method's text too${how}`)
   }
 
+  // The keys that move and delete go where they would, though the engine has not said yet that it takes them.
+  held = true
+  const keys = await opened('')
+  const spot = await keys.surface.boundingBox()
+  await keys.page.mouse.click(spot.x + spot.width / 2, spot.y + 160)
+  await keys.page.keyboard.press('Home')
+  await keys.page.keyboard.type('one')
+  await keys.page.keyboard.press('ControlOrMeta+ArrowLeft')
+  await keys.page.keyboard.type('X')
+  await keys.page.keyboard.press('Tab')
+  await keys.page.keyboard.type('two')
+  await keys.page.waitForTimeout(300)
+  held = false
+  await until(keys.page, async () => without(await bodyText(keys.page), 'X\ttwoone') === sample, 'every key is done in its turn')
+  await keys.page.close()
+  console.log(`PASS ${which}: the keys that move and delete wait too`)
+
   // The marks of the comments are asked for after every change: they hold up nothing that is typed, and no reader needs another pack for them.
   held = false
   const writer = await opened('')
@@ -209,12 +238,21 @@ try {
     clipboardData.setData('text/plain', 'Read this page')
     sink.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
   })
+  /** Opens what the page saved in another one, with every pack: `right` says whether its text is what it should be. */
+  const readAgain = async (page, right) => {
+    const { bytes } = await file(page)
+    held = false
+    const reader = await opened('')
+    await reader.page.evaluate(([path, saved]) => window.devHost.open(path, new Uint8Array(saved).buffer), [PATH, bytes])
+    await until(reader.page, async () => right(await bodyText(reader.page)), 'the saved file has what was typed, and nothing else')
+    await reader.page.close()
+  }
   /** A double click above the text opens the header. */
   const openHeader = async (page) => {
     const { x, y, width } = await page.frameLocator('#kit').getByTestId('kit-canvas-surface').boundingBox()
     await page.mouse.dblclick(x + width / 2, y + 50)
   }
-  for (const [act, gone] of [[paste, false], [paste, true], [openHeader, true]]) {
+  for (const [act, gone] of [[paste, false], [paste, true]]) {
     held = 'rare'
     answer = gone ? 404 : 503
     const pasting = await opened('')
@@ -237,16 +275,46 @@ try {
       await until(pasting.page, async () => (await state(pasting.page)).revision > typed, 'it is refused after a while, and what was typed after it goes on')
       await pasting.page.keyboard.press('ControlOrMeta+s')
       await until(pasting.page, async () => (await file(pasting.page)).version > version, 'it is saved')
-      const { bytes } = await file(pasting.page)
-      held = false
-      const reader = await opened('')
-      await reader.page.evaluate(([path, saved]) => window.devHost.open(path, new Uint8Array(saved).buffer), [PATH, bytes])
-      await until(reader.page, async () => without(without(await bodyText(reader.page), 'Quick') ?? '', ' fox') === sample, 'the saved file has what was typed, and nothing else')
-      await reader.page.close()
+      await readAgain(pasting.page, (text) => without(without(text, 'Quick') ?? '', ' fox') === sample)
     }
     await pasting.page.close()
   }
-  console.log(`PASS ${which}: a paste and a double click wait for the whole engine, and take nothing with them where that cannot be had`)
+  // A press that cannot be done leaves the caret, and what is selected, where it was: what is typed behind it was meant for another place and is refused too, until a press says anew where.
+  const extend = async (page) => {
+    const { x, y, width } = await page.frameLocator('#kit').getByTestId('kit-canvas-surface').boundingBox()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.down('Shift')
+    await page.mouse.click(x + width / 2, y + 160)
+    await page.keyboard.up('Shift')
+  }
+  for (const act of [openHeader, extend]) {
+    held = 'rare'
+    answer = 404
+    const pressed = await opened('')
+    const spot = await pressed.surface.boundingBox()
+    await pressed.page.mouse.click(spot.x + spot.width / 2, spot.y + 160)
+    await pressed.page.keyboard.press('Home')
+    const { revision: fresh } = await state(pressed.page)
+    const { version } = await file(pressed.page)
+    await pressed.page.keyboard.type('Quick')
+    await until(pressed.page, async () => (await state(pressed.page)).revision >= fresh + 5, 'typing goes on without the last pack')
+    const { revision: typed } = await state(pressed.page)
+    await act(pressed.page)
+    await pressed.page.keyboard.type('xyz')
+    await pressed.page.keyboard.press('Backspace')
+    // It is refused after some tries; the next one at once.
+    await pressed.page.waitForTimeout(20_000)
+    assert.equal((await state(pressed.page)).revision, typed, 'nothing is written or deleted behind it')
+    await pressed.page.mouse.click(spot.x + spot.width / 2 - 40, spot.y + 160)
+    await pressed.page.keyboard.press('Home')
+    await pressed.page.keyboard.type('fox ')
+    await until(pressed.page, async () => (await state(pressed.page)).revision >= typed + 4, 'a press in the text has typing go on there')
+    await pressed.page.keyboard.press('ControlOrMeta+s')
+    await until(pressed.page, async () => (await file(pressed.page)).version > version, 'it is saved')
+    await readAgain(pressed.page, (text) => without(text, 'fox Quick') === sample)
+    await pressed.page.close()
+  }
+  console.log(`PASS ${which}: a paste and a press wait for the whole engine, and take nothing with them where that cannot be had`)
 } finally {
   await browser.close()
   await server.close()
