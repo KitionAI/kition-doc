@@ -1047,7 +1047,7 @@ dependencies = [
 [[package]]
 name = "kition-container"
 version = "0.1.0"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "crc32fast",
  "serde",
@@ -1059,7 +1059,7 @@ dependencies = [
 [[package]]
 name = "kition-convergence"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "serde_json",
 ]
@@ -1113,11 +1113,6 @@ dependencies = [
 name = "kition-doc-docx"
 version = "0.2.2026123007"
 dependencies = [
- "aes",
- "base64",
- "cfb",
- "getrandom 0.3.4",
- "hmac",
  "image",
  "kition-doc-doc",
  "kition-doc-geom",
@@ -1127,8 +1122,6 @@ dependencies = [
  "proptest",
  "quick-xml",
  "serde_json",
- "sha1",
- "sha2 0.11.0",
  "thiserror",
  "zeroize",
  "zip 3.0.0",
@@ -1161,7 +1154,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "zeroize",
  "zip 3.0.0",
 ]
 
@@ -1302,7 +1294,7 @@ dependencies = [
 [[package]]
 name = "kition-document-store"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "hex",
  "kition-kdm",
@@ -1317,7 +1309,7 @@ dependencies = [
 [[package]]
 name = "kition-fontbook"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "ttf-parser",
 ]
@@ -1325,7 +1317,7 @@ dependencies = [
 [[package]]
 name = "kition-headless"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "kition-kit",
  "kition-kit-host",
@@ -1340,7 +1332,7 @@ dependencies = [
 [[package]]
 name = "kition-hyphenation"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "miniz_oxide 0.8.9",
 ]
@@ -1348,7 +1340,7 @@ dependencies = [
 [[package]]
 name = "kition-kdm"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "serde",
  "serde_json",
@@ -1360,7 +1352,7 @@ dependencies = [
 [[package]]
 name = "kition-kit"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "js-sys",
  "kition-kdm",
@@ -1375,7 +1367,7 @@ dependencies = [
 [[package]]
 name = "kition-kit-host"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "fontdb",
  "hex",
@@ -1395,7 +1387,7 @@ dependencies = [
 [[package]]
 name = "kition-kit-process-protocol"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "kition-kdm",
  "serde",
@@ -1407,7 +1399,7 @@ dependencies = [
 [[package]]
 name = "kition-kit-server"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "kition-kdm",
  "kition-kit-process-protocol",
@@ -1421,7 +1413,7 @@ dependencies = [
 [[package]]
 name = "kition-kits"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "base64",
  "hex",
@@ -1447,19 +1439,27 @@ dependencies = [
 [[package]]
 name = "kition-office-core"
 version = "0.1.0"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
+ "aes",
+ "base64",
+ "cfb",
+ "getrandom 0.3.4",
+ "hmac",
  "kition-kdm",
  "kurbo",
  "serde",
  "serde_json",
+ "sha1",
+ "sha2 0.11.0",
+ "zeroize",
  "zip 9.9.0",
 ]
 
 [[package]]
 name = "kition-package"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "kition-kdm",
  "serde_json",
@@ -1469,7 +1469,7 @@ dependencies = [
 [[package]]
 name = "kition-resources"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 dependencies = [
  "hex",
  "rustix",
@@ -1481,7 +1481,7 @@ dependencies = [
 [[package]]
 name = "kition-word-count"
 version = "0.2.2026122801"
-source = "git+https://github.com/KitionPkg/kition-base?rev=9bf253dc45bcb674a2362c0fb99604f68ac2cdb3#9bf253dc45bcb674a2362c0fb99604f68ac2cdb3"
+source = "git+https://github.com/KitionPkg/kition-base?rev=f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c#f79dcdc8fba4906ffced7bbc1fa1bce03fbec52c"
 
 [[package]]
 name = "krilla"
