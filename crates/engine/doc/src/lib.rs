@@ -32,6 +32,7 @@ pub mod section;
 mod stored;
 pub mod styles;
 pub mod table;
+pub mod text_look;
 pub mod theme;
 mod word_count;
 pub mod words;

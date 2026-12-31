@@ -918,6 +918,72 @@ mod tests {
         assert!(doc.execute("ink.shape", json!({ "preset": "notAShape" })).is_err());
     }
 
+    /// Where the straight line of `doc`'s first page is drawn from and to, in page points.
+    fn drawn_line(doc: &DocDocument) -> (Point, Point) {
+        use kition_doc_layout::display::{Draw, page_display};
+        fn line(items: &[Draw]) -> Option<(Point, Point)> {
+            items.iter().find_map(|it| match it {
+                Draw::Shape { rect, geometry, .. } if kition_doc_doc::drawing::is_line(geometry) => {
+                    let [x, y, w, h] = [rect.x, rect.y, rect.w, rect.h].map(f64::from);
+                    let path = kition_doc_doc::outline::shape_outline(geometry, x, y, w, h)?;
+                    let mut points = path.elements().iter().filter_map(|e| e.end_point());
+                    Some((points.next()?, points.next()?))
+                }
+                Draw::Rotated { cx, cy, spin, items } => {
+                    let m = kition_office_core::kurbo::Affine::new(spin.matrix(*cx, *cy).map(f64::from));
+                    line(items).map(|(a, b)| (m * a, m * b))
+                }
+                _ => None,
+            })
+        }
+        let mut s = doc.session.borrow_mut();
+        let laid = s.layout();
+        line(&page_display(&s.doc, &laid.pages[0], &Default::default())).expect("the line is drawn")
+    }
+
+    #[test]
+    fn a_line_is_stored_and_drawn_the_way_it_was_dragged() {
+        let near = |a: Point, b: (f64, f64)| (a.x - b.0).abs() < 1.1 && (a.y - b.1).abs() < 1.1;
+        // Down to the right, up to the right, up to the left, level and upright.
+        for (from, to) in [
+            ((200.0, 200.0), (300.0, 260.0)),
+            ((200.0, 260.0), (300.0, 200.0)),
+            ((300.0, 260.0), (200.0, 200.0)),
+            ((200.0, 200.0), (300.0, 200.0)),
+            ((200.0, 200.0), (200.0, 300.0)),
+        ] {
+            let mut doc = DocDocument::create("Doc.docx", 0, 0).unwrap();
+            doc.execute("text.insert", json!({ "text": "Text under the line. " })).unwrap();
+            doc.execute("ink.shape", json!({ "preset": "line" })).unwrap();
+            doc.pointer(&ev(PointerAction::Down, on_page(&doc, from.0, from.1))).unwrap();
+            doc.pointer(&ev(PointerAction::Drag, on_page(&doc, to.0, to.1))).unwrap();
+            doc.pointer(&ev(PointerAction::Up, on_page(&doc, to.0, to.1))).unwrap();
+            let d = doc.execute("drawing.describe", json!({})).unwrap();
+            let line: DrawingObject = serde_json::from_value(d["objects"][0].clone()).unwrap();
+            let (p0, p1) = kition_office_core::connect::line_ends(&line.frame);
+            assert!(near(p0, from) && near(p1, to), "{from:?} to {to:?} is stored {p0:?} to {p1:?}");
+            let (p0, p1) = drawn_line(&doc);
+            assert!(near(p0, from) && near(p1, to), "{from:?} to {to:?} is drawn {p0:?} to {p1:?}");
+            // And so it is once saved and opened again.
+            let bytes = doc.save(Some("Doc.docx")).unwrap();
+            let (p0, p1) = drawn_line(&DocDocument::open("Doc.docx", &bytes).unwrap());
+            assert!(near(p0, from) && near(p1, to), "{from:?} to {to:?} opens as {p0:?} to {p1:?}");
+        }
+    }
+
+    #[test]
+    fn an_inserted_line_runs_from_the_top_left_corner_of_its_frame() {
+        let mut doc = DocDocument::create("Doc.docx", 0, 0).unwrap();
+        let line = json!({ "geometry": { "preset": "line" }, "frame": { "x": 100, "y": 200, "width": 200, "height": 100 } });
+        let id = doc.execute("drawing.insert", line).unwrap()["id"].clone();
+        let (p0, p1) = drawn_line(&doc);
+        assert!((p0 - Point::new(100.0, 200.0)).hypot() < 0.1 && (p1 - Point::new(300.0, 300.0)).hypot() < 0.1, "{p0:?} {p1:?}");
+        // Flipped upside down it runs up.
+        doc.execute("drawing.transform", json!({ "ids": [id], "flipV": true })).unwrap();
+        let (p0, p1) = drawn_line(&doc);
+        assert!((p0 - Point::new(100.0, 300.0)).hypot() < 0.1 && (p1 - Point::new(300.0, 200.0)).hypot() < 0.1, "{p0:?} {p1:?}");
+    }
+
     #[test]
     fn a_connectors_end_drags_onto_another_shape_in_one_step() {
         let mut doc = DocDocument::create("Doc.docx", 0, 0).unwrap();

@@ -15,6 +15,7 @@ input: []
 steps:
   - cargo-test: { package: kition-doc-fonts, filter: emoji_and_arabic_have_fonts_of_the_kit }
   - cargo-test: { package: kition-doc-pdf, filter: emoji_and_arabic_are_text_in_the_file }
+  - cargo-test: { package: kition-doc-render, filter: an_emoji_keeps_its_colours_whatever_the_text_is_painted_with }
   - cargo-test: { package: kition-doc-kit, test: emoji_and_arabic }
   - cargo-test: { package: kition-doc-kit, filter: text_with_characters_no_font_has }
 expected:

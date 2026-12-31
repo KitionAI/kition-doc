@@ -1,7 +1,7 @@
 //! Kition Doc PDF export, written with `krilla`.
 //!
 //! [`export`] lays the document out and draws each page's display list
-//! ([`kition_doc_layout::display::page_display`]) into a PDF page:
+//! ([`kition_doc_layout::display::together`]) into a PDF page:
 //!
 //! - **Text as real text:** glyph runs are written with embedded, subsetted fonts and a Unicode
 //!   mapping taken from the paragraph text, so text is selectable, searchable and extractable.
@@ -28,11 +28,12 @@ use std::sync::Arc;
 
 use kition_doc_doc::drawing::{Effects, Geom, Gradient, PictureAdjust, rgb_of};
 use kition_doc_doc::graphic::GraphicKind;
+use kition_doc_doc::outline::{self, FillMode, SubPath, shaded, shaded_gradient, with_ends};
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::{Document, Path as DocPath, Rgb, StoryRef};
 use kition_doc_fonts::FaceRef;
 use kition_doc_geom::Rect;
-use kition_doc_layout::display::{DisplayOptions, Draw, Stroke as LineStyle, page_display};
+use kition_doc_layout::display::{DisplayOptions, Draw, Stroke as LineStyle, change_bars, together, with_comment_spans};
 use kition_doc_layout::{DocLayout, LayoutCache, LayoutOptions, Page, Placed, layout};
 use kition_doc_metafile::{Picture, PlacedItem};
 use krilla::action::{Action, LinkAction};
@@ -306,7 +307,7 @@ fn gradient_paint(g: &Gradient, r: &Rect) -> krilla::paint::Paint {
                 let c = rgb_of(&st.color);
                 rgb::Color::new(c.0, c.1, c.2).into()
             },
-            opacity: norm(1.0),
+            opacity: norm(kition_doc_doc::effects::opacity(&st.color)),
         })
         .collect();
     let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
@@ -403,27 +404,37 @@ fn shape_effects(s: &mut Surface, geometry: &Geom, rect: &Rect, fx: &Effects, fi
     s.set_stroke(None);
 }
 
-/// Outline of a shape in a rectangle (same geometry as the raster renderer: the shared preset
-/// catalog, but for a plain line, corner to corner, and custom paths' frame).
+/// Whether a shape is drawn in rectangle `r`. A level or upright line has a rectangle of no height
+/// or width; no other shape is drawn in one.
+fn has_room(geometry: &Geom, r: &Rect) -> bool {
+    let flat = r.w <= 0.0 || r.h <= 0.0;
+    ok(r.x) && ok(r.y) && ok(r.w) && ok(r.h) && (!flat || kition_doc_doc::drawing::is_line(geometry))
+}
+
+/// The parts of a shape in a rectangle (same geometry as the raster renderer: the shared preset
+/// catalog).
+fn shape_parts(geometry: &Geom, r: &Rect) -> Vec<SubPath> {
+    if !has_room(geometry, r) {
+        return Vec::new();
+    }
+    outline::shape_parts(geometry, f64::from(r.x), f64::from(r.y), f64::from(r.w), f64::from(r.h))
+}
+
+/// Outline of a shape in a rectangle: all its parts, or custom paths' frame.
 fn shape_path(geometry: &Geom, r: &Rect) -> Option<Path> {
-    if !(ok(r.x) && ok(r.y) && ok(r.w) && ok(r.h)) || r.w <= 0.0 || r.h <= 0.0 {
+    if !has_room(geometry, r) {
         return None;
     }
-    if let Some(bp) = kition_doc_doc::outline::shape_outline(geometry, f64::from(r.x), f64::from(r.y), f64::from(r.w), f64::from(r.h)) {
+    if let Some(bp) = outline::shape_outline(geometry, f64::from(r.x), f64::from(r.y), f64::from(r.w), f64::from(r.h)) {
         return bez_to_pdf(&bp);
     }
     let (x0, y0, x1, y1) = (r.x, r.y, r.x + r.w, r.y + r.h);
     let mut pb = PathBuilder::new();
-    if geometry.preset_name() == Some("line") {
-        pb.move_to(x0, y1);
-        pb.line_to(x1, y0);
-    } else {
-        pb.move_to(x0, y0);
-        pb.line_to(x1, y0);
-        pb.line_to(x1, y1);
-        pb.line_to(x0, y1);
-        pb.close();
-    }
+    pb.move_to(x0, y0);
+    pb.line_to(x1, y0);
+    pb.line_to(x1, y1);
+    pb.line_to(x0, y1);
+    pb.close();
     pb.finish()
 }
 
@@ -636,32 +647,65 @@ impl Exporter<'_> {
             placeholders: false,
             ..Default::default()
         };
-        for it in page.header.iter().chain(page.footer.iter()) {
-            let draws = self.draws(page, it, &dopts);
+        let dopts = with_comment_spans(self.doc, &dopts);
+        for items in [&page.header, &page.footer].into_iter().filter(|items| !items.is_empty()) {
             self.tagged(s, Role::Artifact(ArtifactType::Other), None, |me, s| {
-                for d in &draws {
+                for one in together(items) {
+                    let mut draws = Vec::new();
+                    one.draw(me.doc, &dopts, 1.0, &mut draws);
+                    draws.extend(one.unseen_text(me.doc, &dopts).into_iter().flat_map(|(_, text)| text));
+                    for d in &draws {
+                        me.draw(s, d);
+                    }
+                }
+            });
+        }
+        self.items(s, &page.items, &dopts);
+        let bars = change_bars(self.doc, page, &dopts, 1.0);
+        if !bars.is_empty() {
+            self.tagged(s, Role::Artifact(ArtifactType::Other), None, |me, s| {
+                for d in &bars {
                     me.draw(s, d);
                 }
             });
         }
-        // A text box's text is clipped to the box (`Placed::Clip` and the items it covers).
-        let mut clip_end: Option<usize> = None;
-        for (i, it) in page.items.iter().enumerate() {
-            if clip_end == Some(i) {
-                s.pop();
-                clip_end = None;
-            }
-            if let Placed::Clip { rect, items: n } = it {
-                if clip_end.is_none()
-                    && *n > 0
-                    && let Some(clip) = rect_path(rect)
-                {
-                    s.push_clip_path(&clip, &FillRule::NonZero);
-                    clip_end = Some(i + 1 + n);
+    }
+
+    /// Placed items of the body, each with its place in the document's structure.
+    fn items(&mut self, s: &mut Surface, items: &[Placed], dopts: &DisplayOptions) {
+        for one in together(items) {
+            let Some((it, inside)) = one.items.split_first() else { continue };
+            match it {
+                // A text box's text is clipped to the box.
+                Placed::Clip { rect, .. } => {
+                    let clip = rect_path(rect);
+                    if let Some(clip) = &clip {
+                        s.push_clip_path(clip, &FillRule::NonZero);
+                    }
+                    self.items(s, inside, dopts);
+                    if clip.is_some() {
+                        s.pop();
+                    }
+                    continue;
                 }
-                continue;
+                // The text in a group stays text in the file.
+                Placed::Flat { .. } => {
+                    self.items(s, inside, dopts);
+                    continue;
+                }
+                _ => {}
             }
-            let draws = self.draws(page, it, &dopts);
+            let mut draws = Vec::new();
+            one.draw(self.doc, dopts, 1.0, &mut draws);
+            for (line, text) in one.unseen_text(self.doc, dopts) {
+                let Placed::Lines { story, path, para, .. } = line else { continue };
+                let idx = self.entry(*story, path, para);
+                self.tagged(s, Role::Para(idx), None, |me, s| {
+                    for d in &text {
+                        me.draw(s, d);
+                    }
+                });
+            }
             match it {
                 Placed::Lines { story, path, para, .. } => {
                     let idx = self.entry(*story, path, para);
@@ -712,16 +756,6 @@ impl Exporter<'_> {
                 }),
             }
         }
-        if clip_end.is_some() {
-            s.pop();
-        }
-    }
-
-    /// Display items for one placed item.
-    fn draws(&self, page: &Page, it: &Placed, dopts: &DisplayOptions) -> Vec<Draw> {
-        let one =
-            Page { w: page.w, h: page.h, section: page.section, number: page.number, items: vec![it.clone()], body: page.body, ..Default::default() };
-        page_display(self.doc, &one, dopts)
     }
 
     /// A heading's text for bookmarks and tags: what the pages show. That leaves out what its
@@ -860,9 +894,9 @@ impl Exporter<'_> {
                 s.draw_path(&p);
                 s.set_stroke(None);
             }
-            Draw::Shape { rect, geometry, fill: f, fill_alpha, stroke, stroke_width, effects, gradient, dash } => {
-                let Some(p) = shape_path(geometry, rect) else { return };
-                let can_fill = !kition_doc_doc::drawing::is_line(geometry);
+            Draw::Shape { rect, geometry, fill: f, fill_alpha, stroke, stroke_width, effects, gradient, dash, ends } => {
+                let parts = shape_parts(geometry, rect);
+                let can_fill = parts.iter().any(|p| p.fill != FillMode::None);
                 let fx = kition_doc_doc::effects::sanitized(effects);
                 if kition_doc_doc::effects::drawn(&fx) && (f.is_some() && can_fill || stroke.is_some()) {
                     shape_effects(s, geometry, rect, &fx, f.is_some() && can_fill, stroke.is_some(), *stroke_width);
@@ -881,26 +915,44 @@ impl Exporter<'_> {
                     return;
                 }
                 let gradient = gradient.as_deref().filter(|g| g.stops.len() >= 2 && can_fill);
-                // A shape with holes (a donut, a frame) leaves them open.
-                let rule = if kition_doc_doc::outline::fills_even_odd(geometry) { FillRule::EvenOdd } else { FillRule::NonZero };
-                match gradient {
-                    Some(g) => s.set_fill(Some(Fill { paint: gradient_paint(g, rect), opacity: norm(1.0), rule })),
-                    None => s.set_fill(f.filter(|_| can_fill).map(|c| Fill { rule, ..fill(c, *fill_alpha) })),
+                for part in parts.iter().filter(|p| p.fill != FillMode::None) {
+                    // A shape with holes (a donut, a frame) leaves them open.
+                    let rule = if part.even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
+                    let paint = match (gradient, f) {
+                        (Some(g), _) => Fill { paint: gradient_paint(&shaded_gradient(g, part.fill), rect), opacity: norm(1.0), rule },
+                        (None, Some(c)) => Fill { rule, ..fill(shaded(*c, part.fill), *fill_alpha) },
+                        (None, None) => break,
+                    };
+                    if let Some(p) = bez_to_pdf(&part.path) {
+                        s.set_stroke(None);
+                        s.set_fill(Some(paint));
+                        s.draw_path(&p);
+                    }
                 }
+                s.set_fill(None);
+                let Some(c) = stroke else { return };
                 let width = if stroke_width.is_finite() { stroke_width.clamp(0.25, 200.0) } else { 0.75 };
-                s.set_stroke(stroke.map(|c| Stroke {
+                let pen = Stroke {
                     paint: rgb::Color::new(c.0, c.1, c.2).into(),
                     width,
                     // A dashed outline: its preset's dashes and gaps, in multiples of its width.
                     dash: dash.as_ref().map(|d| StrokeDash { array: d.pattern().iter().map(|v| *v as f32 * width).collect(), offset: 0.0 }),
                     line_cap: if dash.is_some() { LineCap::Butt } else { LineCap::default() },
                     ..Default::default()
-                }));
-                if f.is_some() && can_fill || stroke.is_some() {
-                    s.draw_path(&p);
+                };
+                for part in parts.iter().filter(|p| p.stroke) {
+                    let (line, heads) = with_ends(&part.path, f64::from(width), ends[0], ends[1]);
+                    if let Some(p) = bez_to_pdf(&line) {
+                        s.set_stroke(Some(pen.clone()));
+                        s.draw_path(&p);
+                        s.set_stroke(None);
+                    }
+                    for head in heads.iter().filter_map(bez_to_pdf) {
+                        s.set_fill(Some(fill(*c, 1.0)));
+                        s.draw_path(&head);
+                        s.set_fill(None);
+                    }
                 }
-                s.set_fill(None);
-                s.set_stroke(None);
             }
             Draw::Mark { .. } | Draw::MarkText { .. } => {}
             Draw::Turned { x, y, turn, items } => {
@@ -960,16 +1012,9 @@ impl Exporter<'_> {
         };
         s.set_fill(None);
         match style {
-            LineStyle::Solid => {
-                s.set_stroke(Some(stroke(w, None, LineCap::Butt)));
-                seg(s, 0.0, 0.0);
-            }
-            LineStyle::Dotted => {
-                s.set_stroke(Some(stroke(w, Some(StrokeDash { array: vec![w, w * 2.0], offset: 0.0 }), LineCap::Butt)));
-                seg(s, 0.0, 0.0);
-            }
-            LineStyle::Dashed => {
-                s.set_stroke(Some(stroke(w, Some(StrokeDash { array: vec![w * 4.0, w * 2.0], offset: 0.0 }), LineCap::Butt)));
+            LineStyle::Solid | LineStyle::Dotted | LineStyle::Dashed | LineStyle::LongDashed | LineStyle::DotDash | LineStyle::DotDotDash => {
+                let dash = style.dashes(w).map(|array| StrokeDash { array, offset: 0.0 });
+                s.set_stroke(Some(stroke(w, dash, LineCap::Butt)));
                 seg(s, 0.0, 0.0);
             }
             LineStyle::Double => {
@@ -981,23 +1026,26 @@ impl Exporter<'_> {
                 seg(s, nx, ny);
                 seg(s, -nx, -ny);
             }
-            LineStyle::Wave => {
+            LineStyle::Wave | LineStyle::DoubleWave => {
                 let (a, b) = (x0.min(x1), x0.max(x1));
                 let amp = (w * 1.2).max(0.8);
                 let step = amp * 2.0;
-                let mut pb = PathBuilder::new();
-                pb.move_to(a, y0);
-                let mut x = a;
-                let mut up = true;
-                while x < b && x - a < 20_000.0 {
-                    let nx = (x + step).min(b);
-                    pb.quad_to((x + nx) / 2.0, if up { y0 - amp } else { y0 + amp }, nx, y0);
-                    x = nx;
-                    up = !up;
-                }
+                let second = (style == LineStyle::DoubleWave).then(|| y0 + LineStyle::wave_gap(w));
                 s.set_stroke(Some(stroke(w * 0.8, None, LineCap::Round)));
-                if let Some(p) = pb.finish() {
-                    s.draw_path(&p);
+                for y in std::iter::once(y0).chain(second) {
+                    let mut pb = PathBuilder::new();
+                    pb.move_to(a, y);
+                    let mut x = a;
+                    let mut up = true;
+                    while x < b && x - a < 20_000.0 {
+                        let nx = (x + step).min(b);
+                        pb.quad_to((x + nx) / 2.0, if up { y - amp } else { y + amp }, nx, y);
+                        x = nx;
+                        up = !up;
+                    }
+                    if let Some(p) = pb.finish() {
+                        s.draw_path(&p);
+                    }
                 }
             }
         }
@@ -1522,3 +1570,5 @@ fn bez_to_pdf(bp: &kurbo::BezPath) -> Option<Path> {
 
 #[cfg(test)]
 mod tests_character_scale;
+#[cfg(test)]
+mod tests_drawn;

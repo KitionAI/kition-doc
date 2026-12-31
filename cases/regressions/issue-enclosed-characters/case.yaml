@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-enclosed-characters
+feature: doc.layout.eq-field
+intent: The circle, square, triangle or diamond around an enclosed character goes around it and does not touch it, whatever font it is drawn in.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/eq_field.rs, after a .docx whose circles ran through their characters
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: an_enclosing_sign_goes_around_its_character
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

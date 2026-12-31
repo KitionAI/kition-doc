@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use kition_doc_doc::Document;
 use kition_doc_doc::drawing::{Effects, Geom, Gradient, PictureAdjust, rgb_of};
+use kition_doc_doc::outline::{self, FillMode, shaded, shaded_gradient};
 use kition_doc_doc::props::Rgb;
 use kition_doc_fonts::FontDb;
 use kition_doc_layout::Page;
@@ -115,7 +116,10 @@ fn gradient_paint(g: &Gradient, r: kurbo::Rect, opts: &RenderOptions) -> peniko:
     let stops: Vec<peniko::ColorStop> = g
         .stops
         .iter()
-        .map(|s| peniko::ColorStop { offset: (s.pos as f32).clamp(0.0, 1.0), color: color(opts.ink(rgb_of(&s.color)), 1.0).into() })
+        .map(|s| peniko::ColorStop {
+            offset: (s.pos as f32).clamp(0.0, 1.0),
+            color: color(opts.ink(rgb_of(&s.color)), kition_doc_doc::effects::opacity(&s.color)).into(),
+        })
         .collect();
     let c = r.center();
     if g.path.is_some() {
@@ -587,10 +591,8 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             let w = *width as f64;
             // Lines end where they are said to, as in the exported PDF.
             let mut st = kurbo::Stroke::new(w).with_caps(kurbo::Cap::Butt);
-            match stroke {
-                Stroke::Dotted => st = st.with_dashes(0.0, [w, w * 2.0]),
-                Stroke::Dashed => st = st.with_dashes(0.0, [w * 4.0, w * 2.0]),
-                _ => {}
+            if let Some(dashes) = stroke.dashes(*width) {
+                st = st.with_dashes(0.0, dashes.into_iter().map(f64::from));
             }
             let line = |ctx: &mut RenderContext, dy: f64| {
                 let mut p = BezPath::new();
@@ -598,12 +600,14 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                 p.line_to((*x1 as f64, *y1 as f64 + dy));
                 ctx.stroke_path(&p);
             };
-            if *stroke == Stroke::Wave {
+            if matches!(stroke, Stroke::Wave | Stroke::DoubleWave) {
                 let (a, b) = ((*x0).min(*x1) as f64, (*x0).max(*x1) as f64);
                 let amp = (w * 1.2).max(0.8);
-                let p = wave_path(a, b, *y0 as f64, amp);
                 ctx.set_stroke(kurbo::Stroke::new(w * 0.8));
-                ctx.stroke_path(&p);
+                ctx.stroke_path(&wave_path(a, b, *y0 as f64, amp));
+                if *stroke == Stroke::DoubleWave {
+                    ctx.stroke_path(&wave_path(a, b, *y0 as f64 + f64::from(Stroke::wave_gap(*width)), amp));
+                }
                 return;
             }
             if *stroke == Stroke::Double {
@@ -786,12 +790,12 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             ctx.set_stroke(kurbo::Stroke::new(w as f64).with_caps(kurbo::Cap::Round).with_join(kurbo::Join::Round));
             ctx.stroke_path(&path);
         }
-        Draw::Shape { rect, geometry, fill, fill_alpha, stroke, stroke_width, effects, gradient, dash } => {
+        Draw::Shape { rect, geometry, fill, fill_alpha, stroke, stroke_width, effects, gradient, dash, ends } => {
             let r = kurbo::Rect::new(rect.x as f64, rect.y as f64, rect.right() as f64, rect.bottom() as f64);
-            let path = shape_path(geometry, r);
+            let parts = outline::shape_parts(geometry, r.x0, r.y0, r.width(), r.height());
             ctx.set_transform(view);
             let fx = kition_doc_doc::effects::sanitized(effects);
-            let can_fill = !kition_doc_doc::drawing::is_line(geometry) && fill.is_some();
+            let can_fill = fill.is_some() && parts.iter().any(|p| p.fill != FillMode::None);
             if kition_doc_doc::effects::drawn(&fx) && (can_fill || stroke.is_some()) {
                 shape_effects(ctx, geometry, r, &fx, can_fill, stroke.is_some(), *stroke_width, opts);
             }
@@ -807,19 +811,15 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                 }
                 return;
             }
-            // A shape with holes (a donut, a frame) leaves them open.
-            let even_odd = kition_doc_doc::outline::fills_even_odd(geometry);
-            ctx.set_fill_rule(if even_odd { peniko::Fill::EvenOdd } else { peniko::Fill::NonZero });
-            match (gradient.as_deref().filter(|g| g.stops.len() >= 2 && can_fill), fill) {
-                (Some(g), _) => {
-                    ctx.set_paint(gradient_paint(g, r, opts));
-                    ctx.fill_path(&path);
+            for part in parts.iter().filter(|p| p.fill != FillMode::None) {
+                match (gradient.as_deref().filter(|g| g.stops.len() >= 2), fill) {
+                    (Some(g), _) => ctx.set_paint(gradient_paint(&shaded_gradient(g, part.fill), r, opts)),
+                    (None, Some(f)) => ctx.set_paint(color(opts.ink(shaded(*f, part.fill)), *fill_alpha)),
+                    (None, None) => break,
                 }
-                (None, Some(f)) if can_fill => {
-                    ctx.set_paint(color(opts.ink(*f), *fill_alpha));
-                    ctx.fill_path(&path);
-                }
-                _ => {}
+                // A shape with holes (a donut, a frame) leaves them open.
+                ctx.set_fill_rule(if part.even_odd { peniko::Fill::EvenOdd } else { peniko::Fill::NonZero });
+                ctx.fill_path(&part.path);
             }
             ctx.set_fill_rule(peniko::Fill::NonZero);
             if let Some(s) = stroke {
@@ -831,7 +831,13 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                     st = st.with_caps(kurbo::Cap::Butt).with_dashes(0.0, d.pattern().iter().map(|v| v * w));
                 }
                 ctx.set_stroke(st);
-                ctx.stroke_path(&path);
+                for part in parts.iter().filter(|p| p.stroke) {
+                    let (line, heads) = outline::with_ends(&part.path, w, ends[0], ends[1]);
+                    ctx.stroke_path(&line);
+                    for head in &heads {
+                        ctx.fill_path(head);
+                    }
+                }
             }
         }
         Draw::Turned { x, y, turn, items } => {
@@ -990,16 +996,10 @@ fn ink_path(pts: &[(f32, f32)]) -> Option<BezPath> {
 }
 
 /// Outline of a shape in a rectangle: from the preset catalog Kition's kits share
-/// ([`kition_doc_doc::outline`]), but for a plain line (corner to corner) and custom paths (their
-/// frame: they are drawn from themselves).
+/// ([`kition_doc_doc::outline`]), but for custom paths (their frame: they are drawn from
+/// themselves).
 pub fn shape_path(geometry: &Geom, r: kurbo::Rect) -> BezPath {
     if let Some(p) = kition_doc_doc::outline::shape_outline(geometry, r.x0, r.y0, r.width(), r.height()) {
-        return p;
-    }
-    if geometry.preset_name() == Some("line") {
-        let mut p = BezPath::new();
-        p.move_to((r.x0, r.y1));
-        p.line_to((r.x1, r.y0));
         return p;
     }
     r.to_path(0.1)
@@ -1072,6 +1072,63 @@ mod tests {
             assert!(found.iter().zip(wanted).all(|(f, w)| (f - w).abs() < 3.0), "diagonal {diagonal}: {found:?}, not {wanted:?}");
             let darkest = (0..img.width).flat_map(|x| (0..img.height).map(move |y| (x, y))).map(|(x, y)| img.pixel(x, y)[0]).min().unwrap();
             assert!(darkest.abs_diff(shade) <= 1, "diagonal {diagonal}: {darkest}, not {shade}");
+        }
+    }
+
+    /// A line's box gives its direction: from the top left corner, and up from the bottom left
+    /// one where the shape is flipped. A line of no height is level.
+    #[test]
+    fn a_line_runs_from_the_top_left_corner_of_its_box() {
+        use kition_doc_doc::drawing::{DrawingKind, Geom, solid_line};
+        use kition_doc_doc::para::{Float, InlineObject, Wrap};
+        // Whether the box at (100, 100), 60 pt wide, is inked near its four corners.
+        let corners = |preset: &str, h: f32, flip_v: bool| {
+            let mut d = Document::from_text("");
+            let mut line = InlineObject::new_shape(DrawingKind::Shape, Geom::preset(preset), 60.0, h);
+            if let InlineObject::Shape { fill, stroke, float, .. } = &mut line {
+                *fill = kition_doc_doc::drawing::Fill::None;
+                *stroke = solid_line(Rgb::BLACK.into(), 2.0);
+                *float = Float { wrap: Wrap::InFrontOfText, flip_v, ..Default::default() };
+            }
+            if let Some(kition_doc_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
+                p.insert_object(0, line, &Default::default()).unwrap();
+            }
+            let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+            let img = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+            let inked = |x: f32, y: f32| {
+                let near = |c: f32, r: std::ops::Range<u32>| r.map(move |i| (c as u32 + i).saturating_sub(4));
+                near(x, 0..8).any(|x| near(y, 0..8).any(|y| img.pixel(x, y)[0] < 128))
+            };
+            let (x, y) = (72.0, 72.0);
+            [inked(x + 4.0, y + 4.0), inked(x + 56.0, y + h - 4.0), inked(x + 4.0, y + h - 4.0), inked(x + 56.0, y + 4.0)]
+        };
+        for preset in ["line", "straightConnector1"] {
+            assert_eq!(corners(preset, 60.0, false), [true, true, false, false], "{preset} runs down");
+            assert_eq!(corners(preset, 60.0, true), [false, false, true, true], "{preset} flipped runs up");
+        }
+    }
+
+    /// An emoji is the same picture in text with an outline, with a gradient and with no fill.
+    #[test]
+    fn an_emoji_keeps_its_colours_whatever_the_text_is_painted_with() {
+        if !FontDb::global().has_family(kition_doc_fonts::EMOJI_FAMILY) {
+            eprintln!("skipped: no kition-resources checkout next to the repository");
+            return;
+        }
+        let drawn = |effects: Option<&str>| {
+            let mut d = Document::from_text("");
+            let props = kition_doc_doc::CharProps { text_effects: effects.map(str::to_owned), size: Some(40.0), ..Default::default() };
+            d.body = vec![kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text("\u{1f680}", props))];
+            let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+            render_page(&d, &l.pages[0], 1.0, &RenderOptions::default()).pixels
+        };
+        let plain = drawn(None);
+        assert!(plain.as_chunks::<4>().0.iter().filter(|px| px[0].abs_diff(px[2]) > 80).count() > 20, "a rocket in its colours");
+        let stop = |pos: u32, rgb: &str| format!(r#"<w14:gs w14:pos="{pos}"><w14:srgbClr w14:val="{rgb}"/></w14:gs>"#);
+        let (from, to) = (stop(0, "00FF00"), stop(100_000, "0000FF"));
+        let gradient = format!(r#"<w14:gradFill><w14:gsLst>{from}{to}</w14:gsLst><w14:lin w14:ang="5400000"/></w14:gradFill>"#);
+        for fill in [gradient.as_str(), "<w14:noFill/>"] {
+            assert!(drawn(Some(&format!("<w14:textFill>{fill}</w14:textFill>"))) == plain, "{fill}");
         }
     }
 

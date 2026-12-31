@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use kition_doc_doc::color::{Color, ColorKept, Palette, SchemeSlot, slot_from_ooxml, theme_color};
+use kition_doc_doc::color::{Color, ColorKept, Palette, slot_from_ooxml, theme_color};
 use kition_doc_doc::props::{
     Align, AlignLast, Border, BorderStyle, Borders, CellProps, CharProps, HeightRule, Highlight, JustifyBy, LineSpacing, NumRef, ParaProps, Rgb,
     RowProps, TabAlign, TabLeader, TabStop, TableFloat, TableLook, TableProps, TextDirection, ThemeFont, ThemeFonts, Underline, VAlign, VMerge,
@@ -167,8 +167,9 @@ impl PropCtx {
                 _ => {}
             }
         }
-        c.text_outline = text_outline(e);
-        c.text_blur = text_blur(e).then_some(true);
+        let look = c.text_effects.as_deref().and_then(kition_doc_doc::text_look::TextLook::read);
+        c.text_outline = look.as_ref().and_then(|look| look.outline);
+        c.text_blur = look.is_some_and(|look| look.blur).then_some(true);
         // A complex-script value equal to its plain one is the same as none (see
         // `CharProps::overlay`), which keeps documents round-tripping exactly.
         if c.size_cs.is_some() && c.size_cs == c.size {
@@ -376,49 +377,6 @@ pub fn shd_fill(e: &El) -> Option<Rgb> {
         return e.attr("w:color").and_then(Rgb::parse);
     }
     None
-}
-
-/// The visible text outline of run properties `rpr` (`w14:textOutline` that is drawn: a colour
-/// that isn't fully transparent and a width), with its fill (`w14:textFill`). `None` without one.
-fn text_outline(rpr: &El) -> Option<kition_doc_doc::props::TextOutline> {
-    use kition_doc_doc::props::{TextOutline, TextPaint};
-    let outline = rpr.child("w14:textOutline")?;
-    // The colour of a fill element (`w14:solidFill`, a gradient's first stop); `None` for none,
-    // or for a colour drawn fully transparent.
-    let paint = |fill: &El| -> Option<TextPaint> {
-        let color = match fill.name.as_str() {
-            "w14:solidFill" => fill.els().next()?,
-            "w14:gradFill" => fill.child("w14:gsLst")?.child("w14:gs")?.els().next()?,
-            _ => return None,
-        };
-        let alpha = color.child("w14:alpha").and_then(|a| a.attr("w14:val")).and_then(int).unwrap_or(100_000);
-        if alpha <= 0 {
-            return None;
-        }
-        match color.name.as_str() {
-            "w14:srgbClr" => color.attr("w14:val").and_then(Rgb::parse).map(TextPaint::Rgb),
-            "w14:schemeClr" => kition_office_core::drawingml::scheme_slot_from_ooxml(color.attr("w14:val")?)
-                .filter(|s| *s != SchemeSlot::Placeholder)
-                .map(TextPaint::Theme),
-            _ => None,
-        }
-    };
-    let width = outline.attr("w14:w").and_then(int).map_or(0.0, |w| (w as f32 / 12_700.0).clamp(0.0, 100.0));
-    let stroke = outline.els().find(|k| matches!(k.name.as_str(), "w14:solidFill" | "w14:gradFill")).and_then(paint)?;
-    if width <= 0.0 {
-        return None;
-    }
-    let fill = rpr.child("w14:textFill").map(|f| f.els().find(|k| matches!(k.name.as_str(), "w14:solidFill" | "w14:gradFill")).and_then(paint));
-    Some(TextOutline { stroke, width, fill })
-}
-
-/// Whether run properties `rpr` hold a blurred text effect: a `w14:shadow` with a blur, a
-/// `w14:glow` with a size, or a `w14:reflection`.
-fn text_blur(rpr: &El) -> bool {
-    let positive = |e: &El, name: &str| e.attr(name).and_then(int).is_some_and(|v| v > 0);
-    rpr.child("w14:shadow").is_some_and(|s| positive(s, "w14:blurRad"))
-        || rpr.child("w14:glow").is_some_and(|g| positive(g, "w14:rad"))
-        || rpr.child("w14:reflection").is_some()
 }
 
 /// Attribute names of a theme colour: the colour, its tint, its shade.

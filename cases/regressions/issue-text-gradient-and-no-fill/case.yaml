@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-text-gradient-and-no-fill
+feature: doc.layout.text-outline
+intent: Letters a .docx fills with a gradient are painted with it, and letters without a fill are not seen, on the screen and in a PDF. Both are still found and copied as text.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/letters.rs, after a .docx whose gradient letters were black
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: letters_with_a_gradient_are_painted_with_it_and_stay_text
+  - cargo-test:
+      package: kition-doc-layout
+      filter: letters_without_a_fill_are_not_seen_and_a_solid_fill_is_their_colour
+  - cargo-test:
+      package: kition-doc-pdf
+      filter: letters_with_a_gradient_or_no_fill_are_text_in_a_file
+  - cargo-test:
+      package: kition-doc-engine
+      filter: a_colour_replaces_the_gradient_of_letters
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

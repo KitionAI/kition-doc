@@ -4517,10 +4517,17 @@
        "double",
        "thick",
        "dotted",
+       "dottedThick",
        "dashed",
+       "dashedThick",
+       "longDashed",
+       "longDashedThick",
        "dotDash",
+       "dotDashThick",
        "dotDotDash",
+       "dotDotDashThick",
        "wavy",
+       "wavyThick",
        "wavyDouble"
       ],
       "type": "string"
@@ -4658,7 +4665,7 @@
   "description": "Toggles superscript on the selection."
  },
  "format.underline": {
-  "description": "Sets underline on the selection with a style (single, words, double, thick, dotted, dashed, dotDash, dotDotDash, wavy, wavyDouble); without value it toggles."
+  "description": "Sets underline on the selection with a style (single, words, double, thick, dotted, dottedThick, dashed, dashedThick, longDashed, longDashedThick, dotDash, dotDashThick, dotDotDash, dotDotDashThick, wavy, wavyThick, wavyDouble); without value it toggles."
  },
  "format.wordUnderline": {
   "description": "Toggles underlining of words only (not the spaces) on the selection."

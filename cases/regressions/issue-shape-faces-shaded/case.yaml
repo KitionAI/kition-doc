@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-shape-faces-shaded
+feature: doc.drawing.objects
+intent: The faces of a cube, a can or a smiley are lighter or darker than the shape's fill, and so are the paths of a shape's own geometry that say so.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/doc/src/outline.rs, after a .docx whose cubes were flat
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-doc
+      filter: the_faces_of_a_solid_are_lighter_and_darker_than_its_fill
+  - cargo-test:
+      package: kition-doc-pdf
+      filter: the_faces_of_a_solid_are_shaded_in_a_file
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

@@ -9,6 +9,7 @@
 //! Coordinates: x right from the field's left edge, y *up* from the baseline (as [`MItem`]).
 
 use kition_doc_doc::props::Rgb;
+use kurbo::{Affine, BezPath, PathEl, Point, Shape as _, Vec2};
 
 use crate::math::{MItem, MathLayout};
 
@@ -363,6 +364,98 @@ fn joined(sw: &Switch, args: &[Vec<Node>], t: &mut dyn EqText) -> EqBox {
     hcat(parts)
 }
 
+/// The sign that encloses the other arguments of an overstrike, when argument `a` is one alone:
+/// how an enclosed character (a circle around it, a square…) is written.
+fn enclosing(a: &[Node]) -> Option<char> {
+    let [Node::Text(chars)] = a else { return None };
+    let mut chars = chars.iter().map(|c| c.1).filter(|c| !c.is_whitespace());
+    chars.next().filter(|c| matches!(c, '○' | '◯' | '□' | '△' | '◇')).filter(|_| chars.next().is_none())
+}
+
+/// Makes the enclosing signs among the arguments of overstrike `sw`, which are centred on one
+/// another, large enough to go around the others without touching them. How large such a sign is
+/// for its size differs from font to font, and the field is written for one font.
+fn enclose(sw: &Switch, parts: &mut [EqBox], size: f32) {
+    let signs: Vec<Option<char>> = sw.args.iter().map(|a| enclosing(a)).collect();
+    let mut inner = Vec::new();
+    for (part, _) in parts.iter().zip(&signs).filter(|(_, sign)| sign.is_none()) {
+        inner.extend(ink(&part.items).into_iter().map(|p| p - Vec2::new(f64::from(part.w) / 2.0, 0.0)));
+    }
+    for (part, sign) in parts.iter_mut().zip(&signs) {
+        if let Some(sign) = sign {
+            surround(part, *sign, &inner, f64::from(size) * 0.04);
+        }
+    }
+}
+
+/// The outline of glyph `gid` at `x`, `y` (up), `k` points to its font's unit.
+fn glyph_outline(face: &kition_doc_fonts::FaceRef, gid: u32, k: f64, x: f32, y: f32) -> BezPath {
+    // Outlines count down.
+    Affine::new([k, 0.0, 0.0, -k, f64::from(x), f64::from(y)]) * &*kition_doc_fonts::FontDb::global().outline(face, gid)
+}
+
+/// The points the ink of `items`' glyphs lies between.
+fn ink(items: &[MItem]) -> Vec<Point> {
+    let mut out = Vec::new();
+    for item in items {
+        let MItem::Glyphs { face, size, glyphs, .. } = item else { continue };
+        let k = f64::from(*size) / face.upem.max(1.0);
+        for (gid, x, y) in glyphs {
+            for e in glyph_outline(face, *gid, k, *x, *y).elements() {
+                match *e {
+                    PathEl::MoveTo(p) | PathEl::LineTo(p) => out.push(p),
+                    PathEl::QuadTo(a, p) => out.extend([a, p]),
+                    PathEl::CurveTo(a, b, p) => out.extend([a, b, p]),
+                    PathEl::ClosePath => {}
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Grows the one glyph of `b`, the sign `sign`, about the points `inner` (whose x counts from the
+/// middle of `b`) until its inside holds them with `gap` around. One that holds them stays as it is.
+fn surround(b: &mut EqBox, sign: char, inner: &[Point], gap: f64) {
+    let middle = f64::from(b.w) / 2.0;
+    let [MItem::Glyphs { face, size, glyphs, .. }] = b.items.as_mut_slice() else { return };
+    let [(gid, gx, gy)] = glyphs.as_mut_slice() else { return };
+    let outline = glyph_outline(face, *gid, f64::from(*size) / face.upem.max(1.0), *gx, *gy);
+    // Its inside: the smallest of its contours.
+    let contours = outline.elements().split_inclusive(|e| matches!(e, PathEl::ClosePath)).map(|c| BezPath::from_vec(c.to_vec()).bounding_box());
+    let Some(hole) = contours.filter(|r| r.area() > 0.0).min_by(|a, b| a.area().total_cmp(&b.area())) else { return };
+    let Some(bounds) = inner.iter().map(|p| kurbo::Rect::from_points(*p, *p)).reduce(|a, b| a.union(b)) else { return };
+    // A triangle holds more the lower it is: it stands on the middle of its base.
+    let anchor = |r: kurbo::Rect, gap: f64| if sign == '△' { Point::new(r.center().x, r.y0 - gap) } else { r.center() };
+    // How many times as large the sign has to be to hold `p` when its anchor is at `from`.
+    let times = |p: &Point, from: Point| {
+        let x = ((p.x - from.x).abs() + gap) * 2.0 / hole.width();
+        let y = ((p.y - from.y).abs() + gap) * 2.0 / hole.height();
+        match sign {
+            '□' => x.max(y),
+            '◇' => x + y,
+            '△' if p.y < from.y => f64::INFINITY,
+            '△' => x + y / 2.0,
+            _ => x.hypot(y),
+        }
+    };
+    let largest = |from: Point| inner.iter().map(|p| times(p, from)).fold(0.0, f64::max);
+    let here = anchor(hole, 0.0);
+    if largest(Point::new(here.x - middle, here.y)) <= 1.0 {
+        return;
+    }
+    let to = anchor(bounds, gap);
+    let k = largest(to).max(1.0);
+    let grown = f64::from(*size) * k;
+    if !grown.is_finite() || grown > 1584.0 {
+        return;
+    }
+    let origin = Point::new(f64::from(*gx), f64::from(*gy));
+    b.w *= k as f32;
+    let at = Point::new(to.x + f64::from(b.w) / 2.0, to.y) - (here - origin) * k;
+    (*size, *gx, *gy) = (grown as f32, at.x as f32, at.y as f32);
+}
+
 fn node(n: &Node, t: &mut dyn EqText) -> EqBox {
     let sw = match n {
         Node::Text(chars) => return t.text(chars),
@@ -374,7 +467,10 @@ fn node(n: &Node, t: &mut dyn EqText) -> EqBox {
     let axis = size * 0.25;
     match sw.kind {
         'o' => {
-            let parts: Vec<EqBox> = sw.args.iter().map(|a| seq(a, t)).collect();
+            let mut parts: Vec<EqBox> = sw.args.iter().map(|a| seq(a, t)).collect();
+            if !sw.has("al") && !sw.has("ar") {
+                enclose(sw, &mut parts, size);
+            }
             let w = parts.iter().map(|p| p.w).fold(0.0, f32::max);
             let mut out = EqBox { w, ..Default::default() };
             for p in parts {

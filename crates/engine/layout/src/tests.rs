@@ -4804,3 +4804,60 @@ fn commented_text_is_shaded_across_paragraphs_and_tables() {
     assert!(in_shade(Pos::new(StoryRef::Body, Path(vec![1, 0, 1, 0]), 2)), "the second cell");
     assert!(!in_shade(Pos::body(0, 1)), "before the range");
 }
+
+/// Every underline style is told from the others by its line: the dashes of a dot-dash underline
+/// were those of a dashed one, and a thick wave was a thin one.
+#[test]
+fn every_underline_style_looks_different() {
+    use kition_doc_doc::props::Underline;
+    let drawn = |u: Underline| {
+        let mut d = Document::new();
+        let props = kition_doc_doc::props::CharProps { underline: Some(u), size: Some(18.0), ..Default::default() };
+        d.body = vec![kition_doc_doc::para_block(Paragraph::with_text("two words", props))];
+        let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+        let lines = display::page_display(&d, &l.pages[0], &Default::default()).into_iter().filter_map(|i| match i {
+            display::Draw::Line { stroke, width, x0, x1, .. } => Some((stroke, stroke.dashes(1.0), (width * 100.0) as i32, (x1 - x0) as i32)),
+            _ => None,
+        });
+        lines.collect::<Vec<_>>()
+    };
+    let all: Vec<_> = Underline::ALL.into_iter().filter(|u| *u != Underline::None).map(|u| (u, drawn(u))).collect();
+    for (i, (u, line)) in all.iter().enumerate() {
+        assert!(!line.is_empty(), "{u:?} is drawn");
+        for (other, theirs) in &all[..i] {
+            assert_ne!(line, theirs, "{u:?} looks like {other:?}");
+        }
+    }
+}
+
+/// The circle, square, triangle or diamond around an enclosed character holds it and does not
+/// touch it, whatever font they are drawn in.
+#[test]
+fn an_enclosing_sign_goes_around_its_character() {
+    for sign in ['○', '□', '△', '◇'] {
+        let mut d = Document::from_text("");
+        let field = InlineObject::Field {
+            instr: format!(r"EQ \o\ac({sign},蒙)"),
+            result: String::new(),
+            locked: false,
+            code_runs: Vec::new(),
+            code_fields: Vec::new(),
+        };
+        d.insert_object(&Pos::body(0, 0), field, &kition_doc_doc::props::CharProps { size: Some(18.0), ..Default::default() }).unwrap();
+        let l = lay(&d);
+        let draws = display::page_display(&d, &l.pages[0], &Default::default());
+        let outline = |word: char| {
+            let glyphs = draws.iter().find(|i| matches!(i, display::Draw::Glyphs { text, .. } if text.contains(word)));
+            let (_, paths) = glyphs.and_then(display::glyph_outlines).unwrap_or_else(|| panic!("{word} is drawn"));
+            kurbo::BezPath::from_iter(paths.iter().flat_map(|p| p.elements().iter().copied()))
+        };
+        use kurbo::Shape as _;
+        let (ring, inner) = (outline(sign), outline('蒙'));
+        // No point of the character is on the sign's own ink or outside the sign.
+        let area = ring.elements().split_inclusive(|e| matches!(e, kurbo::PathEl::ClosePath)).map(|c| kurbo::BezPath::from_vec(c.to_vec()));
+        let hole = area.min_by(|a, b| a.area().abs().total_cmp(&b.area().abs())).expect("a contour");
+        for p in inner.elements().iter().filter_map(|e| e.end_point()) {
+            assert!(hole.winding(p) != 0, "{sign}: {p:?} is outside {:?}", hole.bounding_box());
+        }
+    }
+}

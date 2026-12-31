@@ -20,7 +20,7 @@ features:
     status: partial
     paths: [crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/formats/docx/tests/fixtures.rs, crates/engine/layout/src/display.rs, crates/engine/layout/src/lib.rs]
     gap: Only plain stretched text paths are drawn (no VML text path shapes other than the plain one), the fill's opacity is shown over a white page, and picture watermarks' washout is not applied.
-    cases: [regressions/issue-vml-art-text, regressions/issue-art-text-turn]
+    cases: [regressions/issue-vml-art-text, regressions/issue-art-text-turn, regressions/issue-watermark-in-pdf]
     since: "2026-11-17"
   - id: doc.layout.section-pages
     title: Section and page breaks start their pages - no blank page for an empty section mark, no empty line after a paragraph-ending page break, and blank even or odd filler pages without headers or footers
@@ -59,13 +59,13 @@ features:
     cases: [regressions/issue-drop-cap-size-space]
     since: "2026-11-17"
   - id: doc.layout.text-outline
-    title: Text with a visible outline (w14 text effects) is drawn as outlined letters, and text with a blurred shadow, glow or reflection as ink
+    title: Text effects (w14) are drawn, an outline, a solid, gradient or empty fill, a shadow, a glow and a reflection; letters with an outline or a blurred effect are ink, the others stay text
     dimension: [fidelity]
     priority: P1
     status: partial
-    paths: [crates/formats/docx/src/read/props.rs, crates/engine/doc/src/props.rs, crates/engine/layout/src/display.rs]
-    gap: Colour modifiers in text effects (lumMod, tint, shade) and gradients beyond their first stop are not applied, and the shadow, glow, reflection and 3-D effects themselves are not drawn (their letters are only drawn as ink).
-    cases: [regressions/issue-text-outline-read, regressions/issue-text-outline-draw, regressions/issue-text-outline-warp, regressions/issue-text-blur-read, regressions/issue-text-blur-draw]
+    paths: [crates/engine/doc/src/text_look.rs, crates/formats/docx/src/read/props.rs, crates/engine/doc/src/props.rs, crates/engine/layout/src/letters.rs, crates/engine/layout/src/display.rs]
+    gap: 3-D effects, dashed outlines and an outline with a gradient (drawn in its first colour) are not drawn. Art text bent to a shape has no shadow, glow or reflection, and vertical text with upright letters neither these nor a gradient. The blur of a reflection is not drawn. No command sets the effects.
+    cases: [regressions/issue-text-outline-read, regressions/issue-text-outline-draw, regressions/issue-text-outline-warp, regressions/issue-text-blur-read, regressions/issue-text-blur-draw, regressions/issue-text-gradient-and-no-fill, regressions/issue-text-shadow-glow-reflection, regressions/issue-text-outline-in-kdoc]
     since: "2026-11-17"
   - id: doc.drawing.picture-adjust
     title: Pictures are drawn with their colour adjustments (brightness, contrast, washout, grey scale, black and white, opacity)
@@ -202,7 +202,7 @@ features:
     status: partial
     paths: [crates/engine/doc/src/para.rs, crates/engine/layout/src/eq_field.rs, crates/engine/layout/src/para.rs, crates/engine/layout/src/display.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/eq_fields.rs, crates/kdm/kdm-model/tests/eq_fields.rs]
     gap: Fractions, brackets, boxes, displacement, arrays, radicals and integrals are not yet compared with a reference; justified overstrike, Phonetic Guide alignments other than centred, line breaks between adjacent EQ fields, stacked superscripts and EQ fields nested in other fields remain incomplete.
-    cases: [regressions/issue-eq-field-code]
+    cases: [regressions/issue-eq-field-code, regressions/issue-enclosed-characters]
     since: "2026-11-17"
   - id: doc.layout.two-lines
     title: Combined text uses two editable sub-rows in one logical line
@@ -834,7 +834,7 @@ features:
     target: "Word"
     gap: File › Export… (the editor frame's export dialog) writes PDF, PNG and DOCX through the host (regressions/issue-export-through-host); Print… runs through the host's print (`file.print` answers the PDF) and has no editor case, and no case reopens an exported PDF.
     since: "2026-11-17"
-    cases: [regressions/issue-export-bytes, regressions/issue-export-kdoc-as-docx, regressions/issue-export-through-host, regressions/issue-agent-export-handoff, regressions/issue-pdf-pages-without-deletions]
+    cases: [regressions/issue-export-bytes, regressions/issue-export-kdoc-as-docx, regressions/issue-export-through-host, regressions/issue-agent-export-handoff, regressions/issue-pdf-pages-without-deletions, regressions/issue-automatic-colour-in-pdf]
   - id: doc.file.info
     title: "Properties, info, options, user name, encryption, protection, accessibility, inspection, compatibility and sharing"
     dimension: [function, security]
@@ -909,7 +909,7 @@ features:
     paths: [crates/engine/engine/src/cmd/format.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/tests_bidi.rs]
     target: "Word"
     gap: Save and reopen as .docx is proven by command for bold, italic, underline, strikethrough, size, font, highlight, superscript and colour; the feature's other commands are covered by engine tests only.
-    cases: [doc.format.character/save-reopen, regressions/issue-5, regressions/issue-theme-font-alone, regressions/issue-emptied-paragraph-font, regressions/issue-bookmark-plain-text, regressions/issue-replaced-text-format]
+    cases: [doc.format.character/save-reopen, regressions/issue-5, regressions/issue-theme-font-alone, regressions/issue-emptied-paragraph-font, regressions/issue-bookmark-plain-text, regressions/issue-replaced-text-format, regressions/issue-underline-styles]
     since: "2026-11-17"
   - id: doc.format.paragraph
     title: "Paragraph alignment, direction, indents, spacing, shading, borders, sort, pagination, tabs and outline level"
@@ -1174,8 +1174,8 @@ features:
     commands: [drawing.insert, drawing.delete, drawing.transform, drawing.format, drawing.text, drawing.reconnect, drawing.connect, drawing.group, drawing.ungroup, drawing.arrange, drawing.chart, drawing.ink, drawing.erase]
     paths: [crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/cmd/ink.rs, bindings/wasm/src/files.rs, crates/formats/docx/src/read/chart.rs, crates/formats/docx/src/read/chart_paint.rs]
     target: "Word"
-    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. A line's arrowheads are read, set and saved, but not drawn. In a .docx a pen's pressure is not kept.
-    cases: [regressions/issue-2, regressions/issue-written-run-fonts, regressions/issue-text-box-paragraph-spacing, regressions/issue-text-box-list-line-ends, regressions/issue-text-box-lists-and-arrows, doc.drawing.objects/save-reopen, regressions/issue-picture-drawn-at-a-place, regressions/issue-erase-ink-at-a-point, regressions/issue-effects-room, regressions/issue-shape-with-text-kind, regressions/issue-chart-fills-and-outlines, regressions/issue-chart-own-theme, regressions/issue-chart-trend-kinds, regressions/issue-chart-empty-title, regressions/issue-newer-chart-kept, regressions/issue-grouped-picture-id, regressions/issue-group-reserves-ids, regressions/issue-describe-large-group, regressions/issue-ungroup-unnumbered-shapes, regressions/issue-scatter-trendline-sides, regressions/issue-table-is-not-drawn, regressions/issue-insert-names-what-it-does-not-take, regressions/issue-drawing-page-named, regressions/issue-ink-page-named, regressions/issue-object-to-another-page, regressions/issue-ink-page-none-or-two, regressions/issue-object-has-room-on-its-page, regressions/issue-chart-wrap, regressions/issue-picture-rests-on-its-page]
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. In a .docx a pen's pressure is not kept.
+    cases: [regressions/issue-2, regressions/issue-written-run-fonts, regressions/issue-text-box-paragraph-spacing, regressions/issue-text-box-list-line-ends, regressions/issue-text-box-lists-and-arrows, doc.drawing.objects/save-reopen, regressions/issue-picture-drawn-at-a-place, regressions/issue-erase-ink-at-a-point, regressions/issue-effects-room, regressions/issue-shape-with-text-kind, regressions/issue-chart-fills-and-outlines, regressions/issue-chart-own-theme, regressions/issue-chart-trend-kinds, regressions/issue-chart-empty-title, regressions/issue-newer-chart-kept, regressions/issue-grouped-picture-id, regressions/issue-group-reserves-ids, regressions/issue-describe-large-group, regressions/issue-ungroup-unnumbered-shapes, regressions/issue-scatter-trendline-sides, regressions/issue-table-is-not-drawn, regressions/issue-insert-names-what-it-does-not-take, regressions/issue-drawing-page-named, regressions/issue-ink-page-named, regressions/issue-object-to-another-page, regressions/issue-ink-page-none-or-two, regressions/issue-object-has-room-on-its-page, regressions/issue-chart-wrap, regressions/issue-picture-rests-on-its-page, regressions/issue-line-direction, regressions/issue-line-arrowheads, regressions/issue-shape-faces-shaded]
     since: "2026-11-17"
   - id: doc.draw.ink-tools
     title: "Draw tab pens, highlighter and eraser"
