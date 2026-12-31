@@ -57,9 +57,10 @@ fn an_equations_colour_and_highlight_are_its_brackets_too() {
     let mut signs = String::new();
     for it in &draws {
         match it {
-            Draw::Glyphs { text, color, .. } if !matches!(text.trim(), "" | "One" | "two" | "One two") => {
+            // A maths font has the root as high as what is under it: that glyph is of no character.
+            Draw::Glyphs { text, color, glyphs, .. } if !matches!(text.trim(), "One" | "two" | "One two") && text != " " => {
                 assert_eq!(*color, red, "{text}");
-                signs.push_str(text);
+                signs.push_str(if text.is_empty() && !glyphs.is_empty() { "√" } else { text });
             }
             _ => {}
         }
