@@ -3,6 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
+import { varies } from '../scripts/engine-work.mjs'
 
 const { runs, reads } = JSON.parse(readFileSync(new URL('../engine-packs.json', import.meta.url), 'utf8'))
 const listed = new Set(Object.values(runs).flat())
@@ -16,7 +17,15 @@ const queries = found(/\bquery(?:<.*>)?\(\s*'([\w.]+)'/g)
 
 test('every member of the engine the editor calls is in the work of a pack', () => {
   assert(calls.size > 15, `the calls are found: ${[...calls]}`)
-  assert.deepEqual([...calls].filter((name) => !listed.has(name)), [])
+  // The other formats, and a paste made again: they wait for every pack.
+  assert.deepEqual([...calls].filter((name) => !listed.has(name)).sort(), ['bytesAs', 'repaste'])
+})
+
+test('what depends on what it is given or takes out is in no pack\'s work, so it waits for all of them', () => {
+  // Cut, paste, replace, a picture, a link, a dialog's many values: one recorded document does not tell what
+  // another one's need, and a person's text must not be lost to a pack that is not there.
+  for (const name of ['edit.cut', 'edit.paste', 'edit.pasteSpecial', 'edit.pasteText', 'edit.replace', 'image.insert', 'link.insert', 'bytesAs']) assert(varies.includes(name), name)
+  assert.deepEqual(varies.filter((name) => listed.has(name)), [])
 })
 
 test('what who only looks at a document has the editor call is in the first pack', () => {
@@ -37,5 +46,6 @@ test('the marks of the comments, and going to one, are in the first pack: who on
 })
 
 test('a member that is said only to read is one the work ran', () => {
-  assert.deepEqual(reads.filter((name) => !listed.has(name)), [])
+  // But for another format of the document, which waits for every pack, and holds up nothing meanwhile.
+  assert.deepEqual(reads.filter((name) => !listed.has(name)), ['bytesAs'])
 })
