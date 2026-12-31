@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2026123020
+
 - A Markdown file with formulas ($...$ and $$...$$), footnotes, task lists and quotes in quotes opens with equations,
   footnotes, check boxes and a further indent for each inner quote. They stayed as their signs. Exporting to Markdown
   writes them the same way. A formula that is not understood stays as its source.
