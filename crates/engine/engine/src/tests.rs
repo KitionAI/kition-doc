@@ -4039,7 +4039,7 @@ fn a_colour_replaces_the_gradient_of_letters() {
     let look = CharProps { text_effects: Some(format!("{glow}{}", fill("00FF00"))), ..Default::default() };
     s.doc.body = vec![kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text("letters", look))];
     run(&mut s, "edit.selectAll", json!({}));
-    run(&mut s, "format.color", json!({"color": "#0000FF"}));
+    run(&mut s, "format.color", json!({"color": {"rgb": "#0000FF"}}));
     let p = s.doc.para(StoryRef::Body, &kition_doc_doc::Path::top(0)).expect("the paragraph");
     let props = p.props_of_char(0);
     assert_eq!(props.text_effects.as_deref(), Some(glow));

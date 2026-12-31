@@ -71,8 +71,12 @@ impl Letters<'_> {
             out.push(with_alpha(self.run, 0.0));
             out.extend(path);
         } else {
-            let alpha = if paint.color.is_some() { paint.alpha } else { 0.0 };
-            out.push(with_alpha(self.run, alpha));
+            let (own, alpha) = paint.color.map_or((self.color, 0.0), |color| (color, paint.alpha));
+            let mut run = with_alpha(self.run, alpha);
+            if let Draw::Glyphs { color, .. } = &mut run {
+                *color = own;
+            }
+            out.push(run);
         }
     }
 

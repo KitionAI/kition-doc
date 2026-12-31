@@ -201,8 +201,10 @@ mod tests {
             let (shaft, heads) = with_ends(&line, 1.0, None, end(kind));
             let [head] = heads.as_slice() else { panic!("{kind:?}: one arrowhead, not {}", heads.len()) };
             let head = head.bounding_box();
-            // Its point is on the end of the line; three times two points long.
-            assert!((head.x1 - 100.0).abs() < 0.01 && (93.0..=94.01).contains(&head.x0), "{kind:?}: {head:?}");
+            // Its point is on the end of the line; three times two points long, and an open one a line's
+            // width more.
+            let long = if kind == LineEndKind::Arrow { 6.0..=7.5 } else { 5.99..=6.01 };
+            assert!((head.x1 - 100.0).abs() < 0.01 && long.contains(&head.width()), "{kind:?}: {head:?}");
             let shaft = shaft.bounding_box();
             assert!(shaft.x0 == 0.0 && shaft.x1 > head.x0 && shaft.x1 < 99.5, "{kind:?}: {shaft:?}");
         }
