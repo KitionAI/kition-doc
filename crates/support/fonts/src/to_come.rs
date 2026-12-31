@@ -22,8 +22,8 @@ use crate::fontdb::{Known, face_to_come, legacy_family, lock};
 
 /// The fonts the kit brings (`kit.json` `resources`), in the order a character is looked for in them:
 /// the kit's own, Chinese, the metric-compatible stand-ins for Office's fonts, the Japanese faces
-/// Japanese text is drawn in ([`crate::word`]), Korean, Arabic, and emoji last: that font has signs and
-/// digits too, which another one draws.
+/// Japanese text is drawn in ([`crate::word`]), Korean, Arabic, Thai, Devanagari, the signs of mathematics and
+/// every other kind, and emoji last: that font has signs and digits too, which another one draws.
 pub static PACKAGE: &[&PackagedFont] = &[
     &kition_fonts::SOURCE_SANS3_SEMIBOLD,
     &kition_fonts::SOURCE_SANS3_BOLD,
@@ -57,6 +57,11 @@ pub static PACKAGE: &[&PackagedFont] = &[
     &kition_fonts::BIZUDP_GOTHIC_REGULAR,
     &kition_fonts::NANUM_GOTHIC_REGULAR,
     &kition_fonts::NOTO_SANS_ARABIC_VARIABLE,
+    &kition_fonts::NOTO_SANS_THAI_VARIABLE,
+    &kition_fonts::NOTO_SANS_DEVANAGARI_VARIABLE,
+    &kition_fonts::NOTO_SANS_MATH_REGULAR,
+    &kition_fonts::NOTO_SANS_SYMBOLS2_REGULAR,
+    &kition_fonts::NOTO_SANS_SYMBOLS_VARIABLE,
     &kition_fonts::NOTO_COL_RV1,
 ];
 

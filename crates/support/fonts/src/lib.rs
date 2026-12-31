@@ -46,6 +46,20 @@ pub(crate) const KOREAN_FALLBACK_LOCAL_NAME: &str = "\u{b098}\u{b214}\u{ace0}\u{
 /// for has none. It has Latin letters and digits too, which another face draws.
 pub const ARABIC_FALLBACK_FAMILY: &str = "Noto Sans Arabic";
 
+/// The face (kition-resources, OFL-1.1) that draws Thai when the font a document asks for has none.
+pub const THAI_FALLBACK_FAMILY: &str = "Noto Sans Thai";
+
+/// The face (kition-resources, OFL-1.1) that draws Hindi and the other languages in Devanagari when the font a
+/// document asks for has none.
+pub const DEVANAGARI_FALLBACK_FAMILY: &str = "Noto Sans Devanagari";
+
+/// The face (kition-resources, OFL-1.1) that lends equations the signs their font lacks or has too small
+/// ([`math::signs`]), and text the signs of mathematics no other font has.
+pub const MATH_SIGNS_FAMILY: &str = "Noto Sans Math";
+
+/// The faces (kition-resources, OFL-1.1) with signs of every kind, drawn in the text's colour.
+pub const SIGNS_FAMILIES: [&str; 2] = ["Noto Sans Symbols 2", "Noto Sans Symbols"];
+
 /// The face (kition-resources, OFL-1.1) that draws emoji, in colour, and the signs no other face has.
 pub const EMOJI_FAMILY: &str = "Noto Color Emoji";
 
@@ -139,7 +153,9 @@ pub fn face_runs(text: &str, primary: FaceRef, bold: bool, italic: bool) -> Vec<
     let mut runs: Vec<(std::ops::Range<usize>, Option<FaceRef>)> = Vec::new();
     for (i, c) in text.char_indices() {
         let last = runs.last().map(|(_, face)| *face);
-        let face = if primary.covers(c) || c.is_whitespace() || c.is_control() {
+        let face = if let Some(face) = last.filter(|_| matches!(c, '\u{200C}' | '\u{200D}')) {
+            face
+        } else if primary.covers(c) || c.is_whitespace() || c.is_control() {
             None
         } else if let Some(Some(face)) = last.filter(|face| face.is_some_and(|face| face.stands_in_for(c))) {
             Some(face)

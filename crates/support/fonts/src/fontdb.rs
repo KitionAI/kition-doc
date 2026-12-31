@@ -245,19 +245,9 @@ impl FontFace {
         self.skrifa().is_some_and(|f| f.charmap().map(c).is_some())
     }
     /// May the face draw `c` in place of a font without it? Any face that has the character does,
-    /// but those there for one kind of text, which change no other character: the Korean one draws
-    /// Hangul only, the Arabic one Arabic letters, and the one with emoji no digit, letter or ideograph.
+    /// but those there for one kind of text ([`FOR_ONE_KIND`]), which change no other character.
     pub fn stands_in_for(&self, c: char) -> bool {
-        self.covers(c)
-            && if self.named(crate::KOREAN_FALLBACK_FAMILY) {
-                crate::is_hangul(c)
-            } else if self.named(crate::ARABIC_FALLBACK_FAMILY) {
-                arabic_block(c)
-            } else if self.named(crate::EMOJI_FAMILY) {
-                matches!(u32::from(c), 0x2000..=0x1_FFFF)
-            } else {
-                true
-            }
+        self.covers(c) && FOR_ONE_KIND.iter().find(|(family, _)| self.named(family)).is_none_or(|(_, draws)| draws(c))
     }
     /// Whether glyph `gid` is a picture in colours of its own, as an emoji is: its outline is empty.
     pub fn is_in_colour(&self, gid: u32) -> bool {
@@ -418,6 +408,33 @@ const SYSTEM_FALLBACKS: &[&str] = &[
 
 /// Arabic-script marks and digits (bidi classes NSM / AN): they belong with the Arabic letters
 /// around them when choosing a fallback font.
+/// The kit's faces that are there for one kind of text, and the characters they draw in place of another
+/// font: they have letters, digits or signs too that another one draws.
+const FOR_ONE_KIND: &[(&str, fn(char) -> bool)] = &[
+    (crate::KOREAN_FALLBACK_FAMILY, crate::is_hangul),
+    (crate::ARABIC_FALLBACK_FAMILY, arabic_block),
+    (crate::THAI_FALLBACK_FAMILY, |c| matches!(c, '\u{0E00}'..='\u{0E7F}')),
+    (crate::DEVANAGARI_FALLBACK_FAMILY, devanagari_block),
+    (crate::MATH_SIGNS_FAMILY, text_sign),
+    (crate::SIGNS_FAMILIES[0], text_sign),
+    (crate::SIGNS_FAMILIES[1], text_sign),
+    (crate::EMOJI_FAMILY, sign),
+];
+
+/// A sign, a picture or a letter of a math alphabet: no letter, digit or ideograph.
+fn sign(c: char) -> bool {
+    matches!(u32::from(c), 0x2000..=0x1_FFFF)
+}
+
+/// A sign in the text's colour: not one that is an emoji by itself, which has colours of its own.
+fn text_sign(c: char) -> bool {
+    sign(c) && !kition_fontbook::is_emoji(c)
+}
+
+fn devanagari_block(c: char) -> bool {
+    matches!(u32::from(c), 0x0900..=0x097F | 0x1CD0..=0x1CFF | 0xA830..=0xA83F | 0xA8E0..=0xA8FF | 0x1_1B00..=0x1_1B09)
+}
+
 fn arabic_block(c: char) -> bool {
     matches!(u32::from(c), 0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF)
 }

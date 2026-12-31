@@ -8,6 +8,11 @@
 - Code with a vertical bar in a table cell no longer adds a column to an exported Markdown table.
 - Emoji are drawn, in their colours, and Arabic, Persian and Urdu text with its letters joined, on every machine and in the
   browser: the kit brings a font for each, read once a document needs it. In a PDF they stay text.
+- Signs such as a gear or an arrowhead are drawn, in the text's colour, and Thai and Hindi with their letters, on every
+  machine and in the browser. They were boxes.
+- Every sign of an equation is drawn where no font for equations is installed: operators such as ∮ and ⊕, arrows and
+  braces over letters, double-struck letters. Brackets and roots are as tall as what is in them, big operators as
+  large as they are to be, and bold letters are bold. They were boxes, or stayed as small as a letter.
 - The check of a document says how many characters of its text no font has, and which (`doc.missing-glyph`).
 - A Word document that Office 2007, or a server program that encrypts files as it does, protected with a password opens
   with that password.

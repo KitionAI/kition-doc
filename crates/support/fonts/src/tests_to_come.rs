@@ -30,6 +30,11 @@ const FAMILIES: &[&str] = &[
     "NanumGothic",
     crate::KOREAN_FALLBACK_LOCAL_NAME,
     crate::ARABIC_FALLBACK_FAMILY,
+    crate::THAI_FALLBACK_FAMILY,
+    crate::DEVANAGARI_FALLBACK_FAMILY,
+    crate::MATH_SIGNS_FAMILY,
+    crate::SIGNS_FAMILIES[0],
+    crate::SIGNS_FAMILIES[1],
     crate::EMOJI_FAMILY,
     "Calibri",
     "No Such Font",
@@ -288,6 +293,56 @@ fn emoji_and_arabic_have_fonts_of_the_kit() {
     for text in ["\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", "\u{1f1e8}\u{1f1f3}", "1\u{fe0f}\u{20e3}"] {
         let drawn = shape(&emoji, text, &[], |c| c);
         assert_eq!(drawn.iter().filter(|glyph| emoji.is_in_colour(glyph.gid)).count(), 1, "{text:?}: {drawn:?}");
+    }
+}
+
+/// Signs that are no emoji by themselves are drawn in the text's colour, and Thai and Hindi with their
+/// letters, by fonts of the kit's own, which change no other character.
+#[test]
+fn signs_thai_and_devanagari_have_fonts_of_the_kit() {
+    let db = FontDb::from_package();
+    let latin = db.face("Source Sans 3", "Regular");
+    let family = |c: char| db.fallback_for(c, latin.id()).map(|face| face.family.clone());
+    let [signs, more_signs] = crate::SIGNS_FAMILIES;
+    for (c, of) in [
+        ('\u{27a4}', signs),                     // an arrowhead of a list
+        ('\u{2726}', signs),                     // a star with four points
+        ('\u{2699}', more_signs),                // a gear, which has an emoji form too
+        ('\u{22c5}', crate::MATH_SIGNS_FAMILY),  // a dot operator
+        ('\u{1d465}', crate::MATH_SIGNS_FAMILY), // an italic x of the math alphabets
+        ('\u{0e01}', crate::THAI_FALLBACK_FAMILY),
+        ('\u{0915}', crate::DEVANAGARI_FALLBACK_FAMILY),
+        ('\u{0964}', crate::DEVANAGARI_FALLBACK_FAMILY),
+        ('\u{1f4bb}', crate::EMOJI_FAMILY), // a computer
+    ] {
+        assert_eq!(family(c).as_deref(), Some(of), "{c:?}");
+    }
+    for (name, others) in [
+        (crate::THAI_FALLBACK_FAMILY, "A1"),
+        (crate::DEVANAGARI_FALLBACK_FAMILY, "A1"),
+        (crate::MATH_SIGNS_FAMILY, "A1\u{3b1}"),
+        (signs, "1\u{2b50}"),
+        (more_signs, "A1"),
+    ] {
+        let face = db.face(name, "Regular");
+        assert!(face.named(name) && others.chars().all(|c| !face.stands_in_for(c)), "{name}");
+    }
+    assert!(db.package_wants().is_empty(), "a lookup asks for no file");
+
+    // A word is one run, with the joiners in it.
+    let runs = crate::face_runs("\u{915}\u{94d}\u{200d}\u{937}", crate::FaceRef::of(&latin), false, false);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+
+    let Some(files) = files() else { return };
+    for (name, file, text, glyphs) in [
+        // Three letters that join in one, and a vowel sign that stands before its letter.
+        (crate::DEVANAGARI_FALLBACK_FAMILY, "noto-sans-devanagari/NotoSansDevanagari-Variable.ttf", "\u{915}\u{94d}\u{937}", 1),
+        (crate::DEVANAGARI_FALLBACK_FAMILY, "noto-sans-devanagari/NotoSansDevanagari-Variable.ttf", "\u{915}\u{93f}", 2),
+        (crate::THAI_FALLBACK_FAMILY, "noto-sans-thai/NotoSansThai-Variable.ttf", "\u{e01}\u{e49}", 2),
+    ] {
+        db.add_package_font(file, files.iter().find(|(name, _)| *name == file).unwrap().1.clone());
+        let drawn = shape(&db.face(name, "Regular"), text, &[], |c| c);
+        assert!(drawn.len() == glyphs && drawn.iter().all(|glyph| glyph.gid != 0), "{text:?}: {drawn:?}");
     }
 }
 
