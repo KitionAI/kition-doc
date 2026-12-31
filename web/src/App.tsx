@@ -22,6 +22,7 @@ import {
   type KitCanvasHandle,
   type KitCanvasView,
   type KitOwnKey,
+  type KitRunOptions,
   type Phrases,
   type RasterRect,
   type RasterView,
@@ -350,7 +351,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   // What the commands' buttons are greyed by beyond the engine's own conditions.
   const greyed = useRef<(id: string) => boolean>(() => false)
   // A run the editor does its own way first (Next Footnote with none), and what follows a run (a notice).
-  const special = useRef<(id: string, params?: Record<string, unknown>) => Promise<string | null> | null>(() => null)
+  const special = useRef<(id: string, params?: Record<string, unknown>, options?: KitRunOptions) => Promise<string | null> | null>(() => null)
   const afterRun = useRef<(id: string, answer: Promise<string | null>) => void>(() => undefined)
   const [threadCount, setThreadCount] = useState(0)
   const [commentsAvailable, setCommentsAvailable] = useState(false)
@@ -383,7 +384,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
         ownEditor.ask(id)
         return Promise.resolve(null)
       }
-      const own = special.current(id, params)
+      const own = special.current(id, params, options)
       if (own) return own
       const answer = ownEditor.run(id, params, options)
       if (ASKING.has(id)) void answer.then(() => refreshTools.current())
@@ -418,6 +419,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   const tools = useMemo(() => toolsProxy(toolsStore), [toolsStore])
   const toolOptions: Parameters<typeof EngineToolsHost>[0]['options'] = {
     initial: readOnly ? HAND_TOOL.id : 'text',
+    initialTakesText: !readOnly,
     hostTools: {},
     overlayStyle: OVERLAY_STYLE,
     drawOverlay,
@@ -741,14 +743,18 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
     }
   }, [tab, doc, change.revision, ownEditor.query])
   greyed.current = (id) => (REVIEW_OWN.comments.includes(id) && threadCount === 0) || (REVIEW_OWN.changes.includes(id) && revisions === 0)
-  special.current = (id, params) => {
+  special.current = (id, params, options) => {
     const extension = COPY_ROWS.get(id)
     if (extension) return doc ? writeCopy(extension) : Promise.resolve(null)
     // The list buttons are switches: the list every selected paragraph is in already comes off. The
     // command itself only makes the list, or takes it off with `off`.
     if (doc && LIST_SWITCHES.has(id) && params?.off === undefined) {
-      const again = doc.invoke<boolean>('listChosenAgain', id, JSON.stringify(params ?? {})).catch(() => false)
-      return again.then((off) => ownEditor.run(id, off ? { off: true } : params))
+      // Asked and run in one step of the person's input: what is typed next goes into that list.
+      const work = async () => {
+        const off = await doc.invoke<boolean>('listChosenAgain', id, JSON.stringify(params ?? {})).catch(() => false)
+        return ownEditor.run(id, off ? { off: true } : params, { ...options, inOrder: true })
+      }
+      return options?.inOrder ? work() : session.inOrder(work)
     }
     // Next Footnote, and Show Notes (which only lists them to an agent), go to the next note's
     // reference; with none in the text the caret stays, and they say so.

@@ -1,6 +1,6 @@
 // The engine comes in packs (engine-packs.json): who only looks at a document, or may comment on it, gets the
 // first alone; who edits it sees it before the others came, and what is typed and saved meanwhile is done in its
-// order once they did.
+// order once they did, also in a document others edit too.
 //   node tests/packs.mjs <chromium|webkit>
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
@@ -52,7 +52,7 @@ async function opened(query) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } })
   await page.addInitScript(() => window.localStorage.setItem('kit.doc.autosave', 'off'))
   await page.goto(`${origin}/dev.html?locale=en-US${query}`)
-  await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60_000 })
+  await page.waitForFunction(() => document.getElementById('status')?.textContent?.match(/ open in |: revision /), null, { timeout: 60_000 })
   const surface = page.frameLocator('#kit').getByTestId('kit-canvas-surface')
   const ink = () => surface.evaluate((canvas) => {
     const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
@@ -92,39 +92,67 @@ try {
   await first.page.close()
   const without = (text, typed) => (text.split(typed).length === 2 ? text.replace(typed, '') : null)
 
-  held = true
-  const editor = await opened('')
-  const { revision } = await state(editor.page)
-  await editor.page.waitForTimeout(500)
-  assert(asked.length > 0 && asked.every((pack) => pack === 'edit'), `the next pack is asked for once the page is drawn, and again while it cannot be had: ${asked}`)
-  const before = await editor.ink()
-  const box = await editor.surface.boundingBox()
-  await editor.page.mouse.click(box.x + box.width / 2, box.y + 160)
-  await editor.page.keyboard.press('Home')
-  await editor.page.keyboard.type(TYPED)
-  const { version } = await file(editor.page)
-  await until(editor.page, async () => (await state(editor.page)).dirty, 'the document is unsaved from the first letter on')
-  await editor.page.keyboard.press('ControlOrMeta+s')
-  await editor.page.keyboard.type(LATER)
-  await editor.page.waitForTimeout(500)
-  assert.equal((await state(editor.page)).revision, revision, 'nothing is typed yet')
-  assert.equal((await file(editor.page)).version, version, 'nothing is saved yet')
-  held = false
-  await until(editor.page, async () => without(await bodyText(editor.page), TYPED + LATER) === sample, 'what was typed is in the document, each letter once and in its place')
-  await until(editor.page, async () => (await editor.ink()) > before, 'what was typed is drawn')
-  await until(editor.page, async () => (await file(editor.page)).version > version, 'the save is done')
-  await until(editor.page, async () => asked.at(-1) === 'rare', 'the last pack comes after it')
-  const saved = (await file(editor.page)).bytes
-  const reader = await opened('')
-  await reader.page.evaluate(([path, bytes]) => window.devHost.open(path, new Uint8Array(bytes).buffer), [PATH, saved])
-  // A save takes what is there in its turn, which may be some of what was typed after it was asked for.
-  const whole = Array.from({ length: LATER.length + 1 }, (_, letters) => TYPED + LATER.slice(0, letters))
-  await until(reader.page, async () => {
-    const text = await bodyText(reader.page)
-    return whole.some((typed) => without(text, typed) === sample)
-  }, 'the saved file has what was typed before it was saved, and is else as it was')
-  await reader.page.close()
-  console.log(`PASS ${which}: what is typed and saved before a pack came is done once it did`)
+  // Alone, and in a document others edit too, whose host lends each paragraph to one person at a time.
+  for (const [query, how] of [['', ''], ['&presence=1&leases=1&kdm-state=1&live=1', ', with leases']]) {
+    held = true
+    const editor = await opened(query)
+    const { revision } = await state(editor.page)
+    await editor.page.waitForTimeout(500)
+    assert(asked.length > 0 && asked.every((pack) => pack === 'edit'), `the next pack is asked for once the page is drawn, and again while it cannot be had: ${asked}`)
+    const before = await editor.ink()
+    const box = await editor.surface.boundingBox()
+    await editor.page.mouse.click(box.x + box.width / 2, box.y + 160)
+    await editor.page.keyboard.press('Home')
+    await editor.page.keyboard.type(TYPED)
+    const { version } = await file(editor.page)
+    await until(editor.page, async () => (await state(editor.page)).dirty, 'the document is unsaved from the first letter on')
+    await editor.page.keyboard.press('ControlOrMeta+s')
+    await editor.page.keyboard.type(LATER)
+    await editor.page.waitForTimeout(500)
+    assert.equal((await state(editor.page)).revision, revision, 'nothing is typed yet')
+    assert.equal((await file(editor.page)).version, version, 'nothing is saved yet')
+    held = false
+    await until(editor.page, async () => without(await bodyText(editor.page), TYPED + LATER) === sample, 'what was typed is in the document, each letter once and in its place')
+    await until(editor.page, async () => (await editor.ink()) > before, 'what was typed is drawn')
+    await until(editor.page, async () => (await file(editor.page)).version > version, 'the save is done')
+    await until(editor.page, async () => asked.at(-1) === 'rare', 'the last pack comes after it')
+    const saved = (await file(editor.page)).bytes
+    const reader = await opened('')
+    await reader.page.evaluate(([path, bytes]) => window.devHost.open(path, new Uint8Array(bytes).buffer), [PATH, saved])
+    // A save takes what is there in its turn, which may be some of what was typed after it was asked for.
+    const whole = Array.from({ length: LATER.length + 1 }, (_, letters) => TYPED + LATER.slice(0, letters))
+    await until(reader.page, async () => {
+      const text = await bodyText(reader.page)
+      return whole.some((typed) => without(text, typed) === sample)
+    }, 'the saved file has what was typed before it was saved, and is else as it was')
+    await reader.page.close()
+    await editor.page.close()
+
+    // A list button acts on the text there when it is pressed, and what an input method wrote is typed once.
+    held = true
+    const list = await opened(query)
+    const place = await list.surface.boundingBox()
+    await list.page.mouse.click(place.x + place.width / 2, place.y + 160)
+    await list.page.keyboard.press('End')
+    await list.page.keyboard.press('Enter')
+    const kit = list.page.frameLocator('#kit')
+    await kit.getByTestId('doc-bullets').first().click()
+    await kit.getByTestId('doc-cmd-paragraph.bullets').first().click()
+    await list.page.waitForTimeout(200)
+    await list.page.keyboard.insertText('\u4f60\u597d')
+    await list.page.keyboard.press('Enter')
+    await list.page.keyboard.type('Two')
+    await list.page.waitForTimeout(300)
+    assert.equal((await state(list.page)).revision, revision, 'none of it is done yet')
+    held = false
+    const items = () => list.page.evaluate(async () => {
+      const { completed } = await window.devHost.connection().ai.run([{ command: 'file.inspect', params: {} }], false, { origin: 'system' })
+      return completed[0].result.blocks.slice(2, 4).map(({ text, list }) => [text, list != null])
+    })
+    await until(list.page, async () => JSON.stringify(await items()) === JSON.stringify([['\u4f60\u597d', true], ['Two', true]]), 'both lines are in the list')
+    await list.page.close()
+    console.log(`PASS ${which}: what is typed and saved before a pack came is done once it did, a list and an input method's text too${how}`)
+  }
 } finally {
   await browser.close()
   await server.close()

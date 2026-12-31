@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { colourOf, kitLeases, withObjectLease, type HostConnection, type KitEngine, type KitSession, type Strings } from '@kition/base/editor'
+import { aroundTool, colourOf, kitLeases, withObjectLease, type HostConnection, type KitEngine, type KitSession, type Strings } from '@kition/base/editor'
 import { KitRpcError } from '@kition/base/protocol'
 import type { DocInfo } from './doc'
 import { agentCommandScopes, leaseDispatch, type LeaseKit } from './leaseDispatch'
@@ -50,5 +50,7 @@ export function useDocLeases(host: HostConnection, session: Session, t: Strings)
     [host, doc, coordinated, run, tool, inOrder, t],
   )
   useEffect(() => () => dispatch?.release(), [dispatch])
-  return dispatch ? { ...session, run: dispatch.run, tool: dispatch.tool } : session
+  // Commands and saves come after what is still to be sent through the leased tool, too.
+  const leased = useMemo(() => dispatch && aroundTool(tool, dispatch.tool), [dispatch, tool])
+  return dispatch && leased ? { ...session, run: dispatch.run, tool: leased } : session
 }

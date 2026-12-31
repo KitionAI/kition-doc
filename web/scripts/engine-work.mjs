@@ -25,8 +25,8 @@ export const reads = ['agentCommandScopes', 'assetBytes', 'assets', 'bytesAs', '
 
 /** What each work must have done on some document, or the list would leave out a whole part of it unseen. */
 export const must = {
-  core: ['caret.set', 'comment.list', 'commandScopes', 'edit.copy', 'edit.find', 'exportLive', 'exportLiveBatch', 'file.properties', 'format.state', 'objectPlaces', 'pointerScopes', 'queries', 'receiveLive', 'reconcileComments', 'renderArea', 'restoreEditorState', 'startLive', 'toolState', 'view.zoom'],
-  edit: ['acceptLive', 'agentCommandScopes', 'blobsSince', 'bytesAs', 'comment.add', 'edit.paste', 'edit.redo', 'edit.undo', 'exportChanges', 'format.bold', 'markSaved', 'pointer', 'receiveLive', 'save', 'saveDropped', 'snapshot', 'table.insert', 'takeBackStep', 'toolKey', 'toolPreedit', 'toolText', 'typeKeys', 'undo'],
+  core: ['addAsset', 'assetBytes', 'caret.set', 'comment.list', 'commandScopes', 'edit.copy', 'edit.find', 'exportLive', 'exportLiveBatch', 'file.properties', 'format.state', 'lacking', 'objectPlaces', 'pointerScopes', 'queries', 'receiveLive', 'reconcileComments', 'renderArea', 'restoreEditorState', 'startLive', 'toolState', 'view.zoom'],
+  edit: ['acceptLive', 'addAsset', 'agentCommandScopes', 'assetBytes', 'blobsSince', 'bytesAs', 'comment.add', 'edit.paste', 'edit.redo', 'edit.undo', 'exportChanges', 'format.bold', 'listChosenAgain', 'markSaved', 'pointer', 'receiveLive', 'repaste', 'save', 'saveDropped', 'snapshot', 'table.insert', 'takeBackStep', 'toolKey', 'toolPreedit', 'toolText', 'typeKeys', 'undo'],
 }
 
 /** The file of the kit's resources the engine asks for; empty where it is not there. */
@@ -137,7 +137,17 @@ function open(sdk, name, bytes, ran, role, stored) {
   return doc
 }
 
-/** What is kept beside the document's file, and what another person then typed, made by an engine that is not recorded. */
+/** Keeps the document's pictures in the host's store and gives the engine those it lacks, as the editor does when a document opens (assets.ts); `had` are the host's. */
+function pictures(doc, had) {
+  const wanted = may(() => JSON.parse(doc.wantedAssets())) ?? []
+  // Those the host has not got either are said, to who only looks too.
+  for (const of of [undefined, JSON.stringify(wanted)]) may(() => doc.lacking('[]', false, of))
+  for (const ref of wanted) if (had.has(ref)) may(() => doc.addAsset(ref, had.get(ref)))
+  if (wanted.length) look(doc, 0)
+  for (const { ref } of may(() => JSON.parse(doc.assets())) ?? []) may(() => doc.assetBytes(ref))
+}
+
+/** What is kept beside the document's file, the document in Kition's own format, which only names its pictures, and what another person then typed, made by an engine that is not recorded. */
 async function kept(another, name, bytes) {
   const { DocDocument } = await another()
   const doc = DocDocument.openWithPassword(name, bytes)
@@ -145,6 +155,8 @@ async function kept(another, name, bytes) {
   const answer = JSON.parse(doc.execute('comment.list', '{}'))
   const threads = Array.isArray(answer) ? answer : answer.threads
   const stored = { snapshot: doc.snapshot(), blobs: doc.blobs(), comments: JSON.stringify({ format: 'kition-comments/1', role: 'mirror', file: { sha256: '0'.repeat(64) }, threads }) }
+  const named = may(() => doc.bytesAs('a.kdoc'))
+  const had = new Map(JSON.parse(doc.assets()).map(({ ref }) => [ref, doc.assetBytes(ref)]).filter(([, bytes]) => bytes.length))
   doc.startLive(0n)
   run(doc, 'caret.docStart')
   // A protected document takes no typing: then there is only what is stored.
@@ -152,7 +164,7 @@ async function kept(another, name, bytes) {
   run(doc, 'text.newParagraph')
   // Where their caret stands, as the others are told of it.
   const [carets] = may(() => JSON.parse(doc.queries(JSON.stringify([['presence.caret', {}]])))) ?? []
-  return { ...stored, typed: doc.exportLive(), carets }
+  return { ...stored, named, had, typed: doc.exportLive(), carets }
 }
 
 /** Takes in what another person typed, as the worker does, and shows where they are. */
@@ -250,12 +262,27 @@ export async function core(sdk, name, bytes, ran, another) {
   const stored = await kept(another, name, bytes)
   const again = open(sdk, name, bytes, ran, 'view', stored)
   look(again, 0)
+  pictures(again, stored.had)
   may(() => again.startLive(0n))
   may(() => again.exportLive())
   may(() => again.exportLiveBatch())
   receive(again, stored, 1n)
   state(again)
   scopes(again)
+  // In Kition's own format, alone and with what is kept beside it.
+  if (!stored.named) return
+  for (const beside of [undefined, stored]) {
+    const own = open(sdk, 'a.kdoc', stored.named, ran, 'view', beside)
+    look(own, 0)
+    pictures(own, stored.had)
+    look(own, 700)
+    may(() => own.startLive(0n))
+    receive(own, stored, 1n)
+    run(own, 'edit.selectAll')
+    state(own)
+    run(own, 'edit.copy')
+    look(own, 0)
+  }
 }
 
 /** What the editor takes after an edit: the changes since `since` for the others and for what is kept. */
@@ -266,6 +293,8 @@ function follow(doc, since) {
 }
 
 const KEYS = ['text.newParagraph', 'text.tab', 'text.backspace', 'text.lineBreak', 'caret.left', 'caret.right', 'caret.up', 'caret.down', 'caret.home', 'caret.end', 'caret.wordLeft', 'select.word', 'format.bold', 'format.italic', 'format.underline', 'format.strikethrough', 'format.superscript', 'format.increaseFontSize', 'format.decreaseFontSize', 'select.paragraph', 'format.alignCenter', 'format.alignLeft', 'format.justify', 'paragraph.bullets', 'paragraph.numbering', 'paragraph.indent', 'paragraph.outdent', 'paragraph.heading1', 'paragraph.normal', 'format.clear', 'edit.copy', 'caret.docEnd', 'edit.paste', 'edit.undo', 'edit.redo', 'caret.docStart', 'edit.selectAll', 'select.collapse', 'page.insertBreak']
+/** The list buttons, which first ask whether the list is there already; pasted again another way. */
+const LISTS = ['paragraph.bullets', 'paragraph.numbering', 'paragraph.multilevel']
 /** The other formats of Doc, but for PDF: its writer is large, and few export one while a document opens. */
 const FORMATS = ['docx', 'kdoc', 'png', 'md', 'txt', 'html', 'rtf', 'odt', 'tex']
 const SMALL = { 'a.html': '<h1>Title</h1><p>Text <b>bold</b></p><ul><li>one</li></ul>', 'a.md': '# Title\n\nText **bold**\n\n- one\n', 'a.txt': 'one\ntwo\n', 'a.rtf': '{\\rtf1\\ansi Text \\b bold\\b0\\par}' }
@@ -301,6 +330,9 @@ export async function edit(sdk, name, bytes, ran, another) {
     if (index % 8 === 0) since = follow(doc, since)
   }
   state(doc)
+  for (const list of LISTS) for (let time = 0; time < 2; time++) run(doc, list, may(() => doc.listChosenAgain(list, '{}')) ? { off: true } : {})
+  run(doc, 'edit.paste', { text: 'pasted' })
+  for (const command of ['edit.pasteText', 'edit.pasteMerge', 'edit.paste']) may(() => doc.repaste(command, JSON.stringify({ text: 'pasted' })))
   run(doc, 'format.fontSize', { fontSize: 18 })
   run(doc, 'format.fontName', { fontFamily: 'Arial' })
   run(doc, 'format.color', { color: { rgb: '#C00000' } })
@@ -335,6 +367,7 @@ export async function edit(sdk, name, bytes, ran, another) {
   const stored = await kept(another, name, bytes)
   const again = open(sdk, name, bytes, ran, 'edit', stored)
   look(again, 0)
+  pictures(again, stored.had)
   pointer(again, 'down', 300, 200, 1)
   pointer(again, 'drag', 420, 260)
   state(again)
@@ -372,6 +405,22 @@ export async function edit(sdk, name, bytes, ran, another) {
   may(() => commenter.undo())
   may(() => commenter.redo())
   follow(commenter, since)
+  // In Kition's own format, which a save writes again.
+  if (stored.named) {
+    const own = open(sdk, 'a.kdoc', stored.named, ran, 'edit', stored)
+    pictures(own, stored.had)
+    may(() => own.selectTool('text', 1))
+    may(() => own.startLive(0n))
+    since = follow(own)
+    run(own, 'caret.docEnd')
+    may(() => own.typeKeys('x'))
+    run(own, 'format.bold')
+    follow(own, since)
+    look(own, 0)
+    may(() => own.save('a.kdoc'))
+    may(() => own.markSaved())
+    run(own, 'edit.undo')
+  }
   // Another person types in the same document meanwhile.
   const shared = open(sdk, name, bytes, ran, 'edit', stored)
   look(shared, 0)
