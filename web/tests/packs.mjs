@@ -27,12 +27,13 @@ const server = await createServer({ configFile: new URL('../vite.config.ts', imp
 await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await (which === 'webkit' ? webkit : chromium).launch()
-const status = (page) => page.locator('#status').textContent()
 const PATH = 'Sample.docx'
 const file = (page) => page.evaluate((path) => {
   const { version, bytes } = window.devHost.files.get(path)
   return { version, bytes: [...new Uint8Array(bytes)] }
 }, PATH)
+/** What the editor says of its document: how often it changed, and whether that is saved. */
+const state = (page) => page.evaluate(() => window.devHost.connection().state())
 const bodyText = (page) => page.evaluate(async () => {
   const { completed } = await window.devHost.connection().ai.run([{ command: 'file.inspect', params: {} }], false, { origin: 'system' })
   return completed[0].result.blocks.map((block) => block.text).join('\n')
@@ -83,35 +84,45 @@ try {
     console.log(`PASS ${which}: a ${role} reads only the first pack`)
   }
 
+  // Every letter once and in its place, and nothing else other: the text without them is the sample's.
+  const TYPED = 'Quick 1 brown 2 fox'
+  const LATER = ' later'
+  const first = await opened('')
+  const sample = await bodyText(first.page)
+  await first.page.close()
+  const without = (text, typed) => (text.split(typed).length === 2 ? text.replace(typed, '') : null)
+
   held = true
   const editor = await opened('')
+  const { revision } = await state(editor.page)
   await editor.page.waitForTimeout(500)
   assert(asked.length > 0 && asked.every((pack) => pack === 'edit'), `the next pack is asked for once the page is drawn, and again while it cannot be had: ${asked}`)
   const before = await editor.ink()
   const box = await editor.surface.boundingBox()
   await editor.page.mouse.click(box.x + box.width / 2, box.y + 160)
   await editor.page.keyboard.press('Home')
-  await editor.page.keyboard.type('Quick 1 brown 2 fox')
+  await editor.page.keyboard.type(TYPED)
   const { version } = await file(editor.page)
-  await until(editor.page, async () => (await status(editor.page)).includes('unsaved'), 'the document is unsaved from the first letter on')
+  await until(editor.page, async () => (await state(editor.page)).dirty, 'the document is unsaved from the first letter on')
   await editor.page.keyboard.press('ControlOrMeta+s')
-  await editor.page.keyboard.type(' later')
+  await editor.page.keyboard.type(LATER)
   await editor.page.waitForTimeout(500)
-  assert(!/revision [1-9]/.test(await status(editor.page)), 'nothing is typed yet')
+  assert.equal((await state(editor.page)).revision, revision, 'nothing is typed yet')
   assert.equal((await file(editor.page)).version, version, 'nothing is saved yet')
   held = false
-  await until(editor.page, async () => (await bodyText(editor.page)).includes('Quick 1 brown 2 fox later'), 'what was typed is in the document, each letter once and in its place')
+  await until(editor.page, async () => without(await bodyText(editor.page), TYPED + LATER) === sample, 'what was typed is in the document, each letter once and in its place')
   await until(editor.page, async () => (await editor.ink()) > before, 'what was typed is drawn')
   await until(editor.page, async () => (await file(editor.page)).version > version, 'the save is done')
   await until(editor.page, async () => asked.at(-1) === 'rare', 'the last pack comes after it')
   const saved = (await file(editor.page)).bytes
   const reader = await opened('')
   await reader.page.evaluate(([path, bytes]) => window.devHost.open(path, new Uint8Array(bytes).buffer), [PATH, saved])
-  const line = async (page) => (await bodyText(page)).split('\n').find((text) => text.includes('Quick 1'))
-  await until(reader.page, async () => Boolean(await line(reader.page)), 'the saved file has what was typed before it was saved')
   // A save takes what is there in its turn, which may be some of what was typed after it was asked for.
-  const [kept, typed] = [await line(reader.page), await line(editor.page)]
-  assert([' later', ' late', ' lat', ' la', ' l', ' ', ''].some((later) => kept === typed.replace(' later', later)), `and nothing else is other in it: ${kept}`)
+  const whole = Array.from({ length: LATER.length + 1 }, (_, letters) => TYPED + LATER.slice(0, letters))
+  await until(reader.page, async () => {
+    const text = await bodyText(reader.page)
+    return whole.some((typed) => without(text, typed) === sample)
+  }, 'the saved file has what was typed before it was saved, and is else as it was')
   await reader.page.close()
   console.log(`PASS ${which}: what is typed and saved before a pack came is done once it did`)
 } finally {
