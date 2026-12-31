@@ -709,3 +709,19 @@ fn a_field_over_paragraphs_in_a_note_stops_the_merge() {
     s.run("mailMerge.finish", &json!({})).unwrap();
     assert_eq!(letters(&s.doc), [["Dear Ada"]]);
 }
+
+/// `mailMerge.rules` inserts the rules that it names, and refuses any other.
+#[test]
+fn a_rule_that_is_not_known_is_not_inserted() {
+    let mut s = Session::new(Document::from_text("Letter"));
+    for rule in ["NEXTIF", "nextif", "SET"] {
+        let before = s.doc.clone();
+        let err = s.run("mailMerge.rules", &json!({"rule": rule, "field": "Name", "value": "X"})).unwrap_err().to_string();
+        assert!(err.contains("`rule` is IF, SKIPIF, NEXT or MERGEREC"), "{err}");
+        assert_eq!((&s.doc, s.undo_depth()), (&before, 0), "{rule}");
+    }
+    for (rule, code) in [(" next ", "NEXT"), ("MERGEREC", "MERGEREC")] {
+        s.run("mailMerge.rules", &json!({ "rule": rule })).unwrap();
+        assert!(s.doc.any_object(|o| matches!(o, InlineObject::Field { instr, .. } if instr.trim() == code)), "{rule}");
+    }
+}

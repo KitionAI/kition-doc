@@ -77,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
             insert_field(s, "GREETINGLINE", "«GreetingLine»")
         }),
         CommandSpec::new("mailMerge.rules", "Rules", "Mailings › Write & Insert Fields", |s, v| {
-            let rule = p::str(v, "rule").unwrap_or("NEXT").to_ascii_uppercase();
+            let rule = p::str(v, "rule").unwrap_or("NEXT").trim().to_ascii_uppercase();
             let instr = match rule.as_str() {
                 "IF" | "SKIPIF" => {
                     let field = quote(p::str(v, "field").unwrap_or("Field"));
@@ -88,8 +88,8 @@ pub fn specs() -> Vec<CommandSpec> {
                     }
                     code
                 }
-                "MERGEREC" => "MERGEREC".into(),
-                _ => "NEXT".into(),
+                "NEXT" | "MERGEREC" => rule,
+                _ => return Err(CmdError::Params(format!("mailMerge.rules: `rule` is IF, SKIPIF, NEXT or MERGEREC; got `{rule}`"))),
             };
             insert_field(s, &instr, "")
         })

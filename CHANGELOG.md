@@ -22,6 +22,7 @@
   It also stops when the values for these fields take more than 256 MiB. What is deleted or hidden there stays as it is. In
   a letter with a SKIPIF rule, the merge is what compares and measures the values of the recipients. Comments on a field
   stay in the letters when its value is empty.
+- `mailMerge.rules` takes IF, SKIPIF, NEXT and MERGEREC, and refuses any other rule.
 
 ## 0.2.2026123020
 
