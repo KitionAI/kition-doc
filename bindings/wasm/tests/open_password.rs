@@ -49,6 +49,15 @@ fn a_file_asks_for_its_password_and_opens_with_it() {
     assert_eq!(text(&mut opened(&file)), "Kept to ourselves.");
 }
 
+/// Office 2007 and many server programs encrypt a file in an older way. This one was made without
+/// Kition; saved again, it is under the same password.
+#[test]
+fn a_file_encrypted_as_office_2007_does_opens_with_its_password() {
+    let file = include_bytes!("../../../cases/regressions/issue-office-2007-password/input/office-2007.docx");
+    check_password::<DocDocument>(NAME, file, PASSWORD).unwrap();
+    assert_eq!(text(&mut opened(file)), "Kept since 2007.");
+}
+
 #[test]
 fn a_file_without_a_password_opens_with_any() {
     let mut doc = DocDocument::create(NAME, 0, 0).unwrap();

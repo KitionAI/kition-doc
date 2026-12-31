@@ -5,6 +5,7 @@ use kition_doc_doc::Document;
 use crate::opened::Opened;
 
 pub use kition_doc_docx::MAX_FIELD_DEPTH;
+pub use kition_office_core::encryption::Password;
 
 /// Formats Kition Doc opens.
 pub const OPEN_EXTS: &[&str] = &[
@@ -38,32 +39,6 @@ fn ext_of(name: &str) -> String {
 /// Is `ext` one of Word's package formats (.docx/.docm/.dotx/.dotm), which save without loss?
 pub fn is_word_package(ext: &str) -> bool {
     kition_doc_docx::Flavor::from_ext(ext).is_some()
-}
-
-/// A document password: wiped from memory when dropped, never printed (`Debug` shows `***`).
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct Password(zeroize::Zeroizing<String>);
-
-impl Password {
-    pub fn new(s: &str) -> Password {
-        Password(zeroize::Zeroizing::new(s.to_string()))
-    }
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-    /// The text, for a password box to edit in place.
-    pub fn as_mut_string(&mut self) -> &mut String {
-        &mut self.0
-    }
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-impl std::fmt::Debug for Password {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Password(***)")
-    }
 }
 
 /// Does this open error mean the file is password-protected and no password was given?
@@ -135,7 +110,7 @@ pub fn open_file(name: &str, bytes: &[u8], password: Option<&str>) -> Result<Ope
 }
 
 /// [`open_bytes`] for a file that may be password-protected: a Word document encrypted with a
-/// password ([MS-OFFCRYPTO] agile encryption) is decrypted with `password` first. Also says
+/// password (as Office 2007 or a later one does it) is decrypted with `password` first. Also says
 /// whether the file was encrypted. Without the password needed the error satisfies
 /// [`needs_password`]; with a wrong one, [`wrong_password`].
 pub fn open_bytes_with(name: &str, bytes: &[u8], password: Option<&str>) -> Result<(Document, bool), String> {
