@@ -20,13 +20,16 @@ export const whole = {
   edit: ['kition_doc_docx::', 'as core::clone::Clone>::clone', 'as core::cmp::PartialEq>::eq', 'core::ptr::drop_glue', 'btree::node', 'smallsort', '<str>::replace'],
 }
 
-/** The members the editor calls that only answer what there is: what comes after one does not wait for it, and it leaves the document saved. */
-export const reads = ['agentCommandScopes', 'assetBytes', 'assets', 'bytesAs', 'commandScopes', 'flattened', 'headings', 'inputScopes', 'lacking', 'listChosenAgain', 'objectPlaces', 'pointerScopes', 'queries', 'tool', 'toolState', 'tools', 'unreadParts', 'wantedAssets']
+/** The members the editor calls, and the commands it queries, that only answer what there is: what comes after one does not wait for it, and it leaves the document saved. */
+export const reads = [
+  ...['agentCommandScopes', 'assetBytes', 'assets', 'bytesAs', 'commandScopes', 'flattened', 'headings', 'inputScopes', 'lacking', 'listChosenAgain', 'objectPlaces', 'pointerScopes', 'queries', 'tool', 'toolState', 'tools', 'unreadParts', 'wantedAssets'],
+  ...['arrange.selectionPane', 'change.list', 'comment.anchor', 'comment.list', 'comment.locate', 'file.paragraph', 'file.selection', 'file.wordCount', 'font.list', 'format.state'],
+]
 
 /** What each work must have done on some document, or the list would leave out a whole part of it unseen. */
 export const must = {
-  core: ['addAsset', 'assetBytes', 'caret.set', 'comment.list', 'commandScopes', 'edit.copy', 'edit.find', 'exportLive', 'exportLiveBatch', 'file.properties', 'format.state', 'lacking', 'objectPlaces', 'pointerScopes', 'queries', 'receiveLive', 'reconcileComments', 'renderArea', 'restoreEditorState', 'startLive', 'toolState', 'view.zoom'],
-  edit: ['acceptLive', 'addAsset', 'agentCommandScopes', 'assetBytes', 'blobsSince', 'bytesAs', 'comment.add', 'edit.paste', 'edit.redo', 'edit.undo', 'exportChanges', 'format.bold', 'listChosenAgain', 'markSaved', 'pointer', 'receiveLive', 'repaste', 'save', 'saveDropped', 'snapshot', 'table.insert', 'takeBackStep', 'toolKey', 'toolPreedit', 'toolText', 'typeKeys', 'undo'],
+  core: ['addAsset', 'assetBytes', 'caret.set', 'comment.goto', 'comment.list', 'comment.locate', 'commandScopes', 'edit.copy', 'edit.find', 'exportLive', 'exportLiveBatch', 'file.properties', 'format.state', 'lacking', 'objectPlaces', 'pointerScopes', 'queries', 'receiveLive', 'reconcileComments', 'renderArea', 'restoreEditorState', 'startLive', 'toolState', 'view.zoom'],
+  edit: ['acceptLive', 'addAsset', 'agentCommandScopes', 'assetBytes', 'blobsSince', 'bytesAs', 'comment.add', 'comment.locate', 'comment.reply', 'comment.resolve', 'edit.cut', 'edit.paste', 'edit.pasteSpecial', 'edit.pasteText', 'edit.redo', 'edit.replace', 'edit.undo', 'exportChanges', 'font.list', 'format.bold', 'image.insert', 'listChosenAgain', 'markSaved', 'pointer', 'receiveLive', 'repaste', 'save', 'saveDropped', 'snapshot', 'table.insert', 'takeBackStep', 'toolKey', 'toolPreedit', 'toolText', 'typeKeys', 'undo'],
 }
 
 /** The file of the kit's resources the engine asks for; empty where it is not there. */
@@ -147,6 +150,20 @@ function pictures(doc, had) {
   for (const { ref } of may(() => JSON.parse(doc.assets())) ?? []) may(() => doc.assetBytes(ref))
 }
 
+/** Shows where the open comments are and goes to one, as the editor marks them and a click on one does; answers their ids. */
+function comments(doc) {
+  const threads = JSON.parse(run(doc, 'comment.list') ?? '[]')
+  const open = threads.filter(({ resolved, anchor }) => !resolved && anchor)
+  if (!open.length) return []
+  run(doc, 'comment.locate', { anchors: open.map(({ anchor }) => anchor) })
+  for (const { id } of open.slice(0, 2)) run(doc, 'comment.goto', { id })
+  run(doc, 'comment.next')
+  run(doc, 'comment.anchor')
+  state(doc)
+  look(doc, 0)
+  return open.map(({ id }) => id)
+}
+
 /** What is kept beside the document's file, the document in Kition's own format, which only names its pictures, and what another person then typed, made by an engine that is not recorded. */
 async function kept(another, name, bytes) {
   const { DocDocument } = await another()
@@ -156,6 +173,12 @@ async function kept(another, name, bytes) {
   const threads = Array.isArray(answer) ? answer : answer.threads
   const stored = { snapshot: doc.snapshot(), blobs: doc.blobs(), comments: JSON.stringify({ format: 'kition-comments/1', role: 'mirror', file: { sha256: '0'.repeat(64) }, threads }) }
   const named = may(() => doc.bytesAs('a.kdoc'))
+  // The same with a comment in its text; a protected one takes none.
+  const remarked = DocDocument.openWithPassword(name, bytes)
+  remarked.version()
+  may(() => remarked.setCommentIdentity('you', 'You'))
+  run(remarked, 'select.word')
+  const noted = run(remarked, 'comment.add', { body: 'note' }) && may(() => remarked.bytesAs(name))
   const had = new Map(JSON.parse(doc.assets()).map(({ ref }) => [ref, doc.assetBytes(ref)]).filter(([, bytes]) => bytes.length))
   doc.startLive(0n)
   run(doc, 'caret.docStart')
@@ -164,7 +187,7 @@ async function kept(another, name, bytes) {
   run(doc, 'text.newParagraph')
   // Where their caret stands, as the others are told of it.
   const [carets] = may(() => JSON.parse(doc.queries(JSON.stringify([['presence.caret', {}]])))) ?? []
-  return { ...stored, named, had, typed: doc.exportLive(), carets }
+  return { ...stored, named, noted, had, typed: doc.exportLive(), carets }
 }
 
 /** Takes in what another person typed, as the worker does, and shows where they are. */
@@ -269,6 +292,12 @@ export async function core(sdk, name, bytes, ran, another) {
   receive(again, stored, 1n)
   state(again)
   scopes(again)
+  // With a comment in it, for who reads it and who may write one.
+  if (stored.noted) for (const role of ['view', 'comment']) {
+    const noted = open(sdk, name, stored.noted, ran, role)
+    look(noted, 0)
+    comments(noted)
+  }
   // In Kition's own format, alone and with what is kept beside it.
   if (!stored.named) return
   for (const beside of [undefined, stored]) {
@@ -298,6 +327,28 @@ const LISTS = ['paragraph.bullets', 'paragraph.numbering', 'paragraph.multilevel
 /** The other formats of Doc, but for PDF: its writer is large, and few export one while a document opens. */
 const FORMATS = ['docx', 'kdoc', 'png', 'md', 'txt', 'html', 'rtf', 'odt', 'tex']
 const SMALL = { 'a.html': '<h1>Title</h1><p>Text <b>bold</b></p><ul><li>one</li></ul>', 'a.md': '# Title\n\nText **bold**\n\n- one\n', 'a.txt': 'one\ntwo\n', 'a.rtf': '{\\rtf1\\ansi Text \\b bold\\b0\\par}' }
+
+/** A picture of one point. */
+const PICTURE = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+/** What a person does from the clipboard, the Home and Insert tabs and the right-click menu every day. */
+function everyday(doc) {
+  const word = () => (run(doc, 'caret.docStart'), run(doc, 'select.word'))
+  for (const [command, params] of [['edit.pasteText', { text: 'plain\ntext' }], ['edit.pasteMerge', { text: 'merged' }], ['edit.pasteSpecial', { as: 'html', html: SMALL['a.html'], text: 'Title' }]]) run(doc, command, params)
+  word()
+  for (const [command, params] of [['format.alignRight', {}], ['format.subscript', {}], ['format.changeCase', { mode: 'upper' }], ['format.set', { props: { bold: true } }], ['paragraph.set', { props: { spaceAfter: 6 } }], ['paragraph.style', { style: 'Normal' }], ['paragraph.spacing', { before: 6, after: 6 }], ['paragraph.listLevel', { level: 1 }], ['edit.formatPainter', {}], ['edit.replace', { text: 'the', replacement: 'a' }], ['font.list', {}], ['spelling.suggestions', {}], ['arrange.selectionPane', {}]]) run(doc, command, params)
+  const at = JSON.parse(run(doc, 'file.selection') ?? 'null')?.focus
+  if (at?.path) run(doc, 'file.paragraph', { path: at.path, ...(at.story === undefined ? {} : { story: at.story }) })
+  word()
+  run(doc, 'edit.cut')
+  run(doc, 'image.insert', { data: PICTURE })
+  run(doc, 'image.size', { width: 40, height: 40 })
+  look(doc, 0)
+  run(doc, 'caret.docStart')
+  run(doc, 'table.insert', { rows: 3, columns: 3 })
+  for (const command of ['table.properties', 'table.insertRowAbove', 'table.insertColumnLeft', 'table.insertColumnRight', 'table.selectRow', 'table.merge', 'edit.undo', 'table.deleteColumn', 'table.deleteRow', 'table.deleteTable']) run(doc, command)
+  look(doc, 0)
+}
 
 export async function edit(sdk, name, bytes, ran, another) {
   const doc = open(sdk, name, bytes, ran, 'edit')
@@ -333,6 +384,7 @@ export async function edit(sdk, name, bytes, ran, another) {
   for (const list of LISTS) for (let time = 0; time < 2; time++) run(doc, list, may(() => doc.listChosenAgain(list, '{}')) ? { off: true } : {})
   run(doc, 'edit.paste', { text: 'pasted' })
   for (const command of ['edit.pasteText', 'edit.pasteMerge', 'edit.paste']) may(() => doc.repaste(command, JSON.stringify({ text: 'pasted' })))
+  everyday(doc)
   run(doc, 'format.fontSize', { fontSize: 18 })
   run(doc, 'format.fontName', { fontFamily: 'Arial' })
   run(doc, 'format.color', { color: { rgb: '#C00000' } })
@@ -344,7 +396,11 @@ export async function edit(sdk, name, bytes, ran, another) {
   run(doc, 'table.insertRowBelow')
   run(doc, 'link.insert', { url: 'https://example.com', text: 'link' })
   run(doc, 'comment.add', { body: 'note' })
-  run(doc, 'comment.list')
+  for (const id of comments(doc).slice(0, 1)) {
+    run(doc, 'comment.reply', { id, body: 'yes' })
+    run(doc, 'comment.resolve', { id })
+    run(doc, 'comment.delete', { id })
+  }
   scopes(doc)
   for (const [command, params] of [['format.bold', {}], ['text.newParagraph', {}], ['edit.paste', {}], ['table.insert', { rows: 2, columns: 2 }], ['comment.add', { body: 'note' }]]) {
     may(() => doc.commandScopes(command, JSON.stringify(params)))
@@ -355,6 +411,10 @@ export async function edit(sdk, name, bytes, ran, another) {
   run(doc, 'change.track', { value: true })
   may(() => doc.typeKeys('z'))
   run(doc, 'change.track', { value: false })
+  for (const command of ['change.accept', 'edit.undo', 'change.reject']) {
+    run(doc, 'change.previous')
+    run(doc, command)
+  }
   look(doc, 0)
   for (const member of ['version', 'snapshot', 'exportLive', 'save', 'lacking', 'markSaved', 'saveDropped']) if (typeof doc[member] === 'function') may(() => (member === 'save' ? doc.save(name) : member === 'lacking' ? doc.lacking('[]', true) : doc[member]()))
   since = follow(doc, since)
@@ -400,7 +460,12 @@ export async function edit(sdk, name, bytes, ran, another) {
   since = may(() => commenter.version())
   run(commenter, 'comment.add', { body: 'note' })
   follow(commenter, since)
-  run(commenter, 'comment.list')
+  for (const id of comments(commenter).slice(0, 1)) {
+    run(commenter, 'comment.reply', { id, body: 'yes' })
+    run(commenter, 'comment.edit', { id, body: 'a note' })
+    run(commenter, 'comment.resolve', { id })
+    follow(commenter, since)
+  }
   look(commenter, 0)
   may(() => commenter.undo())
   may(() => commenter.redo())

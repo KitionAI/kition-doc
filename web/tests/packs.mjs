@@ -7,7 +7,7 @@ import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
 
 const which = process.argv[2] ?? 'chromium'
-/** The packs asked for, in order; while `held` is set the server has none of them. */
+/** The packs asked for, in order; while `held` is set the server has none of them, or not the one it names. */
 let asked = []
 let held = false
 const packs = {
@@ -17,7 +17,7 @@ const packs = {
       const pack = /\/engine\/(edit|rare)-[0-9a-f]+\.wasm/.exec(request.url ?? '')?.[1]
       if (!pack) return next()
       asked.push(pack)
-      if (!held) return next()
+      if (held !== true && held !== pack) return next()
       response.statusCode = 503
       response.end()
     })
@@ -153,6 +153,40 @@ try {
     await list.page.close()
     console.log(`PASS ${which}: what is typed and saved before a pack came is done once it did, a list and an input method's text too${how}`)
   }
+
+  // The marks of the comments are asked for after every change: they hold up nothing that is typed, and no reader needs another pack for them.
+  held = false
+  const writer = await opened('')
+  await writer.page.evaluate(() => window.devHost.connection().ai.run([{ command: 'caret.docStart', params: {} }, { command: 'select.word', params: {} }, { command: 'comment.add', params: { body: 'note' } }], false, { origin: 'system' }))
+  const { version: unnoted } = await file(writer.page)
+  await writer.page.keyboard.press('ControlOrMeta+s')
+  await until(writer.page, async () => (await file(writer.page)).version > unnoted, 'the comment is saved')
+  const noted = (await file(writer.page)).bytes
+  await writer.page.close()
+  /** Opens the document with the comment in a page of its own, and waits for its marks. */
+  const commented = async (query) => {
+    const shown = await opened(query)
+    await shown.page.evaluate(([path, bytes]) => window.devHost.open(path, new Uint8Array(bytes).buffer), ['Noted.docx', noted])
+    await shown.page.waitForFunction(() => document.getElementById('status')?.textContent?.startsWith('Noted.docx'))
+    await shown.page.waitForTimeout(1500)
+    return shown
+  }
+  for (const role of ['viewer', 'commenter']) {
+    const { page } = await commented(`&role=${role}`)
+    assert.deepEqual(asked, [], `a ${role} of a document with a comment needs the first pack alone`)
+    await page.close()
+  }
+  held = 'rare'
+  const { page, surface } = await commented('')
+  await until(page, async () => asked.includes('rare'), 'the pack of everyday editing is there')
+  const { revision: untouched } = await state(page)
+  const at = await surface.boundingBox()
+  await page.mouse.click(at.x + at.width / 2, at.y + 160)
+  await page.keyboard.type('Quick')
+  await until(page, async () => (await state(page)).revision >= untouched + 5, 'typing goes on without the last pack')
+  held = false
+  await page.close()
+  console.log(`PASS ${which}: comments need no other pack`)
 } finally {
   await browser.close()
   await server.close()
