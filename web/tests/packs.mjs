@@ -190,14 +190,19 @@ try {
   await page.close()
   console.log(`PASS ${which}: comments need no other pack`)
 
-  // What is pasted may need any part of the engine, so it waits for all of them; where the last one is gone it is refused, and what was typed stays and is saved.
+  // What is pasted, or is under a press that is not a single one on text, may need any part of the engine, so it waits for all of them; where the last one is gone it is refused, and what was typed stays and is saved.
   const paste = (page) => page.frameLocator('#kit').locator('.kui-text-sink').first().evaluate((sink) => {
     const clipboardData = new DataTransfer()
     clipboardData.setData('text/html', '<p>Read <a href="https://example.com">this page</a></p><table><tr><td>cell</td></tr></table>')
     clipboardData.setData('text/plain', 'Read this page')
     sink.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
   })
-  for (const gone of [false, true]) {
+  /** A double click above the text opens the header. */
+  const openHeader = async (page) => {
+    const { x, y, width } = await page.frameLocator('#kit').getByTestId('kit-canvas-surface').boundingBox()
+    await page.mouse.dblclick(x + width / 2, y + 50)
+  }
+  for (const [act, gone] of [[paste, false], [paste, true], [openHeader, true]]) {
     held = 'rare'
     answer = gone ? 404 : 503
     const pasting = await opened('')
@@ -209,7 +214,7 @@ try {
     await pasting.page.keyboard.type('Quick')
     await until(pasting.page, async () => (await state(pasting.page)).revision >= fresh + 5, 'typing goes on without the last pack')
     const { revision: typed } = await state(pasting.page)
-    await paste(pasting.page)
+    await act(pasting.page)
     await pasting.page.keyboard.type(' fox')
     if (!gone) {
       await pasting.page.waitForTimeout(500)
@@ -217,19 +222,19 @@ try {
       held = false
       await until(pasting.page, async () => /Quick\s*Read this page[\s\S]*fox/.test(await bodyText(pasting.page)), 'it is pasted, and what was typed comes after it')
     } else {
-      await until(pasting.page, async () => (await state(pasting.page)).revision > typed, 'the paste is refused after a while, and what was typed after it goes on')
+      await until(pasting.page, async () => (await state(pasting.page)).revision > typed, 'it is refused after a while, and what was typed after it goes on')
       await pasting.page.keyboard.press('ControlOrMeta+s')
       await until(pasting.page, async () => (await file(pasting.page)).version > version, 'it is saved')
       const { bytes } = await file(pasting.page)
       held = false
       const reader = await opened('')
       await reader.page.evaluate(([path, saved]) => window.devHost.open(path, new Uint8Array(saved).buffer), [PATH, bytes])
-      await until(reader.page, async () => without(await bodyText(reader.page), 'Quick fox') === sample, 'the saved file has what was typed, and nothing of the paste')
+      await until(reader.page, async () => without(without(await bodyText(reader.page), 'Quick') ?? '', ' fox') === sample, 'the saved file has what was typed, and nothing else')
       await reader.page.close()
     }
     await pasting.page.close()
   }
-  console.log(`PASS ${which}: a paste waits for the whole engine, and takes nothing with it where that cannot be had`)
+  console.log(`PASS ${which}: a paste and a double click wait for the whole engine, and take nothing with them where that cannot be had`)
 } finally {
   await browser.close()
   await server.close()

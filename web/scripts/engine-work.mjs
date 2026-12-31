@@ -12,19 +12,19 @@ const lock = new Map(JSON.parse(readFileSync(new URL('resources.lock.json', reso
 
 /**
  * The modules that go into a pack whole: what reads a .docx, lays it out and draws it, and the pictures in
- * it, so a document with something no recorded one had does not wait for another pack; and what writes one,
- * with what the compiler makes for each kind of value (its copy, comparison, end, maps, sorting).
+ * it, so a document with something no recorded one had does not wait for another pack; and what writes one
+ * and does the everyday commands, with what the compiler makes for each kind of value (its copy, comparison, end, maps, sorting).
  */
 export const whole = {
-  core: ['kition_doc_docx::read::', 'kition_doc_docx::xml::', 'kition_doc_docx::marks::', 'kition_doc_docx::settings::', 'kition_doc_docx::theme_fonts::', 'kition_doc_docx::font_table::', 'kition_doc_docx::package::', 'kition_doc_layout::', 'kition_doc_render::', 'kition_doc_fonts::', 'kition_doc_metafile::', 'kition_doc_proof::', '<kition_doc_doc::Document>::', '<kition_doc_doc::para::Paragraph>::', 'kition_doc_doc::resolve::', 'kition_doc_doc::words::', 'kition_fontbook::', 'vello_cpu::', 'dec2flt', 'parse_exponent', 'kition_office_core::math::', 'kition_office_core::smartart::', 'zune_jpeg::', 'fdeflate::', 'png::'],
-  edit: ['kition_doc_docx::', 'as core::clone::Clone>::clone', 'as core::cmp::PartialEq>::eq', 'core::ptr::drop_glue', 'btree::node', 'smallsort', '<str>::replace'],
+  core: ['kition_doc_docx::read::', 'kition_doc_docx::xml::', 'kition_doc_docx::marks::', 'kition_doc_docx::settings::', 'kition_doc_docx::theme_fonts::', 'kition_doc_docx::font_table::', 'kition_doc_docx::package::', 'kition_doc_layout::', 'kition_doc_render::', 'kition_doc_fonts::', 'kition_doc_metafile::', 'kition_doc_proof::', '<kition_doc_doc::Document>::', '<kition_doc_doc::para::Paragraph>::', 'kition_doc_doc::resolve::', 'kition_doc_doc::words::', 'kition_fontbook::', 'vello_cpu::', 'peniko::', 'kurbo::', 'harfrust::', 'unicode_bidi::', 'dec2flt', 'parse_exponent', 'kition_office_core::math::', 'kition_office_core::smartart::', 'zune_jpeg::', 'fdeflate::', 'png::'],
+  edit: ['kition_doc_docx::', 'kition_doc_engine::cmd::cells', 'kition_doc_engine::cmd::format', 'kition_doc_engine::cmd::para', 'kition_doc_engine::cmd::text', 'kition_kdm::tx::', 'btree::map::entry', 'btree::map::IntoIter', 'hashbrown::map::HashMap', 'hashbrown::raw::RawTable', 'serde_json::value::ser', 'DocDocument>::make_header_footer', 'as core::clone::Clone>::clone', 'as core::cmp::PartialEq>::eq', 'core::ptr::drop_glue', 'btree::node', 'smallsort', '<str>::replace'],
 }
 
 /**
  * And so do the functions of no more than this many bytes: how one more kind of value is copied, written or
  * compared. Everyday work on a document that has what no recorded one had nearly always lacks one of those.
  */
-export const small = { edit: 600 }
+export const small = { edit: 1000 }
 
 /** The members the editor calls, and the commands it queries, that only answer what there is: what comes after one does not wait for it, and it leaves the document saved. */
 export const reads = [
@@ -34,10 +34,12 @@ export const reads = [
 
 /**
  * Not in the work, though they are done every day: what they need of the engine is in what they are given or
- * take out (a table on a page of the web, everything there is in the document), and no recorded document tells
- * that of the next one. What is in no work waits until the whole engine is there.
+ * take out (a table on a page of the web, everything there is in the document) or in what is there already
+ * (a table with merged cells, tracked changes), and no recorded document tells that of the next one. What is
+ * in no work waits until the whole engine is there. So does a press that is not a single one on text
+ * (kition-base `enginePacks.ts`).
  */
-export const varies = ['bytesAs', 'edit.cut', 'edit.paste', 'edit.pasteMerge', 'edit.pasteSpecial', 'edit.pasteText', 'edit.replace', 'format.set', 'image.insert', 'link.insert', 'paragraph.set', 'repaste']
+export const varies = ['bytesAs', 'change.accept', 'change.reject', 'changesSince', 'edit.cut', 'edit.formatPainter', 'edit.paste', 'edit.pasteMerge', 'edit.pasteSpecial', 'edit.pasteText', 'edit.replace', 'format.set', 'image.insert', 'link.insert', 'paragraph.set', 'repaste', 'table.deleteColumn', 'table.deleteRow', 'table.deleteTable', 'table.insertColumnLeft', 'table.insertColumnRight', 'table.insertRowAbove', 'table.insertRowBelow', 'table.merge', 'table.properties', 'table.selectRow']
 
 /** What each work must have done on some document, or the list would leave out a whole part of it unseen. */
 export const must = {
@@ -346,7 +348,7 @@ export async function core(sdk, name, bytes, ran, another) {
 /** What the editor takes after an edit: the changes since `since` for the others and for what is kept. */
 function follow(doc, since) {
   for (const member of ['exportLive', 'exportLiveBatch', 'version', 'snapshot', 'blobs']) if (typeof doc[member] === 'function') may(() => doc[member]())
-  if (since) for (const member of ['exportChanges', 'changesSince', 'blobsSince']) if (typeof doc[member] === 'function') may(() => doc[member](since))
+  if (since) for (const member of ['exportChanges', 'blobsSince']) if (typeof doc[member] === 'function') may(() => doc[member](since))
   return may(() => doc.version())
 }
 
@@ -363,16 +365,15 @@ const PICTURE = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9
 
 /** Types what the editor makes something of: lists, signs, quotes, dashes, fractions, addresses; and takes it back. */
 function typing(doc) {
-  const key = (name) => may(() => doc.toolKey(name, '{"shift":false,"alt":false,"command":false,"control":false,"space":false}', 1))
   run(doc, 'caret.docEnd')
-  key('Enter')
+  key(doc, 'Enter')
   for (const line of ['1. one', 'two', '', '- one', '', '* one', '', 'a) one', '', '(c) (r) (tm) ... "two" \'one\' it\'s', 'one--two one -- two -> 1/2 1st teh i ', 'www.example.com and https://example.com/a me@example.com ', '---', '#1 \u4e00\u3001\u4e2d\u6587\uff0c\u201c\u6587\u201d', '\ud83d\ude00\u00e9 \u0627\u0644 \u05d0', '\tone\ttwo']) {
     for (const character of line) may(() => doc.typeKeys(character))
     state(doc)
-    key('Enter')
+    key(doc, 'Enter')
     look(doc, 0)
   }
-  for (const name of ['Backspace', 'Backspace', 'Backspace', 'Delete']) key(name)
+  for (const name of ['Backspace', 'Backspace', 'Backspace', 'Delete']) key(doc, name)
   for (let step = 0; step < 4; step++) run(doc, 'edit.undo')
   for (let step = 0; step < 2; step++) run(doc, 'edit.redo')
   // In the middle of the text, with a format chosen for what comes next.
@@ -389,22 +390,95 @@ function typing(doc) {
 function everyday(doc) {
   const word = () => (run(doc, 'caret.docStart'), run(doc, 'select.word'))
   word()
-  for (const [command, params] of [['format.alignRight', {}], ['format.subscript', {}], ['format.changeCase', { mode: 'upper' }], ['paragraph.style', { style: 'Normal' }], ['paragraph.spacing', { before: 6, after: 6 }], ['paragraph.listLevel', { level: 1 }], ['edit.formatPainter', {}], ['font.list', {}], ['spelling.suggestions', {}], ['arrange.selectionPane', {}]]) run(doc, command, params)
+  for (const [command, params] of [['format.alignRight', {}], ['format.subscript', {}], ['format.changeCase', { mode: 'upper' }], ['paragraph.style', { style: 'Normal' }], ['paragraph.spacing', { before: 6, after: 6 }], ['paragraph.listLevel', { level: 1 }], ['font.list', {}], ['spelling.suggestions', {}], ['arrange.selectionPane', {}]]) run(doc, command, params)
   const at = JSON.parse(run(doc, 'file.selection') ?? 'null')?.focus
   if (at?.path) run(doc, 'file.paragraph', { path: at.path, ...(at.story === undefined ? {} : { story: at.story }) })
   run(doc, 'caret.docStart')
   run(doc, 'table.insert', { rows: 3, columns: 3 })
-  for (const command of ['table.properties', 'table.insertRowAbove', 'table.insertColumnLeft', 'table.insertColumnRight', 'table.selectRow', 'table.merge', 'edit.undo', 'table.deleteColumn', 'table.deleteRow', 'table.deleteTable']) run(doc, command)
+  look(doc, 0)
+}
+
+/** A key as the text tool gets it. */
+const key = (doc, name, mods) => may(() => doc.toolKey(name, JSON.stringify({ shift: false, alt: false, command: false, control: false, space: false, ...mods }), 1))
+
+/** Fills a new table, with a row more at its end, and gives formats to some of its cells, then to a whole row. */
+function cells(doc) {
+  run(doc, 'caret.docEnd')
+  run(doc, 'table.insert', { rows: 3, columns: 3 })
+  for (const character of 'abcdefghij') {
+    may(() => doc.typeKeys(character))
+    key(doc, 'Tab')
+  }
+  for (const [first, ...rest] of [['ArrowUp', 'ArrowDown', 'ArrowRight'], ['Home', 'ArrowDown']]) {
+    key(doc, first)
+    for (const name of rest) key(doc, name, { shift: true })
+    state(doc)
+    for (const [command, params] of [...KEYS.filter((id) => /^(format|paragraph)\./.test(id)).map((id) => [id]), ['paragraph.multilevel'], ['edit.undo'], ['format.color', { color: { rgb: '#1F4E79' } }], ['format.highlight', { color: 'green' }], ['format.fontName', { fontFamily: 'Arial' }], ['format.fontSize', { fontSize: 14 }], ['paragraph.lineSpacing', { value: 1.2 }], ['paragraph.spacing', { before: 3, after: 3 }], ['edit.copy']]) run(doc, command, params)
+    key(doc, 'Backspace')
+    run(doc, 'edit.undo')
+    may(() => doc.typeKeys('z'))
+    run(doc, 'edit.undo')
+    look(doc, 0)
+  }
+}
+
+/** Writes, deletes and formats while the changes are tracked, and takes it back. */
+function tracked(doc) {
+  run(doc, 'change.track', { value: true })
+  run(doc, 'caret.docStart')
+  for (const character of 'one two') may(() => doc.typeKeys(character))
+  key(doc, 'Enter')
+  key(doc, 'ArrowDown', { shift: true })
+  key(doc, 'Delete')
+  run(doc, 'select.paragraph')
+  for (const command of ['format.bold', 'format.alignRight', 'paragraph.bullets', 'paragraph.heading1']) run(doc, command)
+  run(doc, 'table.insert', { rows: 2, columns: 2 })
+  run(doc, 'edit.selectAll')
+  key(doc, 'Backspace')
+  look(doc, 0)
+  for (let step = 0; step < 5; step++) run(doc, 'edit.undo')
+  for (let step = 0; step < 2; step++) run(doc, 'edit.redo')
+  run(doc, 'change.track', { value: false })
+  look(doc, 0)
+}
+
+/** Every key with every other held, and a long way of deleting. */
+function keys(doc) {
+  run(doc, 'caret.docStart')
+  for (const name of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Backspace', 'Delete', 'Home', 'End', 'PageDown', 'PageUp', 'Enter', 'Tab']) for (const mods of [{ alt: true }, { command: true }, { control: true }, { shift: true, alt: true }, { shift: true, command: true }]) key(doc, name, mods)
+  for (const [from, name] of [['caret.docStart', 'Delete'], ['caret.docEnd', 'Backspace']]) {
+    run(doc, from)
+    for (let time = 0; time < 60; time++) key(doc, name)
+  }
+  look(doc, 0)
+  for (let step = 0; step < 8; step++) may(() => doc.undo())
+  for (let step = 0; step < 3; step++) may(() => doc.redo())
+}
+
+/** Presses on text and drags over it, all over the page: a press on anything else waits for the whole engine. */
+function presses(doc) {
+  const at = (action, x, y, clicks) => may(() => doc.pointer(JSON.stringify({ action, x, y, zoom: 1, pressure: 0.5, mods: {}, ...(clicks ? { clicks } : {}) })))
+  for (let y = 60; y < 1100; y += 80) for (let x = 90; x < 760; x += 160) {
+    if (JSON.parse(may(() => doc.toolState(x, y, '{}', 1)) ?? '{}').cursor !== 'text') continue
+    at('down', x, y, 1)
+    at('up', x, y)
+    state(doc)
+    at('down', x, y, 1)
+    at('drag', x + 70, y + 40)
+    at('up', x + 70, y + 40)
+    state(doc)
+  }
   look(doc, 0)
 }
 
 /** Everything there is in the document deleted, typed over and cleared of its formats, and each taken back. */
 function everything(doc) {
-  for (const work of [() => run(doc, 'text.backspace'), () => may(() => doc.typeKeys('a')), () => run(doc, 'format.clear'), () => run(doc, 'format.bold'), () => run(doc, 'format.color', { color: { rgb: '#C00000' } }), () => run(doc, 'paragraph.normal'), () => run(doc, 'paragraph.numbering'), () => run(doc, 'paragraph.multilevel')]) {
+  for (const work of [() => run(doc, 'text.backspace'), () => may(() => doc.typeKeys('a')), () => run(doc, 'format.clear'), () => run(doc, 'format.bold'), () => run(doc, 'format.color', { color: { rgb: '#C00000' } }), () => run(doc, 'paragraph.normal'), () => run(doc, 'paragraph.numbering'), () => run(doc, 'paragraph.multilevel'), () => key(doc, 'Enter'), () => run(doc, 'format.increaseFontSize'), () => run(doc, 'text.lineBreak'), () => run(doc, 'page.insertBreak'), () => run(doc, 'table.insert', { rows: 2, columns: 2 })]) {
     const since = may(() => doc.version())
     run(doc, 'edit.selectAll')
     work()
     look(doc, 0)
+    look(doc, 700)
     follow(doc, since)
     run(doc, 'edit.undo')
     follow(doc, since)
@@ -423,6 +497,9 @@ function contents(doc) {
   run(doc, 'caret.docEnd')
   run(doc, 'edit.paste')
   run(doc, 'edit.replace', { text: 'the', replacement: 'a' })
+  run(doc, 'caret.docStart')
+  run(doc, 'table.insert', { rows: 3, columns: 3 })
+  for (const command of ['table.insertRowAbove', 'table.insertColumnLeft', 'table.selectRow', 'table.merge', 'edit.undo', 'table.deleteColumn', 'table.deleteRow']) run(doc, command)
 }
 
 export async function edit(sdk, name, bytes, ran, another) {
@@ -436,7 +513,6 @@ export async function edit(sdk, name, bytes, ran, another) {
     pointer(doc, 'down', x, y, 1)
     pointer(doc, 'drag', x + 60, y + 20)
     pointer(doc, 'up', x + 60, y + 20)
-    pointer(doc, 'doubleClick', x, y, 2)
     may(() => doc.contextMenu(x, y, 1))
     may(() => doc.toolState(x, y, '{}', 1))
     look(doc, 0)
@@ -461,6 +537,11 @@ export async function edit(sdk, name, bytes, ran, another) {
   for (const list of LISTS) for (let time = 0; time < 2; time++) run(doc, list, may(() => doc.listChosenAgain(list, '{}')) ? { off: true } : {})
   everyday(doc)
   everything(doc)
+  presses(doc)
+  cells(doc)
+  tracked(doc)
+  keys(doc)
+  since = follow(doc, since)
   run(doc, 'format.fontSize', { fontSize: 18 })
   run(doc, 'format.fontName', { fontFamily: 'Arial' })
   run(doc, 'format.color', { color: { rgb: '#C00000' } })
@@ -478,7 +559,6 @@ export async function edit(sdk, name, bytes, ran, another) {
   run(doc, 'table.insert', { rows: 3, columns: 3 })
   look(doc, 0)
   for (const text of 'ab') may(() => doc.typeKeys(text))
-  run(doc, 'table.insertRowBelow')
   run(doc, 'comment.add', { body: 'note' })
   for (const id of comments(doc).slice(0, 1)) {
     run(doc, 'comment.reply', { id, body: 'yes' })
@@ -495,10 +575,6 @@ export async function edit(sdk, name, bytes, ran, another) {
   run(doc, 'change.track', { value: true })
   may(() => doc.typeKeys('z'))
   run(doc, 'change.track', { value: false })
-  for (const command of ['change.accept', 'edit.undo', 'change.reject']) {
-    run(doc, 'change.previous')
-    run(doc, command)
-  }
   look(doc, 0)
   for (const member of ['version', 'snapshot', 'exportLive', 'save', 'lacking', 'markSaved', 'saveDropped']) if (typeof doc[member] === 'function') may(() => (member === 'save' ? doc.save(name) : member === 'lacking' ? doc.lacking('[]', true) : doc[member]()))
   since = follow(doc, since)
@@ -563,6 +639,11 @@ export async function edit(sdk, name, bytes, ran, another) {
     run(own, 'caret.docEnd')
     may(() => own.typeKeys('x'))
     run(own, 'format.bold')
+    typing(own)
+    everyday(own)
+    everything(own)
+    cells(own)
+    tracked(own)
     follow(own, since)
     look(own, 0)
     may(() => own.save('a.kdoc'))

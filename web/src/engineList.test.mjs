@@ -22,9 +22,9 @@ test('every member of the engine the editor calls is in the work of a pack', () 
 })
 
 test('what depends on what it is given or takes out is in no pack\'s work, so it waits for all of them', () => {
-  // Cut, paste, replace, a picture, a link, a dialog's many values: one recorded document does not tell what
+  // Cut, paste, replace, a picture, a link, a dialog's many values, a table's cells, tracked changes: one recorded document does not tell what
   // another one's need, and a person's text must not be lost to a pack that is not there.
-  for (const name of ['edit.cut', 'edit.paste', 'edit.pasteSpecial', 'edit.pasteText', 'edit.replace', 'image.insert', 'link.insert', 'bytesAs']) assert(varies.includes(name), name)
+  for (const name of ['edit.cut', 'edit.paste', 'edit.pasteSpecial', 'edit.pasteText', 'edit.replace', 'image.insert', 'link.insert', 'bytesAs', 'change.accept', 'edit.formatPainter', 'table.merge']) assert(varies.includes(name), name)
   assert.deepEqual(varies.filter((name) => listed.has(name)), [])
 })
 
@@ -36,8 +36,8 @@ test('what who only looks at a document has the editor call is in the first pack
 
 test('every command the editor queries is in the work of a pack, and holds up nothing that is typed after it', () => {
   assert(queries.size > 8, `the queries are found: ${[...queries]}`)
-  assert.deepEqual([...queries].filter((name) => !listed.has(name)), [])
-  // A dialog reads a table's properties with the command that sets them.
+  // A dialog reads a table's properties with the command that sets them, which waits for every pack.
+  assert.deepEqual([...queries].filter((name) => !listed.has(name)), ['table.properties'])
   assert.deepEqual([...queries].filter((name) => !reads.includes(name)), ['table.properties'])
 })
 
