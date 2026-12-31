@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-tracked-row-in-the-file
+feature: doc.review.track-changes
+intent: >-
+  A row inserted or deleted while changes are tracked, in the text or in a note, is a tracked change
+  in the saved .docx, with its author and the time. Opened again, accepting and rejecting do with
+  the row what they did before the save. In a file that was opened the mark stands after the other
+  properties of the row, and the rows beside it stay as they were.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: tracked_rows, filter: a_row_changed_while_tracking_is_tracked_in_the_file }
+  - cargo-test: { package: kition-doc-kit, test: unchanged_parts, filter: a_row_changed_while_tracking_is_marked_among_the_others }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"
