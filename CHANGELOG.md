@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Design tab lets you choose a theme, fonts, colours, a style set and paragraph spacing before applying them.
+
 ## 0.2.2026123020
 
 - A Markdown file with formulas ($...$ and $$...$$), footnotes, task lists and quotes in quotes opens with equations,
