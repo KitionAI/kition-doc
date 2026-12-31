@@ -727,6 +727,25 @@ fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, backgrou
     }
 }
 
+/// A drop cap as it is drawn: its clusters (the line's first ones), its box in the paragraph (its
+/// text's height, within the lines it spans) and how far its baseline is below its line's.
+struct DropCap {
+    clusters: usize,
+    area: Rect,
+    baseline: f32,
+}
+
+fn drop_cap(pl: &ParaLayout, line: &crate::para::Line) -> Option<DropCap> {
+    let (clusters, ..) = pl.drop_cap?;
+    let place = pl.drop_cap_place;
+    let style = pl.styles.get(pl.clusters.get(line.c0)?.style as usize)?;
+    let x = line.cl_left(line.c0)? - place.left;
+    let baseline = line.baseline + place.baseline;
+    let top = (baseline - style.shift - style.ascent).max(line.baseline + place.top);
+    let bottom = (baseline - style.shift + style.descent).min(line.baseline + place.bottom);
+    Some(DropCap { clusters, area: Rect::new(x, top, pl.drop_cap_w, (bottom - top).max(0.0)), baseline: place.baseline })
+}
+
 fn lines(
     doc: &Document,
     story: StoryRef,
@@ -795,6 +814,8 @@ fn lines(
                 }
             }
         }
+        // A drop cap takes no room on its line: its marks go where the letter hangs.
+        let cap = if li == 0 { drop_cap(pl, line) } else { None };
         // Backgrounds first: highlight and character shading; character borders group equal adjacent borders.
         let mut open: Option<(Border, f32, f32, f32, f32)> = None;
         for k in line.c0..line.c1 {
@@ -803,7 +824,12 @@ fn lines(
             if c.kind == ClKind::Marker {
                 continue;
             }
-            let band = crate::two_lines::cluster_box(pl, line, k);
+            let hung = cap.as_ref().filter(|cap| k < cap.clusters);
+            if hung.is_some() && k > line.c0 {
+                continue;
+            }
+            let (cx, nx) = hung.map_or((cx, nx), |cap| (cap.area.x, cap.area.right()));
+            let band = hung.map(|cap| cap.area).or_else(|| crate::two_lines::cluster_box(pl, line, k));
             let band_top = band.map_or(top, |rect| top + rect.y - line.top);
             let band_bottom = band.map_or(bottom, |rect| band_top + rect.h);
             if let Some(h) = st.rc.highlight.or_else(|| pal.opt(st.rc.shading.as_ref())) {
@@ -1072,12 +1098,20 @@ fn lines(
             };
             let double = rc.double_strike || del_mark == Some(DeleteMark::DoubleStrikethrough);
             let struck = rc.strike || double || ins_mark == Some(InsertMark::Strikethrough) || del_mark == Some(DeleteMark::Strikethrough);
-            let spans = if underline != Underline::None || struck { line.spans(run_start, end_k) } else { Vec::new() };
+            let hung = cap.as_ref().filter(|cap| run_end <= cap.clusters);
+            // A drop cap's underline stays off the text below it.
+            let foot = hung.map_or(f32::MAX, |cap| base - line.baseline + cap.area.bottom());
+            let base = hung.map_or(base, |cap| base + cap.baseline);
+            let spans = match hung {
+                _ if underline == Underline::None && !struck => Vec::new(),
+                Some(cap) => vec![(cap.area.x, cap.area.right())],
+                None => line.spans(run_start, end_k),
+            };
             for (x0, x1) in spans.into_iter().map(|(a, b)| (x + a, x + b)).filter(|(a, b)| b > a) {
                 if underline != Underline::None {
-                    let uy = base - st.shift - st.row_shift + st.size * 0.12;
+                    let uy = (base - st.shift - st.row_shift + st.size * 0.12).min(foot - thick);
                     let ucolor = pal.opt(rc.underline_color.as_ref()).unwrap_or(color);
-                    if underline == Underline::Words {
+                    if underline == Underline::Words && hung.is_none() {
                         for kk in run_start..end_k {
                             let Some(c) = pl.clusters.get(kk) else { continue };
                             if c.kind != ClKind::Text {

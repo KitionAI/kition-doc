@@ -211,9 +211,11 @@ impl PropCtx {
                         k.attr("w:val").filter(|v| matches!(*v, "top" | "center" | "baseline" | "bottom" | "auto")).map(str::to_string);
                 }
                 "w:framePr" => {
-                    if matches!(k.attr("w:dropCap"), Some("drop") | Some("margin")) {
+                    let margin = k.attr("w:dropCap") == Some("margin");
+                    if margin || k.attr("w:dropCap") == Some("drop") {
                         p.drop_cap = Some(k.attr("w:lines").and_then(u32_of).unwrap_or(3).clamp(1, 10) as u8);
                         p.drop_cap_space = k.attr("w:hSpace").and_then(u32_of).map(|t| (t as f32 / 20.0).min(1584.0));
+                        p.drop_cap_in_margin = margin.then_some(true);
                     }
                 }
                 "w:numPr" => {

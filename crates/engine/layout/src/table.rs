@@ -160,6 +160,7 @@ pub fn measure_table_columns(doc: &kition_doc_doc::Document, t: &Table) -> Vec<(
             let env = crate::para::ParaEnv {
                 doc,
                 width: MEASURE_WIDE,
+                margins: (0.0, 0.0),
                 label: None,
                 fields: &fields,
                 show_hidden: false,

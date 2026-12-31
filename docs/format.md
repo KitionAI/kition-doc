@@ -1263,6 +1263,7 @@ Paragraph properties, each inherited when left out.
 | `rightToLeft` | boolean |  |  | A right-to-left paragraph. |
 | `dropCap` | integer |  |  | The lines a drop cap drops; 0 for none. |
 | `dropCapSpace` | number | points |  | The drop cap's distance from the text beside it. |
+| `dropCapInMargin` | boolean |  |  | The drop cap stands in the margin, and the text beside it keeps its own edge. |
 | `eastAsianLineBreak` | boolean |  |  | East Asian line breaking rules. |
 | `latinLineBreak` | boolean |  |  | Latin words may break at any character. |
 | `hangingPunctuation` | boolean |  |  | Punctuation may hang past the line end. |

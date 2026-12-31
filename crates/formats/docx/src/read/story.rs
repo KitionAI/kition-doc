@@ -433,15 +433,17 @@ impl Reader<'_> {
             && p.props.drop_cap.is_none()
             && let Some(Block::Para(mut first)) = out.pop().map(|b| (*b).clone())
         {
-            let (lines, space) = (first.props.drop_cap, first.props.drop_cap_space);
-            let mut props = p.props.clone();
+            let (lines, space, margin) = (first.props.drop_cap, first.props.drop_cap_space, first.props.drop_cap_in_margin);
+            let (mut props, mark) = (p.props.clone(), p.mark.clone());
             if first.text.chars().nth(1).is_some() && first.objects.is_empty() {
                 first.dropped_word = Some(first.text.as_str().into());
             }
             first.append(p);
             props.drop_cap = lines;
             props.drop_cap_space = space;
-            first.props = props;
+            props.drop_cap_in_margin = margin;
+            // The paragraph ends in the text's mark, not in one of the letter's size.
+            (first.props, first.mark) = (props, mark);
             out.push(para_block(first));
             return;
         }

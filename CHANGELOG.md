@@ -42,6 +42,9 @@
 - Every footnote is on the page that refers to it. The first note of a page that ended in a page break of its own was
   missing, and its others were on the next page. Notes referred to in a floating table or in a text box in a table's cell
   are there too.
+- A drop cap in the margin hangs beside its text, and one with no room beside it stands above it. The text beside such
+  letters was in a narrow column. Highlight, underline and strikethrough of a drop cap are drawn at the letter. In an
+  opened .docx such a paragraph ends at the size of its text, not of its letter.
 
 ## 0.2.2026122913
 

@@ -881,6 +881,7 @@
         "rightToLeft": { "kind": "boolean", "description": "A right-to-left paragraph.", "optional": true },
         "dropCap": { "kind": "integer", "description": "The lines a drop cap drops; 0 for none.", "optional": true },
         "dropCapSpace": { "kind": "number", "unit": "pt", "description": "The drop cap's distance from the text beside it.", "optional": true },
+        "dropCapInMargin": { "kind": "boolean", "description": "The drop cap stands in the margin, and the text beside it keeps its own edge.", "optional": true },
         "eastAsianLineBreak": { "kind": "boolean", "description": "East Asian line breaking rules.", "optional": true },
         "latinLineBreak": { "kind": "boolean", "description": "Latin words may break at any character.", "optional": true },
         "hangingPunctuation": { "kind": "boolean", "description": "Punctuation may hang past the line end.", "optional": true },

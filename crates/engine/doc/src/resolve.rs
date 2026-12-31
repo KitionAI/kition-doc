@@ -202,6 +202,9 @@ pub struct ResolvedPara {
     pub drop_cap: u8,
     /// The drop cap's distance from the text beside it, points (`None`: a third of its text's size).
     pub drop_cap_space: Option<f32>,
+    /// The drop cap stands in the margin beside the text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drop_cap_in_margin: bool,
     #[serde(rename = "hyphenate", with = "crate::stored::not")]
     pub suppress_hyphens: bool,
     /// Asian typography (see `ParaProps`): East Asian line-breaking rules.
@@ -279,6 +282,7 @@ impl ResolvedPara {
             bidi: p.bidi.unwrap_or(false),
             drop_cap: p.drop_cap.unwrap_or(0).min(10),
             drop_cap_space: p.drop_cap_space.filter(|s| s.is_finite()).map(|s| s.clamp(0.0, 1584.0)),
+            drop_cap_in_margin: p.drop_cap_in_margin.unwrap_or(false),
             suppress_hyphens: p.suppress_hyphens.unwrap_or(false),
             kinsoku: p.kinsoku.unwrap_or(true),
             word_wrap: p.word_wrap.unwrap_or(true),

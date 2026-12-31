@@ -665,7 +665,8 @@ fn paragraph_sample(member: &str) -> Value {
         | "pageBreakBefore"
         | "rightToLeft"
         | "latinLineBreak"
-        | "compressLineStartPunctuation" => json!(true),
+        | "compressLineStartPunctuation"
+        | "dropCapInMargin" => json!(true),
         other => panic!("no sample for the paragraph property {other}"),
     }
 }

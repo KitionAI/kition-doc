@@ -153,6 +153,7 @@ impl Writer<'_> {
                 self.field_ends = ends;
                 tail.props.drop_cap = None;
                 tail.props.drop_cap_space = None;
+                tail.props.drop_cap_in_margin = None;
                 tail.section = p.section.clone();
                 self.para_inner(w, &tail, rels, top, false);
                 return;
@@ -173,6 +174,7 @@ impl Writer<'_> {
         if !framed {
             pp.drop_cap = None;
             pp.drop_cap_space = None;
+            pp.drop_cap_in_margin = None;
         }
         let section = if top { p.section.as_deref() } else { None };
         // A tracked paragraph mark: `w:ins` / `w:del` first in the mark's `w:rPr` (CT_ParaRPr).

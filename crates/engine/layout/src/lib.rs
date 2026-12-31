@@ -346,6 +346,7 @@ struct Key {
     vertical: bool,
     upright: para::Upright,
     widen: Option<(usize, u32)>,
+    margins: Option<(u32, u32)>,
 }
 
 /// Memoised paragraph layouts.
@@ -439,6 +440,8 @@ struct Ctx<'a> {
     cells: Option<(DocumentGrid, f32, f32)>,
     /// The section's text runs top to bottom (see `turned_frame`).
     vertical: bool,
+    /// The paper left and right of the column the body's paragraph is laid out in.
+    margins: Option<(f32, f32)>,
     /// Which characters stand upright in the text being laid out, where it runs top to bottom.
     upright: para::Upright,
     /// Kerned text sets neighbouring full-width marks closer ([`Document::kerns_punctuation`]).
@@ -473,6 +476,7 @@ impl Ctx<'_> {
         let env = para::ParaEnv {
             doc: self.doc,
             width: 60.0,
+            margins: (0.0, 0.0),
             label: None,
             fields: &self.fields,
             show_hidden: false,
@@ -544,6 +548,8 @@ impl Ctx<'_> {
             .sum();
         let eq_number = self.eq_count;
         self.eq_count = self.eq_count.saturating_add(eq_here);
+        // Only a drop cap in the margin reaches out of the column.
+        let margins = self.margins.filter(|_| p.props.drop_cap_in_margin == Some(true));
         let key = Key {
             rev: p.rev,
             width: width.to_bits(),
@@ -561,7 +567,9 @@ impl Ctx<'_> {
             vertical: self.vertical,
             upright: self.upright,
             widen: widen.map(|(line, w)| (line, w.to_bits())),
+            margins: margins.map(|(left, right)| (left.to_bits(), right.to_bits())),
         };
+        let margins = margins.unwrap_or_default();
         self.cache.used.insert(key.clone());
         if let Some(pl) = self.cache.paras.get(&key) {
             self.cache.hits += 1;
@@ -571,6 +579,7 @@ impl Ctx<'_> {
         let env = para::ParaEnv {
             doc: self.doc,
             width,
+            margins,
             label,
             fields: &self.fields,
             show_hidden: self.opts.show_hidden,
@@ -1526,6 +1535,11 @@ impl PageBuilder<'_> {
     fn col_w(&self) -> f32 {
         self.cols.get(self.col).map(|c| c.1).unwrap_or_else(|| self.sect.text_width())
     }
+    /// The paper left and right of the current column.
+    fn margins(&self) -> (f32, f32) {
+        let left = self.col_x();
+        (left, self.sect.page_width - left - self.col_w())
+    }
     fn at_top(&self) -> bool {
         self.y <= self.top + 0.01 && !(self.mid_page && self.cols.len() <= 1)
     }
@@ -1873,6 +1887,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         char_grid: None,
         cells: None,
         vertical: false,
+        margins: None,
         upright: para::Upright::default(),
         kern_marks: doc.kerns_punctuation(),
         boxes: kition_doc_doc::BoxBudget::default(),
@@ -2551,7 +2566,10 @@ fn anchor_floats(
     }
     let rel = rel_exclusions(&pb.excl, col_x, y0);
     pb.para_excl = rel.clone();
-    (rects, ctx.para_labelled(p, ctx.line_width(p, width), None, &rel, label.clone()))
+    ctx.margins = Some(pb.margins());
+    let pl = ctx.para_labelled(p, ctx.line_width(p, width), None, &rel, label.clone());
+    ctx.margins = None;
+    (rects, pl)
 }
 
 /// Where a paragraph's floating objects are positioned from, when they aren't placed already:
@@ -3196,7 +3214,9 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         if l0 < n && (pb.col_w() - laid_width).abs() > 0.01 {
             let rel = std::mem::take(&mut pb.para_excl);
             let widen = Some((l0, ctx.line_width(p, pb.col_w())));
+            ctx.margins = Some(pb.margins());
             pl = ctx.para_widened(p, ctx.line_width(p, base_width), None, &rel, label.clone(), widen);
+            ctx.margins = None;
             pb.para_excl = rel;
             laid_width = pb.col_w();
             n = pl.lines.len();
@@ -3589,6 +3609,8 @@ mod tests_column_start;
 mod tests_compression;
 #[cfg(test)]
 mod tests_control_marks;
+#[cfg(test)]
+mod tests_drop_cap;
 #[cfg(test)]
 mod tests_east_asian_justify;
 #[cfg(test)]
