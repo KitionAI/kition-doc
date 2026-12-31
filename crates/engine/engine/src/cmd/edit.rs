@@ -162,12 +162,13 @@ fn paste(s: &mut Session, v: &Value) -> CmdResult {
     // An explicit text param (from the system clipboard) wins unless it matches our own copy.
     let frag = match (p::str(v, "text"), &s.clipboard) {
         (Some(t), Some(f)) if f.plain_text() == t.replace("\r\n", "\n") => (**f).clone(),
+        // A formatted copy such as a picture can have empty plain text. Check it first.
+        (Some(""), _) | (None, None) => return Err(CmdError::Failed("the clipboard is empty".into())),
         (Some(t), _) => {
             super::check_text(t, false)?;
             Fragment::from_text(&t.replace("\r\n", "\n"))
         }
         (None, Some(f)) => (**f).clone(),
-        (None, None) => return Err(CmdError::Failed("the clipboard is empty".into())),
     };
     super::paste::insert(s, frag)?;
     sel_result(s)
@@ -317,6 +318,9 @@ fn paste_text(s: &mut Session, v: &Value) -> CmdResult {
         Some(t) => t.to_string(),
         None => s.clipboard.as_ref().map(|f| f.plain_text()).unwrap_or_default(),
     };
+    if text.is_empty() {
+        return Err(CmdError::Failed("the clipboard has no text to paste".into()));
+    }
     super::type_text(s, &text.replace("\r\n", "\r").replace('\n', "\r"))?;
     sel_result(s)
 }

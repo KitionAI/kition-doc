@@ -49,6 +49,52 @@ fn an_accepted_suggestion_leaves_the_picture_beside_its_text() {
     }
 }
 
+/// No copy, or explicitly empty text, cannot stand in for selected words. A space can.
+#[test]
+fn empty_paste_keeps_the_selection() {
+    for command in ["edit.pasteText", "edit.pasteMerge", "edit.paste"] {
+        let mut s = Session::new(Document::from_text("Keep"));
+        select(&mut s, 0, 0, 4);
+        let selection = s.sel.clone();
+        for params in [json!({}), json!({ "text": "" })] {
+            let error = s.run(command, &params).unwrap_err().to_string();
+            assert!(error.contains("clipboard"), "{command}: {error}");
+            assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep");
+            assert_eq!(s.sel, selection);
+        }
+        run(&mut s, command, json!({ "text": " " }));
+        assert_eq!(s.doc.plain_text(StoryRef::Body), " ");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep");
+    }
+}
+
+/// A picture has no plain text but is a valid formatted copy. A matching text copy still keeps its bold.
+#[test]
+fn empty_paste_checks_keep_copied_pictures_and_formatting() {
+    let mut s = with_picture("Keep", 4);
+    let end = s.doc.end_of(StoryRef::Body).off;
+    select(&mut s, 0, 4, end);
+    assert_eq!(run(&mut s, "edit.copy", json!({}))["text"], "");
+    select(&mut s, 0, 0, 4);
+    for command in ["edit.pasteText", "edit.pasteMerge"] {
+        assert!(s.run(command, &json!({})).is_err());
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep");
+        assert_eq!(pictures(&s), 1);
+    }
+    run(&mut s, "edit.paste", json!({ "text": "" }));
+    assert_eq!(pictures(&s), 2);
+
+    let mut s = Session::new(Document::from_text("A B"));
+    select(&mut s, 0, 0, 1);
+    run(&mut s, "format.bold", json!({}));
+    run(&mut s, "edit.copy", json!({}));
+    select(&mut s, 0, 2, 3);
+    run(&mut s, "edit.paste", json!({ "text": "A" }));
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "A A");
+    assert_eq!(s.doc.body[0].as_para().unwrap().props_of_char(2).bold, Some(true));
+}
+
 /// A web page whose only content is a picture the clipboard gives the address of: nothing comes of
 /// it, so the selected text stays; the clipboard's plain text goes in when it has some.
 #[test]

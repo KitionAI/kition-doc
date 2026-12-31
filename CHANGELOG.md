@@ -8,6 +8,7 @@
   begins with, if any.
 - A saved .docx has the ids of paragraphs and the named fields of a template in tables nested up to 24 deep.
 - An agent can paste the RTF it gives to `edit.pasteSpecial`, as it can HTML and text.
+- Paste, Keep Text Only and Merge Formatting leave the selection alone when there is nothing to paste.
 - `text.insertFromFile`, `object.insert`, `file.compare` and `file.combine` answer `unreadParts` and `flattened` for the
   file they read, as `file.open` does.
 - An object that both `doc_inspect` and `drawing.describe` list has the same `id` in both: `doc_inspect` gives it in the
