@@ -9,6 +9,9 @@ if toolchain="$(rustc --print sysroot 2>/dev/null)" && [ -d "$toolchain/lib" ]; 
 fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo/target}"
 cd "$repo"
+# The engine is compiled as one piece (Cargo.toml's release profile, which the headless programs share, is
+# not): code that many crates use is then in it once, which makes it smaller for the same speed.
+export CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 wasm-pack build bindings/wasm --target web --release --no-typescript --out-dir "$web/public/engine"
 rm -f "$web/public/engine/.gitignore" "$web/public/engine/package.json"
 # The files the kit brings that are not in the engine (kit.json `resources`), and their lock, where a
