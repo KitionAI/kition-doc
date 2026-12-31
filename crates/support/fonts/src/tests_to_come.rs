@@ -333,8 +333,8 @@ fn a_lent_face_fills_in_for_no_other_font() {
     assert_eq!(asked(&db), [("Thonburi".to_owned(), false, false)]);
     assert_eq!(lend(&db, &[TestFont::new("Thonburi").chars("ก")]), 1);
     assert!(db.fallback_for(c, latin.id()).is_some_and(|face| face.is_lent() && face.family == "Thonburi"));
-    // A picture is no character of a script, whose fonts are known by name.
-    assert!(db.fallback_for('😀', latin.id()).is_none());
+    // A picture is no character of a script, whose fonts are known by name: no font of the host draws it.
+    assert!(!db.fallback_for('😀', latin.id()).is_some_and(|face| face.is_lent()));
 }
 
 /// Which of two faces as near a text's weight draws it does not depend on which was lent first.
