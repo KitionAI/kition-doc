@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A Markdown file with formulas ($...$ and $$...$$), footnotes, task lists and quotes in quotes opens with equations,
+  footnotes, check boxes and a further indent for each inner quote. They stayed as their signs. Exporting to Markdown
+  writes them the same way. A formula that is not understood stays as its source.
+- Code with a vertical bar in a table cell no longer adds a column to an exported Markdown table.
 - Emoji are drawn, in their colours, and Arabic, Persian and Urdu text with its letters joined, on every machine and in the
   browser: the kit brings a font for each, read once a document needs it. In a PDF they stay text.
 - The check of a document says how many characters of its text no font has, and which (`doc.missing-glyph`).

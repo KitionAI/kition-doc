@@ -65,7 +65,7 @@ features:
     status: partial
     paths: [crates/engine/doc/src/text_look.rs, crates/formats/docx/src/read/props.rs, crates/engine/doc/src/props.rs, crates/engine/layout/src/letters.rs, crates/engine/layout/src/display.rs]
     gap: 3-D effects, dashed outlines and an outline with a gradient (drawn in its first colour) are not drawn. Art text bent to a shape has no shadow, glow or reflection, and vertical text with upright letters neither these nor a gradient. The blur of a reflection is not drawn. No command sets the effects.
-    cases: [regressions/issue-text-outline-read, regressions/issue-text-outline-draw, regressions/issue-text-outline-warp, regressions/issue-text-blur-read, regressions/issue-text-blur-draw, regressions/issue-text-gradient-and-no-fill, regressions/issue-text-shadow-glow-reflection, regressions/issue-text-outline-in-kdoc]
+    cases: [regressions/issue-text-outline-read, regressions/issue-text-outline-draw, regressions/issue-text-outline-warp, regressions/issue-text-blur-read, regressions/issue-text-blur-draw, regressions/issue-text-gradient-and-no-fill, regressions/issue-text-shadow-glow-reflection, regressions/issue-text-outline-in-kdoc, regressions/issue-text-shadow-without-a-size, regressions/issue-text-shadow-blur-spreads]
     since: "2026-11-17"
   - id: doc.drawing.picture-adjust
     title: Pictures are drawn with their colour adjustments (brightness, contrast, washout, grey scale, black and white, opacity)
@@ -782,10 +782,10 @@ features:
     priority: P1
     status: partial
     commands: [file.new, file.open, file.save, file.saveAs, file.close, file.versions, file.recover, file.autosave]
-    paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/tests/source_date_epoch.rs]
+    paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/tests/source_date_epoch.rs, crates/formats/formats/src/markdown.rs, crates/formats/formats/src/formula.rs]
     target: "Word"
-    gap: DOCX round trips are tested at the format level (crates/formats/docx/tests); no case reopens a whole document through the commands.
-    cases: [regressions/issue-1, regressions/issue-save-unchanged-same-bytes, regressions/issue-text-encodings, regressions/issue-text-told-by-few-characters, regressions/issue-opening-notes-follow-the-file]
+    gap: DOCX round trips are tested at the format level (crates/formats/docx/tests); no case reopens a whole document through the commands. In a Markdown file an array, a numbered formula (\tag) and a formula with a command the shared converter does not know stay as their source; a footnote with several marks becomes one footnote for each, and its label becomes a number.
+    cases: [regressions/issue-1, regressions/issue-save-unchanged-same-bytes, regressions/issue-text-encodings, regressions/issue-text-told-by-few-characters, regressions/issue-opening-notes-follow-the-file, regressions/issue-markdown-formulas, regressions/issue-markdown-footnotes, regressions/issue-markdown-task-lists, regressions/issue-markdown-nested-quotes, regressions/issue-markdown-bar-in-code]
     since: "2026-11-17"
   - id: doc.file.kdoc
     title: "The .kdoc file, Kition Doc's own format: a ZIP of mimetype, meta.json (docId) and content.json (the KDM content), pictures as asset references, for an explicit choice and Kition One (new documents are .docx); Save as Kition Document beside a .docx and Export › Word Document beside a .kdoc"

@@ -248,7 +248,7 @@ impl Writer {
                     prev_space = false;
                 }
                 Inline::Anchor(a) => out.push_str(&format!("<text:bookmark text:name=\"{}\"/>", x(a))),
-                Inline::Figure(_) | Inline::Equation { .. } => {}
+                Inline::Figure(_) | Inline::Equation { .. } | Inline::Formula { .. } | Inline::Note(..) | Inline::Check(_) => {}
             }
         }
     }
@@ -1378,7 +1378,7 @@ pub fn parse(bytes: &[u8]) -> Result<Flow, String> {
     if blocks.is_empty() {
         blocks.push(FBlock::Para(Para::default()));
     }
-    Ok(Flow { blocks, meta })
+    Ok(Flow { blocks, meta, ..Default::default() })
 }
 
 /// Parse an `.odt` package into a document.

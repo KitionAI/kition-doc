@@ -1,21 +1,30 @@
-//! Markdown: a CommonMark subset plus GitHub tables and strikethrough.
+//! Markdown: a CommonMark subset plus GitHub tables, strikethrough, task lists, footnotes and formulas.
 //!
 //! Import: ATX and setext headings, paragraphs with soft/hard breaks, block quotes (→ Quote
 //! style), fenced and indented code (→ one Code paragraph per line), thematic breaks (→ a
-//! bottom-border paragraph), bullet and ordered lists (nested by indentation), GFM pipe tables,
-//! and inlines: emphasis/strong (the CommonMark delimiter algorithm), `~~strike~~`, code spans,
-//! inline links, autolinks, images (`data:` URIs become pictures, others their alt text),
-//! backslash escapes, entities, `<br>` and `<a id>` anchors.
+//! bottom-border paragraph), bullet and ordered lists (nested by indentation; `[x]` and `[ ]` at the
+//! start of an item are check boxes), GFM pipe tables, footnotes (`[^1]` and `[^1]: …`), formulas
+//! (`$…$`, `$$…$$`; one that is not understood stays as its source), and inlines: emphasis/strong
+//! (the CommonMark delimiter algorithm), `~~strike~~`, code spans, inline links, autolinks, images
+//! (`data:` URIs become pictures, others their alt text), backslash escapes, entities, `<br>` and
+//! `<a id>` anchors.
 //!
 //! Export writes the same constructs; pictures become `![alt](media-name)` placeholders.
 
-use kition_doc_doc::{Align, Document};
+use std::collections::HashSet;
 
+use kition_doc_doc::controls::check_symbol;
+use kition_doc_doc::{Align, Document};
+use kition_office_core::math::to_linear;
+
+use crate::formula;
 use crate::html::decode_entity;
-use crate::model::{self, Cell, FBlock, FTable, Fmt, Inline, Kind, ListInfo, Para, make_img};
+use crate::model::{self, Cell, FBlock, FTable, Fmt, Inline, Kind, ListInfo, Para, make_img, note_text};
 
 /// Nesting limit for block containers (quotes, list items) and inline links.
 const MAX_NEST: usize = 32;
+/// Longest label of a footnote, bytes.
+const MAX_LABEL: usize = 200;
 
 // ---------------------------------------------------------------------------------------------
 // Import
@@ -29,12 +38,131 @@ pub fn import(text: &str) -> Document {
 pub fn parse(text: &str) -> model::Flow {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let lines: Vec<String> = text.split('\n').map(|l| expand_tabs(l.trim_end_matches('\r'))).collect();
+    let (lines, said) = take_notes(lines);
     let mut blocks = parse_blocks(&lines, 0, 0);
+    let labels: HashSet<&str> = said.iter().map(|(label, _)| label.as_str()).collect();
+    let mut marked = HashSet::new();
+    settle_marks(&mut blocks, &labels, &mut marked);
+    let mut notes = Vec::new();
+    for (label, lines) in &said {
+        let mut note = parse_blocks(lines, 1, 0);
+        // A footnote has no footnotes.
+        settle_marks(&mut note, &HashSet::new(), &mut HashSet::new());
+        if marked.contains(label) {
+            notes.push((label.clone(), note));
+            continue;
+        }
+        // Its mark was no mark (it stood in code): what the note says is text.
+        let mut head = Para::default();
+        head.push_text(&format!("{}: ", note_text(label)), &Fmt::default());
+        match note.first_mut() {
+            Some(FBlock::Para(first)) => first.inlines.splice(0..0, head.inlines).for_each(drop),
+            _ => blocks.push(FBlock::Para(head)),
+        }
+        blocks.extend(note);
+    }
     // A leading "Title" from front matter isn't supported; a first-level heading stays a heading.
     if blocks.is_empty() {
         blocks.push(FBlock::Para(Para::default()));
     }
-    model::Flow { blocks, meta: Default::default() }
+    model::Flow { blocks, notes, meta: Default::default() }
+}
+
+/// The label of the footnote mark `[^label]` at byte `at` of `s`, and where the mark ends.
+fn note_mark(s: &str, at: usize) -> Option<(&str, usize)> {
+    let rest = s.get(at..)?.strip_prefix("[^")?;
+    let len = rest.find(|c: char| !(c.is_alphanumeric() || matches!(c, '-' | '_' | '.')))?;
+    (len > 0 && len <= MAX_LABEL && rest.get(len..)?.starts_with(']')).then_some((rest.get(..len)?, at + len + 3))
+}
+
+/// The label and the first line of the footnote that starts on line `l` (`[^1]: what it says`).
+fn note_head(l: &str) -> Option<(&str, &str)> {
+    let t = l.trim_start();
+    let (label, end) = note_mark(t, 0).filter(|_| indent(l) < 4)?;
+    Some((label, t.get(end..)?.strip_prefix(':')?.trim_start()))
+}
+
+/// Take the footnotes that have a mark in the text out of `lines`: what is left, and the lines of each
+/// footnote by its label.
+fn take_notes(lines: Vec<String>) -> (Vec<String>, Vec<(String, Vec<String>)>) {
+    let mut marked: HashSet<&str> = HashSet::new();
+    if !lines.iter().any(|l| note_head(l).is_some()) {
+        return (lines, Vec::new());
+    }
+    for l in &lines {
+        let text = note_head(l).map_or(l.as_str(), |(_, said)| said);
+        marked.extend(text.match_indices("[^").filter_map(|(at, _)| Some(note_mark(text, at)?.0)));
+    }
+    let mut left = Vec::with_capacity(lines.len());
+    let mut notes: Vec<(String, Vec<String>)> = Vec::new();
+    let mut taken: HashSet<&str> = HashSet::new();
+    let mut open: Option<(char, usize)> = None;
+    let mut i = 0;
+    while let Some(line) = lines.get(i) {
+        i += 1;
+        let t = line.trim_start();
+        match open {
+            Some((c, n)) if closes_fence(t, c, n) => open = None,
+            Some(_) => {}
+            None => open = fence(t),
+        }
+        let head = if open.is_none() { note_head(line) } else { None };
+        let Some((label, first)) = head.filter(|(label, _)| marked.contains(label) && !taken.contains(label)) else {
+            left.push(line.clone());
+            continue;
+        };
+        taken.insert(label);
+        let mut said = vec![first.to_string()];
+        while let Some(l) = lines.get(i) {
+            if is_blank(l) {
+                // What comes after a blank line is the footnote's when it is indented.
+                let blank = lines.iter().skip(i).take_while(|l| is_blank(l)).count();
+                if !lines.get(i + blank).is_some_and(|l| indent(l) >= 4) {
+                    break;
+                }
+                said.extend(std::iter::repeat_n(String::new(), blank));
+                i += blank;
+            } else if indent(l) >= 4 {
+                said.push(strip_indent(l, 4).to_string());
+                i += 1;
+            } else if said.last().is_some_and(|x| !is_blank(x)) && !interrupts(l) && note_head(l).is_none() {
+                said.push(l.clone());
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        left.push(String::new());
+        notes.push((label.to_string(), said));
+    }
+    (left, notes)
+}
+
+/// Turn the marks of footnotes that are not among `labels` back into text, and note the others in `marked`.
+fn settle_marks(blocks: &mut [FBlock], labels: &HashSet<&str>, marked: &mut HashSet<String>) {
+    for block in blocks {
+        match block {
+            FBlock::Para(p) => {
+                if !p.inlines.iter().any(|i| matches!(i, Inline::Note(..))) {
+                    continue;
+                }
+                let inlines = std::mem::take(&mut p.inlines);
+                for inline in inlines {
+                    match inline {
+                        Inline::Note(label, f) if !labels.contains(label.as_str()) => p.push_text(&note_text(&label), &f),
+                        Inline::Text(text, f) => p.push_text(&text, &f),
+                        other => {
+                            if let Inline::Note(label, _) = &other {
+                                marked.insert(label.clone());
+                            }
+                            p.inlines.push(other);
+                        }
+                    }
+                }
+            }
+            FBlock::Table(t) => t.rows.iter_mut().flatten().for_each(|c| settle_marks(&mut c.blocks, labels, marked)),
+        }
+    }
 }
 
 /// Leading tabs → spaces (tab stops of 4); the rest of the line is kept.
@@ -127,6 +255,11 @@ fn fence(t: &str) -> Option<(char, usize)> {
     Some((c, n))
 }
 
+/// Whether the line `t` closes a code block that `n` of `c` opened.
+fn closes_fence(t: &str, c: char, n: usize) -> bool {
+    fence(t).is_some_and(|(x, m)| x == c && m >= n) && t.trim_start_matches(c).trim().is_empty()
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct Marker {
     ordered: bool,
@@ -163,17 +296,36 @@ fn split_row(l: &str) -> Vec<String> {
     let t = if t.ends_with('|') && !t.ends_with("\\|") { &t[..t.len() - 1] } else { t };
     let mut cells = Vec::new();
     let mut cur = String::new();
-    let mut chars = t.chars().peekable();
-    let mut in_code = false;
-    while let Some(c) = chars.next() {
+    let mut rest = t.chars().peekable();
+    let mut i = 0;
+    // Where the code span the row is in ends.
+    let mut code_end = 0;
+    while let Some(c) = rest.next() {
+        let in_code = i < code_end;
+        i += c.len_utf8();
         match c {
-            '\\' if chars.peek() == Some(&'|') => {
+            '\\' if rest.peek() == Some(&'|') => {
                 cur.push('|');
-                chars.next();
+                i += 1;
+                rest.next();
             }
-            '`' => {
-                in_code = !in_code;
+            // An escaped backtick starts no code.
+            '\\' if !in_code => {
                 cur.push(c);
+                if let Some(next) = rest.next() {
+                    cur.push(next);
+                    i += next.len_utf8();
+                }
+            }
+            '`' if !in_code => {
+                cur.push(c);
+                let mut n = 1;
+                while rest.next_if_eq(&'`').is_some() {
+                    cur.push('`');
+                    i += 1;
+                    n += 1;
+                }
+                code_end = find_backticks(t, i, n).map_or(i, |end| end + n);
             }
             '|' if !in_code => cells.push(std::mem::take(&mut cur).trim().to_string()),
             _ => cur.push(c),
@@ -294,6 +446,17 @@ fn parse_blocks(lines: &[String], depth: usize, level: u8) -> Vec<FBlock> {
             continue;
         }
         let t = line.trim_start();
+        if let Some((src, next)) = math_block(lines, i) {
+            flush_para(&mut para, &mut out, depth);
+            let mut p = Para::default();
+            match formula::read(&src) {
+                Some(nodes) => p.inlines.push(Inline::Formula { nodes, display: true }),
+                None => p.push_text(&format!("$${src}$$"), &Fmt::default()),
+            }
+            out.push(FBlock::Para(p));
+            i = next;
+            continue;
+        }
         // Setext heading underline.
         if !para.is_empty() {
             let u = t.trim_end();
@@ -328,7 +491,7 @@ fn parse_blocks(lines: &[String], depth: usize, level: u8) -> Vec<FBlock> {
             while let Some(l) = lines.get(i) {
                 i += 1;
                 let lt = l.trim_start();
-                if indent(l) < 4 && fence(lt).is_some_and(|(c, n)| c == fc && n >= fl) && lt.trim_start_matches(fc).trim().is_empty() {
+                if indent(l) < 4 && closes_fence(lt, fc, fl) {
                     break;
                 }
                 out.push(code_para(strip_indent(l, ind)));
@@ -356,10 +519,12 @@ fn parse_blocks(lines: &[String], depth: usize, level: u8) -> Vec<FBlock> {
                 out.push(FBlock::Para(p));
             } else {
                 for mut b in parse_blocks(&inner, depth + 1, level) {
-                    if let FBlock::Para(p) = &mut b
-                        && p.kind == Kind::Normal
-                    {
-                        p.kind = Kind::Quote;
+                    if let FBlock::Para(p) = &mut b {
+                        match p.kind {
+                            Kind::Normal => p.kind = Kind::Quote,
+                            Kind::Quote => p.quoted = p.quoted.saturating_add(1),
+                            _ => {}
+                        }
                     }
                     out.push(b);
                 }
@@ -446,13 +611,23 @@ fn parse_list(lines: &[String], mut i: usize, depth: usize, level: u8, out: &mut
             item.pop();
         }
         let li = ListInfo { ordered: first.ordered, level: level.min(8) };
-        let inner = if depth >= MAX_NEST {
+        let task = item.first().and_then(|l| task_mark(l));
+        let mut inner = if depth >= MAX_NEST {
             let mut p = Para::default();
             p.push_text(&item.join(" "), &Fmt::default());
             vec![FBlock::Para(p)]
         } else {
             parse_blocks(&item, depth + 1, level.saturating_add(1).min(8))
         };
+        if let Some((mark, checked)) = task
+            && let Some(FBlock::Para(p)) = inner.first_mut()
+            && let Some(Inline::Text(text, _)) = p.inlines.first_mut()
+            && let Some(after) = text.strip_prefix(mark)
+        {
+            *text = after.to_string();
+            p.inlines.retain(|i| !matches!(i, Inline::Text(t, _) if t.is_empty()));
+            p.inlines.insert(0, Inline::Check(checked));
+        }
         let mut placed = false;
         if inner.is_empty() {
             out.push(FBlock::Para(Para { list: Some(li), ..Default::default() }));
@@ -504,7 +679,83 @@ fn parse_list(lines: &[String], mut i: usize, depth: usize, level: u8, out: &mut
     i
 }
 
+/// The mark of a task at the start of an item's text, and whether the task is done.
+fn task_mark(l: &str) -> Option<(&'static str, bool)> {
+    let (mark, done) = [("[ ]", false), ("[x]", true), ("[X]", true)].into_iter().find(|(mark, _)| l.starts_with(mark))?;
+    let after = l.get(mark.len()..)?;
+    (after.starts_with(' ') || after.is_empty()).then_some((mark, done))
+}
+
+/// The formula on lines of its own that the `$$` at the start of line `at` opens: its source, and the
+/// line after it. It has no blank line in it but at its ends.
+fn math_block(lines: &[String], at: usize) -> Option<(String, usize)> {
+    let mut src = String::new();
+    let mut ended = false;
+    for (k, line) in lines.iter().enumerate().skip(at) {
+        let line = if k == at { line.trim().strip_prefix("$$")? } else { line.trim() };
+        if ended && !line.is_empty() && !line.starts_with("$$") {
+            return None;
+        }
+        if let Some(end) = find_dollars(line, 2) {
+            src.push_str(line.get(..end)?);
+            return (line.len() == end + 2 && is_formula(&src)).then_some((src, k + 1));
+        }
+        ended = line.is_empty() && !is_blank(&src);
+        src.push_str(line);
+        src.push('\n');
+    }
+    None
+}
+
 // ---- inlines ----
+
+/// Where the next `n` dollar signs without a backslash are in `s`.
+fn find_dollars(s: &str, n: usize) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut i = 0;
+    while let Some(&c) = b.get(i) {
+        match c {
+            b'\\' => i += 1,
+            b'$' if n == 1 || b.get(i + 1) == Some(&b'$') => return Some(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Whether what stands between dollar signs can be a formula: not code, not words about money, and not the
+/// ` - ` of `$$ - $$$`.
+fn is_formula(src: &str) -> bool {
+    let signs = ['\\', '^', '_', '=', '+', '<', '>', '{', '}', '|', '*'];
+    let has_word = src.split(|c: char| !c.is_alphabetic()).any(|word| word.chars().nth(1).is_some());
+    let is_text = has_word && !src.contains(signs) && src.contains(|c: char| c.is_whitespace() || (c.is_alphabetic() && !c.is_ascii()));
+    src.contains(|c: char| c.is_alphanumeric() || c == '\\') && !src.contains('`') && !is_text
+}
+
+/// Whether a `$` between `src` and `next` closes a formula: not in `$5-$10` and `$HOME/$USER`.
+fn closes_formula(src: &str, next: Option<char>) -> bool {
+    let Some(last) = src.chars().next_back().filter(|c| !c.is_whitespace()) else { return false };
+    match next {
+        Some(c) if c.is_ascii_digit() => false,
+        Some(c) if c.is_ascii_alphabetic() => last.is_alphanumeric() || matches!(last, '}' | ')' | ']' | '\''),
+        _ => true,
+    }
+}
+
+/// The formula the `$` or `$$` at byte `at` opens: its source, whether it is one on a line of its own, and
+/// where it ends.
+fn formula_at(s: &str, at: usize) -> Option<(&str, bool, usize)> {
+    let rest = s.get(at..)?;
+    let display = rest.starts_with("$$");
+    let mark = if display { 2 } else { 1 };
+    let inner = rest.get(mark..)?;
+    let len = find_dollars(inner, mark)?;
+    let src = inner.get(..len)?;
+    let next = inner.get(len + mark..)?.chars().next();
+    let fits = display || (!src.starts_with(char::is_whitespace) && !src.contains('\n') && closes_formula(src, next));
+    (fits && is_formula(src)).then_some((src, display, at + mark + len + mark))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Emph {
@@ -742,6 +993,26 @@ fn tokenize(s: &str, base: &Fmt, depth: usize) -> Vec<Node> {
                 }
                 text_start = i;
             }
+            b'$' => {
+                flush!();
+                let end = match formula_at(s, i) {
+                    Some((src, display, end)) => {
+                        match formula::read(src) {
+                            Some(formula) => nodes.push(Node::Inl(Inline::Formula { nodes: formula, display })),
+                            // Not understood: its source, as it is.
+                            None => push_text(&mut nodes, s.get(i..end).unwrap_or(""), base),
+                        }
+                        end
+                    }
+                    None => {
+                        let end = if b.get(i + 1) == Some(&b'$') { i + 2 } else { i + 1 };
+                        push_text(&mut nodes, s.get(i..end).unwrap_or(""), base);
+                        end
+                    }
+                };
+                i = end;
+                text_start = i;
+            }
             b'*' | b'_' | b'~' => {
                 flush!();
                 let ch = c as char;
@@ -781,10 +1052,7 @@ fn tokenize(s: &str, base: &Fmt, depth: usize) -> Vec<Node> {
                 match parsed {
                     Some((inner, dest, end)) if img => {
                         flush!();
-                        let alt: String = parse_inlines(&inner, &Fmt::default(), depth + 1)
-                            .iter()
-                            .filter_map(|x| if let Inline::Text(t, _) = x { Some(t.as_str()) } else { None })
-                            .collect();
+                        let alt = Para { inlines: parse_inlines(&inner, &Fmt::default(), depth + 1), ..Default::default() }.text();
                         match model::data_uri(&dest).and_then(|d| make_img(d, None, None, &alt)) {
                             Some(im) => nodes.push(Node::Inl(Inline::Image(im))),
                             None => push_text(&mut nodes, &alt, base),
@@ -802,7 +1070,15 @@ fn tokenize(s: &str, base: &Fmt, depth: usize) -> Vec<Node> {
                         i = end;
                         text_start = i;
                     }
-                    _ => i += 1,
+                    _ => match note_mark(s, i) {
+                        Some((label, end)) => {
+                            flush!();
+                            nodes.push(Node::Inl(Inline::Note(label.to_string(), base.clone())));
+                            i = end;
+                            text_start = i;
+                        }
+                        None => i += 1,
+                    },
                 }
             }
             b'<' => {
@@ -984,6 +1260,10 @@ fn emit(mut nodes: Vec<Node>) -> Vec<Inline> {
         match n {
             Node::Text(t, f) => push(&mut out, t, f, em, strong, strike),
             Node::Inl(Inline::Text(t, f)) => push(&mut out, t, f, em, strong, strike),
+            Node::Inl(Inline::Note(label, f)) => {
+                let f = Fmt { italic: f.italic || em > 0, bold: f.bold || strong > 0, strike: f.strike || strike > 0, ..f.clone() };
+                out.push(Inline::Note(label.clone(), f));
+            }
             Node::Inl(other) => out.push(other.clone()),
             Node::Delim { ch, left, opens, closes, .. } => {
                 for e in closes {
@@ -1026,6 +1306,59 @@ fn escape(s: &str) -> String {
         }
     }
     out
+}
+
+/// [`escape`] with the dollar signs, where they could make a formula.
+fn escape_dollars(s: &str) -> String {
+    escape(s).replace('$', "\\$")
+}
+
+/// The text of a picture with none to show.
+fn alt_md(alt: &str) -> String {
+    if alt.matches('$').count() > 1 { escape_dollars(alt) } else { escape(alt) }
+}
+
+/// `tex` with the names of the signs `|` and `\|`.
+fn without_pipes(tex: &str) -> String {
+    let mut out = String::with_capacity(tex.len());
+    let mut chars = tex.chars();
+    while let Some(c) = chars.next() {
+        match (c, if c == '\\' { chars.next() } else { None }) {
+            ('|', _) => out.push_str("\\vert "),
+            (_, Some('|')) => out.push_str("\\Vert "),
+            (_, next) => out.extend([Some(c), next].into_iter().flatten()),
+        }
+    }
+    out
+}
+
+/// A formula between its dollar signs; nothing for one that can not stand there. `cell` is for a table's
+/// cell, where a `|` would end it.
+fn formula_md(tex: &str, display: bool, cell: bool) -> Option<String> {
+    if find_dollars(tex, 1).is_some() || tex.contains('`') || tex.ends_with('\\') || !(display || closes_formula(tex, None)) {
+        return None;
+    }
+    let mut tex = if cell { without_pipes(tex) } else { tex.to_string() };
+    if !is_formula(&tex) {
+        // Its letters alone would read as words.
+        tex.push_str("{}");
+    }
+    if !is_formula(&tex) {
+        return None;
+    }
+    let mark = if display { "$$" } else { "$" };
+    Some(format!("{mark}{}{mark}", tex.trim()))
+}
+
+/// `text` for the place right after the formula or the footnote mark that `before` ends with: a first
+/// character that would change what that is stands as its number.
+fn apart(before: &str, text: String) -> String {
+    let Some(c) = text.chars().next() else { return text };
+    let joins = match before.strip_suffix('$') {
+        Some(formula) => !formula.ends_with('$') && !closes_formula(formula, Some(c)),
+        None => matches!(c, ':' | '('),
+    };
+    if joins { format!("&#{};{}", u32::from(c), text.get(c.len_utf8()..).unwrap_or("")) } else { text }
 }
 
 /// Escape what would start a block at the beginning of a line.
@@ -1077,14 +1410,15 @@ enum Mark {
     Strike,
 }
 
-/// Inline spans → Markdown with properly nested markers.
-fn inlines_md(inlines: &[Inline]) -> String {
+/// Inline spans → Markdown with properly nested markers. `cell` is for a table's cell.
+fn inlines_md(inlines: &[Inline], cell: bool) -> String {
     // Split into (text, fmt) pieces with whitespace moved outside emphasis.
     let mut pieces: Vec<(String, Fmt, Option<String>)> = Vec::new();
-    let inlines = crate::model::equations_as_text(inlines);
-    for i in inlines.iter() {
+    let mut dollars = 0;
+    for i in inlines {
         match i {
             Inline::Text(t, f) => {
+                dollars += if f.code { 0 } else { t.matches('$').count() };
                 let has_emph = f.bold || f.italic || f.strike;
                 if has_emph && !f.code {
                     let core = t.trim_matches([' ', '\t', '\n']);
@@ -1106,16 +1440,26 @@ fn inlines_md(inlines: &[Inline]) -> String {
             }
             Inline::Image(img) => {
                 let name = format!("image.{}", img.ext);
-                pieces.push((String::new(), Fmt::default(), Some(format!("![{}]({})", escape(&img.alt), name))));
+                pieces.push((String::new(), Fmt::default(), Some(format!("![{}]({})", alt_md(&img.alt), name))));
             }
             Inline::Anchor(a) => {
                 let safe: String = a.chars().filter(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | ':')).collect();
                 pieces.push((String::new(), Fmt::default(), Some(format!("<a id=\"{safe}\"></a>"))));
             }
-            Inline::Figure(alt) => pieces.push((String::new(), Fmt::default(), Some(format!("![{}]()", escape(alt))))),
-            Inline::Equation { .. } => {}
+            Inline::Figure(alt) => pieces.push((String::new(), Fmt::default(), Some(format!("![{}]()", alt_md(alt))))),
+            Inline::Equation { linear, .. } => pieces.push((linear.clone(), Fmt::default(), None)),
+            Inline::Formula { nodes, display } => {
+                let written = formula_md(&formula::write(nodes), *display, cell);
+                let text = if written.is_none() { to_linear(nodes) } else { String::new() };
+                dollars += if written.is_some() { 2 } else { text.matches('$').count() };
+                pieces.push((text, Fmt::default(), written));
+            }
+            Inline::Note(label, _) => pieces.push((String::new(), Fmt::default(), Some(note_text(label)))),
+            Inline::Check(checked) => pieces.push((check_symbol("", *checked).to_string(), Fmt::default(), None)),
         }
     }
+    // Where `out` ends with a formula or a footnote mark.
+    let mut marked = 0;
     let mut out = String::new();
     let mut stack: Vec<Mark> = Vec::new();
     let mut link: Option<String> = None;
@@ -1124,16 +1468,21 @@ fn inlines_md(inlines: &[Inline]) -> String {
             out.push_str(marker(m));
         }
     };
+    // In a cell a `|` has a backslash before it, in code too.
+    let target = |l: &str| if cell { link_target(l).replace('|', "\\|") } else { link_target(l) };
     for (text, f, raw) in pieces {
         // Links are the outermost construct.
         if f.link != link || raw.is_some() {
             close_all(&mut out, &mut stack);
             if let Some(l) = &link {
-                out.push_str(&format!("]({})", link_target(l)));
+                out.push_str(&format!("]({})", target(l)));
             }
             link = None;
             if let Some(r) = raw {
                 out.push_str(&r);
+                if r.ends_with(['$', ']']) {
+                    marked = out.len();
+                }
                 continue;
             }
             if let Some(l) = &f.link {
@@ -1158,14 +1507,17 @@ fn inlines_md(inlines: &[Inline]) -> String {
             }
         }
         if f.code {
-            out.push_str(&code_span(&text));
+            let code = code_span(&text);
+            out.push_str(&if cell { code.replace('|', "\\|") } else { code });
         } else {
-            out.push_str(&escape(&text).replace('\n', "\\\n").replace('\t', "    "));
+            let text = if dollars > 1 { escape_dollars(&text) } else { escape(&text) };
+            let text = text.replace('\n', "\\\n").replace('\t', "    ");
+            out.push_str(&if marked > 0 && marked == out.len() { apart(&out, text) } else { text });
         }
     }
     close_all(&mut out, &mut stack);
     if let Some(l) = &link {
-        out.push_str(&format!("]({})", link_target(l)));
+        out.push_str(&format!("]({})", target(l)));
     }
     out
 }
@@ -1188,7 +1540,7 @@ fn table_md(t: &FTable, out: &mut Vec<String>) {
         let mut parts = Vec::new();
         for b in &c.blocks {
             match b {
-                FBlock::Para(p) => parts.push(inlines_md(&p.inlines).replace("\\\n", "<br>")),
+                FBlock::Para(p) => parts.push(inlines_md(&p.inlines, true).replace("\\\n", "<br>")),
                 FBlock::Table(inner) => parts.push(escape(&inner.rows.iter().flat_map(|r| r.iter().map(Cell::text)).collect::<Vec<_>>().join(" "))),
             }
         }
@@ -1232,9 +1584,25 @@ fn table_md(t: &FTable, out: &mut Vec<String>) {
 
 /// Markdown text of a document.
 pub fn export(doc: &Document) -> String {
-    let flow = model::from_doc_unraised(doc);
+    let flow = model::from_doc_marked(doc);
     let mut out: Vec<String> = Vec::new();
     write_blocks(&flow.blocks, &mut out);
+    for (label, note) in &flow.notes {
+        let mut said = Vec::new();
+        write_blocks(note, &mut said);
+        let said = said.join("\n");
+        let mut text = format!("{}:", note_text(label));
+        for (k, line) in said.trim_end().split('\n').enumerate() {
+            text.push_str(match (k, line) {
+                (_, "") => "",
+                (0, _) => " ",
+                _ => "    ",
+            });
+            text.push_str(line);
+            text.push('\n');
+        }
+        out.push(text.trim_end().to_string());
+    }
     let mut s = out.join("\n");
     while s.ends_with("\n\n") {
         s.pop();
@@ -1243,6 +1611,13 @@ pub fn export(doc: &Document) -> String {
         s.push('\n');
     }
     s
+}
+
+/// `body` with `prefix` before each line after the first. A formula on a line of its own needs no break
+/// before it.
+fn with_prefix(body: &str, prefix: &str) -> String {
+    let broken = format!("\\\n{prefix}");
+    body.replace("\\\n", &broken).replace(&format!("{broken}$$"), &format!("\n{prefix}$$"))
 }
 
 fn write_blocks(blocks: &[FBlock], out: &mut Vec<String>) {
@@ -1276,7 +1651,12 @@ fn write_blocks(blocks: &[FBlock], out: &mut Vec<String>) {
                 continue;
             }
             FBlock::Para(p) => {
-                let body = inlines_md(&p.inlines);
+                // A task starts with its check box.
+                let (task, inlines) = match (p.list, p.inlines.split_first()) {
+                    (Some(_), Some((Inline::Check(checked), rest))) => (if *checked { "[x] " } else { "[ ] " }, rest),
+                    _ => ("", p.inlines.as_slice()),
+                };
+                let body = inlines_md(inlines, false);
                 match p.list {
                     Some(li) => {
                         let lv = li.level.min(8) as usize;
@@ -1296,8 +1676,9 @@ fn write_blocks(blocks: &[FBlock], out: &mut Vec<String>) {
                         let marker = if li.ordered { format!("{}.", n.unwrap_or(1)) } else { "-".to_string() };
                         let pad = " ".repeat(4 * lv);
                         let cont = " ".repeat(4 * lv + marker.len() + 1);
-                        let body = body.replace("\\\n", &format!("\\\n{cont}"));
+                        let body = with_prefix(&body, &cont);
                         let body = if p.kind == Kind::Code { code_span(&p.text()) } else { body };
+                        let body = if task.is_empty() { body } else { format!("{task}{}", body.trim_start()) };
                         out.push(format!("{pad}{marker} {body}").trim_end().to_string());
                         prev_list = true;
                         let next_is_list = matches!(blocks.get(i + 1), Some(FBlock::Para(q)) if q.list.is_some());
@@ -1312,15 +1693,15 @@ fn write_blocks(blocks: &[FBlock], out: &mut Vec<String>) {
                             Kind::Title => format!("# {}", body.replace("\\\n", " ")),
                             Kind::Rule => "---".to_string(),
                             Kind::Quote => {
-                                let b = escape_line_start(body);
-                                format!("> {}", b.replace("\\\n", "\\\n> "))
+                                let prefix = "> ".repeat(usize::from(p.quoted) + 1);
+                                format!("{prefix}{}", with_prefix(&escape_line_start(body), &prefix))
                             }
                             _ => {
                                 if body.is_empty() {
                                     i += 1;
                                     continue;
                                 }
-                                escape_line_start(body)
+                                with_prefix(&escape_line_start(body), "")
                             }
                         };
                         out.push(line);
@@ -1406,7 +1787,7 @@ mod tests {
     fn export_escapes_round_trip() {
         let mut p = Para::default();
         p.push_text("1. not a list *really*", &Fmt::default());
-        let md = escape_line_start(inlines_md(&p.inlines));
+        let md = escape_line_start(inlines_md(&p.inlines, false));
         let back = parse(&md);
         let FBlock::Para(q) = &back.blocks[0] else { panic!() };
         assert_eq!(q.text(), "1. not a list *really*");

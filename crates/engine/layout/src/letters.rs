@@ -97,8 +97,12 @@ impl Letters<'_> {
             && let Some(color) = self.palette.resolve(&s.color)
         {
             let place = shadow_place(&s, self.area);
-            let blur = s.blur as f32 / 2.0;
-            self.grown(&path, solid, rim, color, &bands(-blur, blur, opacity(&s.color)), place, out);
+            // Blurring spreads the colour and adds none: what is around the letters (it fades out
+            // over half the blur, from half as dark as they are) is missing in them.
+            let (blur, thick) = (s.blur as f32, thickness(&path, solid, rim) as f32);
+            let left = if blur > 0.0 { thick / (thick + blur / 4.0) } else { 1.0 };
+            let steps = bands(-blur / 2.0, blur / 2.0, opacity(&s.color) * left);
+            self.grown(&path, solid, rim, color, &steps, place, out);
         }
         if let Some(g) = effects.glow
             && let Some(color) = self.palette.resolve(&g.color)
@@ -263,6 +267,13 @@ fn silhouette(path: &BezPath, solid: bool, by: f64) -> Option<BezPath> {
     Some(edge)
 }
 
+/// How thick the lines of the letters of `path` are on average, drawn as [`silhouette`] does.
+fn thickness(path: &BezPath, solid: bool, by: f64) -> f64 {
+    let around = path.perimeter(TOLERANCE);
+    let inside = if solid && around > 0.0 { 2.0 * path.area().abs() / around } else { 0.0 };
+    inside + 2.0 * by
+}
+
 fn rect(r: Rect) -> kurbo::Rect {
     kurbo::Rect::new(f64::from(r.x), f64::from(r.y), f64::from(r.right()), f64::from(r.bottom()))
 }
@@ -384,6 +395,21 @@ mod tests {
             image.y0 > letters.y1 && (image.height() - letters.height()).abs() < 0.1 && (image.x0 - letters.x0).abs() < 0.1,
             "{image:?} {letters:?}"
         );
+    }
+
+    #[test]
+    fn the_wider_a_shadow_is_blurred_the_fainter_it_is() {
+        // How dark the shadow is where all its paths lie on each other.
+        let darkest = |blur: u32| {
+            let draws = drawn(&format!(
+                r#"<w14:shadow w14:blurRad="{blur}" w14:sx="100000" w14:sy="100000"><w14:srgbClr w14:val="FF0000"><w14:alpha w14:val="60000"/></w14:srgbClr></w14:shadow>"#
+            ));
+            let cast = paths(&draws).into_iter().filter(|p| p.0 == Some(Rgb(255, 0, 0)));
+            1.0 - cast.map(|p| 1.0 - p.1).product::<f32>()
+        };
+        let (sharp, soft, wide) = (darkest(0), darkest(12_700), darkest(508_000));
+        assert!((sharp - 0.4).abs() < 0.001 && soft > 0.3 && soft < 0.4, "{sharp} {soft}");
+        assert!(wide > 0.05 && wide < 0.2, "lines of about four points, blurred over forty: {wide}");
     }
 
     #[test]

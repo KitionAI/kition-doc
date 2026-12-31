@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-text-shadow-blur-spreads
+feature: doc.layout.text-outline
+intent: The wider the shadow of letters is blurred, the fainter it is where the letters are.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/letters.rs, after small letters in a .docx whose blurred shadow was as dark as a sharp one
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: the_wider_a_shadow_is_blurred_the_fainter_it_is
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

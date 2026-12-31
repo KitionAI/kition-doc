@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-markdown-bar-in-code
+feature: doc.file.documents
+intent: A table cell with code that has a vertical bar in it is still one cell when the exported Markdown file is opened again. The bar made one more column.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/formats/src/tests.rs, a Markdown text
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-formats
+      filter: a_bar_in_a_markdown_cell_keeps_the_columns
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"
