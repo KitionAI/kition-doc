@@ -4861,3 +4861,241 @@ fn an_enclosing_sign_goes_around_its_character() {
         }
     }
 }
+
+/// A paragraph for each of `lines`, one under another with no room between them. Each `*` in them is followed by
+/// a footnote that says `note`.
+fn with_footnotes<T: AsRef<str>>(lines: &[T], note: &str) -> (Document, Vec<u32>) {
+    let lines: Vec<&str> = lines.iter().map(AsRef::as_ref).collect();
+    let mut d = Document::from_text(&lines.join("\n"));
+    let mut notes = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        d.para_mut(StoryRef::Body, &Path::top(i)).unwrap().props = ParaProps {
+            space_before: Some(0.0),
+            space_after: Some(0.0),
+            line_spacing: Some(kition_doc_doc::props::LineSpacing::Multiple(1.0)),
+            ..Default::default()
+        };
+        if let Some(at) = line.find('*') {
+            notes.push(footnote(&mut d, &Pos::body(i, at + 1), note));
+        }
+    }
+    (d, notes)
+}
+
+/// Gives every paragraph of `story` lines of `height`, with no room before and after it.
+fn set_lines(d: &mut Document, story: StoryRef, height: f32) {
+    for path in d.para_paths(story) {
+        let props = &mut d.para_mut(story, &path).unwrap().props;
+        (props.space_before, props.space_after) = (Some(0.0), Some(0.0));
+        props.line_spacing = Some(kition_doc_doc::props::LineSpacing::Exactly(height));
+    }
+}
+
+/// Ends a section with paragraph `block` of `d`, in `columns`; the next one starts as `next` says.
+fn end_section(d: &mut Document, block: usize, columns: u32, next: kition_doc_doc::section::SectionStart) {
+    let mut section = d.last_section.clone();
+    section.columns.count = columns;
+    d.para_mut(StoryRef::Body, &Path::top(block)).unwrap().section = Some(Box::new(section));
+    d.last_section.start = next;
+}
+
+/// The footnotes among `notes` (by their place in it) that begin on each page.
+fn notes_on_pages(l: &DocLayout, notes: &[u32]) -> Vec<Vec<usize>> {
+    let begins = |page: &Page, id: u32| {
+        page.items.iter().any(
+            |it| matches!(it, Placed::Lines { story, path, l0: 0, y, .. } if *story == StoryRef::Part(id) && *path == Path::top(0) && *y < page.h),
+        )
+    };
+    l.pages.iter().map(|page| (0..notes.len()).filter(|k| begins(page, notes[*k])).collect()).collect()
+}
+
+/// The footnote references in the text of `d`, its tables and its text boxes: where each stands, and its note.
+fn footnote_references(d: &Document) -> Vec<(Pos, u32)> {
+    let boxes = d.parts.iter().filter(|(_, part)| part.kind == kition_doc_doc::PartKind::TextBox).map(|(id, _)| StoryRef::Part(*id));
+    let mut found = Vec::new();
+    for story in std::iter::once(StoryRef::Body).chain(boxes) {
+        for path in d.para_paths(story) {
+            let p = d.para(story, &path).unwrap();
+            for (off, o) in p.object_offsets().into_iter().zip(&p.objects) {
+                if let InlineObject::NoteRef { kind: kition_doc_doc::para::NoteKind::Footnote, id, .. } = o {
+                    found.push((Pos::new(story, path.clone(), off), *id));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The footnotes that a reader of `d` does not find. For each reference in the text, a table or a text box, its
+/// note is there, begins on the page of the reference, and has every line on a page once, in order.
+fn stray_footnotes(d: &Document, l: &DocLayout) -> Vec<u32> {
+    let whole = |id: u32, at: usize| {
+        d.parts.get(&id).is_some_and(|part| !part.blocks.is_empty())
+            && (0..d.parts[&id].blocks.len()).all(|block| {
+                let (mut next, mut lines) = (0, None);
+                for (on, page) in l.pages.iter().enumerate() {
+                    for it in &page.items {
+                        let Placed::Lines { story, path, para, l0, l1, y, .. } = it else { continue };
+                        if *story != StoryRef::Part(id) || *path != Path::top(block) {
+                            continue;
+                        }
+                        let shown = item_bottom(*y, para, *l0, *l1).is_some_and(|bottom| bottom <= page.h);
+                        if *l0 != next || !shown || (block == 0 && next == 0 && on != at) {
+                            return false;
+                        }
+                        (next, lines) = (*l1, Some(para.lines.len()));
+                    }
+                }
+                lines == Some(next)
+            })
+    };
+    let page_of = |at: &Pos| {
+        l.pages.iter().position(|page| {
+            page.items.iter().any(|it| {
+                let Placed::Lines { story, path, para, l0, l1, .. } = it else { return false };
+                let holds = |line: &crate::para::Line| para.clusters[line.c0..line.c1].iter().any(|cluster| cluster.start == at.off);
+                *story == at.story && *path == at.path && para.lines[*l0..*l1].iter().any(holds)
+            })
+        })
+    };
+    footnote_references(d).into_iter().filter(|(at, id)| !page_of(at).is_some_and(|page| whole(*id, page))).map(|(_, id)| id).collect()
+}
+
+#[test]
+fn a_break_alone_leaves_the_footnotes_on_their_page() {
+    use kition_doc_doc::section::SectionStart;
+    let check = |what: &str, lines: &[&str], change: &dyn Fn(&mut Document), expected: &[&[usize]]| {
+        for note in ["A note.", &"A note of some lines. ".repeat(20)] {
+            let (mut d, notes) = with_footnotes(lines, note);
+            change(&mut d);
+            let l = lay(&d);
+            assert_eq!(notes_on_pages(&l, &notes), expected, "{what}");
+            assert_eq!(stray_footnotes(&d, &l), [0u32; 0], "{what}");
+        }
+    };
+    let same = |_: &mut Document| {};
+    check("a page break alone", &["One*", "Two*", "\u{c}", "Three*", "Four*"], &same, &[&[0, 1], &[2, 3]]);
+    check("a page break alone after one note", &["One*", "\u{c}", "Two"], &same, &[&[0], &[]]);
+    check("a page break in the text", &["One*", "Two*\u{c}", "Three*", "Four*"], &same, &[&[0, 1], &[2, 3]]);
+    let before = |block: usize| move |d: &mut Document| d.para_mut(StoryRef::Body, &Path::top(block)).unwrap().props.page_break_before = Some(true);
+    check("a page break before a paragraph", &["One*", "Two*", "Three*", "Four*"], &before(2), &[&[0, 1], &[2, 3]]);
+    check("a page break alone, on a page of its own", &["One*", "Two*", "\u{c}", "Three*"], &before(2), &[&[0, 1], &[], &[2]]);
+    check("no break", &["One*", "Two*", "Three*", "Four*"], &same, &[&[0, 1, 2, 3]]);
+    check("a column break alone", &["One*", "Two*", "\u{e}", "Three*", "Four*"], &same, &[&[0, 1], &[2, 3]]);
+    check(
+        "a column break alone between columns",
+        &["One*", "Two*", "\u{e}", "Three*", "Four*"],
+        &|d| d.last_section.columns.count = 2,
+        &[&[0, 1, 2, 3]],
+    );
+    let section = |block: usize, next: SectionStart| move |d: &mut Document| end_section(d, block, 1, next);
+    check("a section that ends in the text", &["One*", "Two*", "Three*", "Four*"], &section(1, SectionStart::NextPage), &[&[0, 1], &[2, 3]]);
+    let marked = ["One*", "Two*", "", "Three*", "Four*"];
+    check("a section break alone", &marked, &section(2, SectionStart::NextPage), &[&[0, 1], &[2, 3]]);
+    check("a section break alone on the page", &marked, &section(2, SectionStart::Continuous), &[&[0, 1, 2, 3]]);
+    let both = ["One*", "Two*", "\u{c}", "", "Three*", "Four*"];
+    check("a page break and a section break", &both, &section(3, SectionStart::NextPage), &[&[0, 1], &[2, 3]]);
+}
+
+/// However many lines come before a break in a paragraph of its own, on a page that is full too, each footnote
+/// reference has its note on its page.
+#[test]
+fn every_footnote_reference_has_its_note_on_its_page() {
+    use kition_doc_doc::section::SectionStart;
+    for note in ["A note.", &"A note of some lines. ".repeat(20)] {
+        for (break_alone, next) in [("\u{c}", None), ("\u{e}", None), ("", Some(SectionStart::NextPage)), ("", Some(SectionStart::Continuous))] {
+            let mut full = 0;
+            for n in 15..55 {
+                for noted_first in [true, false] {
+                    let (first, last) = if noted_first { (["One*", "Two*"], ["Line", "Line"]) } else { (["Line", "Line"], ["One*", "Two*"]) };
+                    let lines: Vec<&str> =
+                        first.into_iter().chain(std::iter::repeat_n("Line", n)).chain(last).chain([break_alone, "Three*", "Four*"]).collect();
+                    let (mut d, notes) = with_footnotes(&lines, note);
+                    let alone = n + 4;
+                    if let Some(next) = next {
+                        end_section(&mut d, alone, 1, next);
+                    }
+                    let l = lay(&d);
+                    assert_eq!(stray_footnotes(&d, &l), [0u32; 0], "{break_alone:?} {next:?} after {n} lines, the notes first: {noted_first}");
+                    // The break reaches below the text's part of a page that is full.
+                    full += usize::from(l.pages.iter().any(|page| {
+                        let below = page.items.iter().find_map(|it| match it {
+                            Placed::Lines { story: StoryRef::Part(id), y, .. } if notes.contains(id) => Some(*y - NOTE_SEP),
+                            _ => None,
+                        });
+                        page.items.iter().any(|it| {
+                            matches!(it, Placed::Lines { story: StoryRef::Body, path, .. } if *path == Path::top(alone))
+                                && below.is_some_and(|below| v_span(it).1 > below + 0.01)
+                        })
+                    }));
+                }
+            }
+            assert!(full > 0 || break_alone == "\u{e}", "{break_alone:?} {next:?}: one of the pages is full");
+        }
+    }
+    // In a table that runs over pages, and in a text box.
+    let mut d = Document::from_text(&"Body text line.\n".repeat(20));
+    let mut t = Table::new(30, 1, 468.0);
+    for (k, row) in t.rows.iter_mut().enumerate() {
+        row.cells[0].blocks = vec![kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text(&format!("Row {k}"), Default::default()))];
+    }
+    d.insert_block(StoryRef::Body, &Path::top(20), Block::Table(t)).unwrap();
+    footnote(&mut d, &Pos { story: StoryRef::Body, path: Path(vec![20, 0, 0, 0]), off: 3 }, "A note.");
+    assert_eq!(stray_footnotes(&d, &lay(&d)), [0u32; 0]);
+    let mut d = Document::from_text(&"Body text line.\n".repeat(10));
+    let boxed = text_box_at(&mut d, &Pos::body(2, 0), "Box text", 144.0, 40.0, Default::default());
+    let end = d.end_of(StoryRef::Part(boxed));
+    let noted = footnote(&mut d, &end, "A note.");
+    assert_eq!(stray_footnotes(&d, &lay(&d)), [0u32; 0]);
+    // The check itself finds a reference whose note has nothing in it, or is not there.
+    d.parts.get_mut(&noted).unwrap().blocks.clear();
+    assert_eq!(stray_footnotes(&d, &lay(&d)), [noted]);
+    d.parts.remove(&noted);
+    assert_eq!(stray_footnotes(&d, &lay(&d)), [noted]);
+}
+
+/// A section break in a paragraph of its own that has a border, or shading that is not the page's colour, is
+/// there to see: the footnotes of its page go below it, and with nothing to see they stand as if it were not
+/// there.
+#[test]
+fn a_break_alone_with_shading_is_above_the_footnotes() {
+    use kition_doc_doc::props::LineSpacing;
+    use kition_doc_doc::section::SectionStart;
+    let shaded = |p: &mut ParaProps| p.shading = Some(Rgb(0, 0, 0).into());
+    let white = |p: &mut ParaProps| p.shading = Some(Rgb::WHITE.into());
+    let bordered = |p: &mut ParaProps| p.borders = Some(Borders::all(Border::single(1.0)));
+    let unseen = |p: &mut ParaProps| p.borders = Some(Borders::all(Border { style: BorderStyle::None, ..Border::single(1.0) }));
+    let plain = |_: &mut ParaProps| {};
+    let blue = Rgb(0, 0, 160);
+    let looks: [(&str, &dyn Fn(&mut ParaProps), Option<Rgb>, bool); 6] = [
+        ("shading", &shaded, None, true),
+        ("white shading on a white page", &white, None, false),
+        ("white shading on a blue page", &white, Some(blue), true),
+        ("a border", &bordered, None, true),
+        ("a border that is not drawn", &unseen, None, false),
+        ("nothing", &plain, None, false),
+    ];
+    for (what, look, paper, seen) in looks {
+        // The text takes 160 of the 200 points of a page, the note's line and its separator the other 40.
+        let mut lines = vec!["One*"];
+        lines.extend(["Line"; 7]);
+        lines.extend(["", "Next"]);
+        let (mut d, notes) = with_footnotes(&lines, "A note.");
+        d.settings.page_color = paper.map(Into::into);
+        d.last_section.page_height = 72.0 + 200.0 + 72.0;
+        set_lines(&mut d, StoryRef::Body, 20.0);
+        set_lines(&mut d, StoryRef::Part(notes[0]), 40.0 - NOTE_SEP);
+        let mark = lines.len() - 2;
+        end_section(&mut d, mark, 1, SectionStart::NextPage);
+        let props = &mut d.para_mut(StoryRef::Body, &Path::top(mark)).unwrap().props;
+        props.line_spacing = Some(LineSpacing::Exactly(48.0));
+        look(props);
+        let l = lay(&d);
+        assert_eq!(l.pages.len(), 2, "{what}");
+        assert_eq!(stray_footnotes(&d, &l), [0u32; 0], "{what}");
+        let note = note_pieces(&l, notes[0])[0].3;
+        // The paragraph is 48 points high from 232 on; the page's text area ends at 272.
+        let stands = if seen { note > 279.5 + NOTE_SEP } else { (note - 232.0 - NOTE_SEP).abs() < 0.5 };
+        assert!(stands, "{what}: the note begins at {note}");
+    }
+}

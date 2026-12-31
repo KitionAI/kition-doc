@@ -12,6 +12,7 @@
   file they read, as `file.open` does.
 - An object that both `doc_inspect` and `drawing.describe` list has the same `id` in both: `doc_inspect` gives it in the
   `objects` of its paragraph.
+- Footnotes go below a break in a paragraph of its own that has a border, or shading in another colour than the page.
 
 ## 0.2.2026123020
 

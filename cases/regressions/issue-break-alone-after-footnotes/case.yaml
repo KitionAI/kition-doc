@@ -1,0 +1,31 @@
+format: 1
+id: regressions/issue-break-alone-after-footnotes
+feature: doc.references.notes-toc
+intent: >-
+  The footnotes of a page begin on that page, below its text, when a page break or a section break in a
+  paragraph of its own follows, also on a page that is full. A break with a border, or with shading
+  in another colour than the page, stays above them. Every footnote reference of every document the test makes is checked: its note is there,
+  begins on the page of the reference and has all its lines on pages.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_break_alone_leaves_the_footnotes_on_their_page
+  - cargo-test:
+      package: kition-doc-layout
+      filter: every_footnote_reference_has_its_note_on_its_page
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_break_alone_with_shading_is_above_the_footnotes
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

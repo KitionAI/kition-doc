@@ -1063,6 +1063,9 @@ struct PageBuilder<'a> {
     para_excl: Vec<para::Exclusion>,
     /// The body's paragraphs that only end a section or a page (by block): they take no room.
     marks: std::collections::HashSet<usize>,
+    palette: kition_doc_doc::Palette,
+    /// The colour of the page.
+    paper: Rgb,
     /// Where the floating objects on this page that may not overlap others stand, by anchor
     /// (block, object).
     apart: Vec<((usize, usize), Rect)>,
@@ -1166,6 +1169,13 @@ impl ColumnRegion {
 /// Whether `it` is the line of a body paragraph that only ends a section or a page (block in `marks`).
 fn is_mark(marks: &std::collections::HashSet<usize>, it: &Placed) -> bool {
     matches!(it, Placed::Lines { story: StoryRef::Body, path, .. } if path.0.len() == 1 && path.0.first().is_some_and(|b| marks.contains(&(*b as usize))))
+}
+
+/// Whether `it` is lines with a border, or with shading in another colour than `paper`, the page's.
+fn is_framed(it: &Placed, pal: &kition_doc_doc::Palette, paper: Rgb) -> bool {
+    let Placed::Lines { para, .. } = it else { return false };
+    let mut borders = para.rp.borders.iter().flat_map(|b| [&b.top, &b.left, &b.bottom, &b.right, &b.between]).flatten();
+    pal.opt(para.rp.shading.as_ref()).is_some_and(|c| c != paper) || borders.any(Border::is_visible)
 }
 
 fn region_content(it: &Placed) -> bool {
@@ -1312,14 +1322,15 @@ impl PageBuilder<'_> {
     fn foot(&self) -> f32 {
         if self.stays { f32::MAX / 4.0 } else { self.bottom }
     }
-    /// The lowest bottom of the body text and tables on the current page.
+    /// The lowest bottom of the body text and tables on the current page, and of what takes no room but is
+    /// there to see.
     fn body_floor(&self) -> f32 {
         let Some(pg) = self.pages.last() else { return self.top };
         pg.items
             .iter()
             .skip(self.page_items_start)
             .filter(|it| matches!(it, Placed::Lines { story: StoryRef::Body, .. } | Placed::Cell { story: StoryRef::Body, .. }))
-            .filter(|it| !is_mark(&self.marks, it))
+            .filter(|it| !is_mark(&self.marks, it) || is_framed(it, &self.palette, self.paper))
             .map(|it| v_span(it).1)
             .fold(self.top, f32::max)
     }
@@ -1908,6 +1919,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
     };
     // Turned sections are laid out on their page turned upright (see `turned_frame`).
     let frames: Vec<Option<SectionProps>> = sections.iter().map(|(_, s)| (!web).then(|| turned_frame(s)).flatten()).collect();
+    let palette = doc.palette();
     let mut pb = PageBuilder {
         pages: Vec::new(),
         floats: HashMap::new(),
@@ -1937,6 +1949,8 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
             .filter(|(_, b)| matches!(&***b, Block::Para(p) if (p.section.is_some() && p.text.is_empty()) || only_breaks_page(doc, p)))
             .map(|(i, _)| i)
             .collect(),
+        paper: palette.opt(doc.settings.page_color.as_ref()).unwrap_or(Rgb::WHITE),
+        palette,
         float_tables: Vec::new(),
         line_no: None,
         page_items_start: 0,
