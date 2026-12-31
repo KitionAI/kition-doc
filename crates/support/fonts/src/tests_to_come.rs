@@ -29,6 +29,8 @@ const FAMILIES: &[&str] = &[
     "Shippori Mincho",
     "NanumGothic",
     crate::KOREAN_FALLBACK_LOCAL_NAME,
+    crate::ARABIC_FALLBACK_FAMILY,
+    crate::EMOJI_FAMILY,
     "Calibri",
     "No Such Font",
 ];
@@ -228,6 +230,65 @@ fn a_text_is_drawn_before_its_font_came() {
     let (real, set) = text(&db, "Arimo", "Regular", "Hi");
     assert!(!real.is_to_come() && !db.add_interim_glyphs(arimo, 400, &drawn("x")), "too late for a drawing");
     assert_eq!((word::line_metrics(&real), widths(&set)), (lines, widths(&glyphs)));
+}
+
+/// A radical of Chinese characters, which a text copied out of a PDF often holds for the ideograph,
+/// is drawn with the ideograph by a font without it, before the font came and after. The text keeps
+/// its own character.
+#[test]
+fn a_radical_is_drawn_with_the_ideograph_it_looks_like() {
+    let db = FontDb::from_package();
+    let (radicals, ideographs) = ("\u{2f45}\u{2f2f}\u{2ed3}", "\u{65b9}\u{5de5}\u{957f}");
+    let latin = db.face("Arimo", "Regular");
+    for (radical, ideograph) in radicals.chars().zip(ideographs.chars()) {
+        assert!(!latin.covers(radical) && latin.drawn_as(radical) == radical, "a font with neither draws neither");
+        let face = db.fallback_for(radical, latin.id()).unwrap();
+        assert_eq!((face.family.as_str(), face.drawn_as(radical)), ("Droid Sans Fallback", ideograph));
+    }
+    let set = |text: &str| {
+        let face = db.face("Droid Sans Fallback", "Regular");
+        shape(&face, text, &[], |c| c).into_iter().map(|glyph| (glyph.gid, glyph.cluster, glyph.x_advance)).collect::<Vec<_>>()
+    };
+    assert_eq!(set(radicals), set(ideographs));
+    let asked: Vec<_> = db.interim_text().into_iter().map(|text| text.characters).collect();
+    assert!(asked.iter().any(|text| text.contains('\u{65b9}')) && !asked.iter().any(|text| text.contains('\u{2f45}')), "{asked:?}");
+
+    let Some(files) = files() else { return };
+    let droid = "droid-sans-fallback/DroidSansFallbackFull.ttf";
+    db.add_package_font(droid, files.iter().find(|(file, _)| *file == droid).unwrap().1.clone());
+    let drawn = set(radicals);
+    assert!(drawn == set(ideographs) && drawn.iter().all(|(gid, ..)| *gid != 0), "{drawn:?}");
+}
+
+/// Emoji, and Arabic letters, are drawn with fonts of the kit's own; those fonts change no other
+/// character, though they have digits, letters and signs too.
+#[test]
+fn emoji_and_arabic_have_fonts_of_the_kit() {
+    let db = FontDb::from_package();
+    let latin = db.face("Source Sans 3", "Regular");
+    let family = |c: char| db.fallback_for(c, latin.id()).map(|face| face.family.clone());
+    for c in ['\u{1f680}', '\u{1f600}', '\u{2705}', '\u{2b50}', '\u{1f1e8}'] {
+        assert_eq!(family(c).as_deref(), Some(crate::EMOJI_FAMILY), "{c:?}");
+    }
+    for c in ['\u{633}', '\u{644}', '\u{6cc}', '\u{663}'] {
+        assert_eq!(family(c).as_deref(), Some(crate::ARABIC_FALLBACK_FAMILY), "{c:?}");
+    }
+    let (emoji, arabic) = (db.face(crate::EMOJI_FAMILY, "Regular"), db.face(crate::ARABIC_FALLBACK_FAMILY, "Regular"));
+    for c in ['1', '#', '\u{a9}'] {
+        assert!(emoji.covers(c) && !emoji.stands_in_for(c), "{c:?}");
+    }
+    assert!(arabic.covers('A') && !arabic.stands_in_for('A') && !arabic.stands_in_for('\u{2026}'));
+
+    let Some(files) = files() else { return };
+    let file = "noto-color-emoji/Noto-COLRv1.ttf";
+    db.add_package_font(file, files.iter().find(|(name, _)| *name == file).unwrap().1.clone());
+    let emoji = db.face(crate::EMOJI_FAMILY, "Regular");
+    assert!(emoji.is_in_colour(emoji.glyph_for('\u{1f680}')) && !emoji.is_in_colour(emoji.glyph_for(' ')));
+    // A family of three, a flag and a number in a key are one picture each.
+    for text in ["\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", "\u{1f1e8}\u{1f1f3}", "1\u{fe0f}\u{20e3}"] {
+        let drawn = shape(&emoji, text, &[], |c| c);
+        assert_eq!(drawn.iter().filter(|glyph| emoji.is_in_colour(glyph.gid)).count(), 1, "{text:?}: {drawn:?}");
+    }
 }
 
 /// Chinese, Japanese and Korean text takes, before its font came, the room it takes in it: its lines

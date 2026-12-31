@@ -258,6 +258,24 @@ fn a_watermark_in_east_asian_text_is_text_in_the_file() {
     }
 }
 
+/// Emoji and Arabic are drawn in fonts of the kit and stay text in the file.
+#[test]
+fn emoji_and_arabic_are_text_in_the_file() {
+    let fonts = kition_doc_fonts::FontDb::global();
+    if ![kition_doc_fonts::ARABIC_FALLBACK_FAMILY, kition_doc_fonts::EMOJI_FAMILY].iter().all(|family| fonts.has_family(family)) {
+        eprintln!("skipped: no kition-resources checkout next to the repository");
+        return;
+    }
+    for text in ["Done \u{2705} \u{1f680}", "\u{2764}\u{fe0f}", "\u{633}\u{644}\u{627}\u{645}"] {
+        let mut d = Document::new();
+        d.body = vec![para_block(Paragraph::with_text(text, CharProps::default()))];
+        let pdf = export(&d, &PdfOptions { compress: false, ..Default::default() }).unwrap();
+        // An emoji is a drawing of its own among the glyphs of its font.
+        assert_eq!(String::from_utf8_lossy(&pdf).contains("/Type3"), !text.contains('\u{633}'), "{text:?}");
+        assert_eq!(squash(&extract_text(&pdf).concat()), text, "{text:?}");
+    }
+}
+
 #[test]
 fn tracked_deletions_are_left_out_without_markup() {
     use kition_doc_doc::{Revision, RevisionKind};

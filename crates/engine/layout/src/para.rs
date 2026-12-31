@@ -437,6 +437,11 @@ fn is_mark(c: char) -> bool {
     matches!(unicode_bidi::bidi_class(c), NSM | BN) && !c.is_control()
 }
 
+/// The face for `c` when what follows it asks for an emoji.
+fn as_emoji(c: char, after: Option<&str>) -> Option<FaceRef> {
+    after.filter(|after| after.starts_with(kition_doc_fonts::EMOJI_PRESENTATION)).and_then(|_| kition_doc_fonts::emoji_face(c))
+}
+
 /// Bidi embedding levels per byte of `text` (UAX #9 rules up to I2), or empty when the
 /// paragraph is left to right and has no right-to-left characters.
 pub fn bidi_levels(text: &str, rtl_para: bool) -> Vec<u8> {
@@ -619,8 +624,10 @@ impl<'a> Builder<'a> {
             } else {
                 primary
             };
+            let emoji = as_emoji(c, text.get(i + c.len_utf8()..));
             let (face, filler) = match cur {
                 Some(k) if mark => (k.face, k.filler),
+                _ if emoji.is_some() => (emoji, true),
                 _ if prim.covers(c) || c.is_whitespace() || c.is_control() || c == SOFT_HYPHEN => (east_asian.then_some(prim), false),
                 // Stay in the fallback face the word started in while it covers the letters.
                 Some(SegKey { face: Some(f), filler, default: same, .. }) if f.stands_in_for(c) && same == default => (Some(f), filler),

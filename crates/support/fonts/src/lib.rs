@@ -42,6 +42,23 @@ pub const KOREAN_FALLBACK_FAMILY: &str = "NanumGothic";
 #[cfg(test)]
 pub(crate) const KOREAN_FALLBACK_LOCAL_NAME: &str = "\u{b098}\u{b214}\u{ace0}\u{b515}";
 
+/// The face (kition-resources, OFL-1.1) that draws Arabic, Persian and Urdu when the font a document asks
+/// for has none. It has Latin letters and digits too, which another face draws.
+pub const ARABIC_FALLBACK_FAMILY: &str = "Noto Sans Arabic";
+
+/// The face (kition-resources, OFL-1.1) that draws emoji, in colour, and the signs no other face has.
+pub const EMOJI_FAMILY: &str = "Noto Color Emoji";
+
+/// Follows a sign that is to be shown as an emoji, not as text (Unicode Technical Standard 51).
+pub const EMOJI_PRESENTATION: char = '\u{FE0F}';
+
+/// The face that draws `c` as an emoji.
+pub fn emoji_face(c: char) -> Option<FaceRef> {
+    let db = FontDb::global();
+    let face = db.has_family(EMOJI_FAMILY).then(|| db.face(EMOJI_FAMILY, "Regular"))?;
+    (face.named(EMOJI_FAMILY) && face.covers(c)).then(|| FaceRef::of(&face))
+}
+
 /// A character of the Korean script: syllables, letters (jamo) and their half-width, circled and
 /// parenthesised forms.
 pub fn is_hangul(c: char) -> bool {
@@ -181,6 +198,7 @@ pub fn shape_run(face: &FontFace, text: &str, features: &[Feature], map: impl Fn
 
 fn shape_dir(face: &FontFace, text: &str, features: &[Feature], map: &impl Fn(char) -> char, rtl: bool) -> Vec<ShapedGlyph> {
     let mut out = Vec::with_capacity(text.len());
+    let map = |c: char| face.drawn_as(map(c));
     face.need_text(text.chars().map(map));
     let shaped = face.hb().map(|hb| {
         let shaper = face.shaper.shaper(&hb).instance(face.instance.as_ref()).build();

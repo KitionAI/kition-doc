@@ -491,6 +491,29 @@ pub fn render_region(doc: &Document, page: &Page, w: u32, h: u32, view: Affine, 
     Rendered { width: w16 as u32, height: h16 as u32, pixels }
 }
 
+/// Draws glyph `gid` of `face`, `size` units large with its origin at `at`, when it is a picture in
+/// colours of its own (an emoji). The paint stays as it was.
+fn colour_glyph(ctx: &mut RenderContext, face: kition_doc_fonts::FaceRef, gid: u32, size: f32, at: Affine, alpha: f32) {
+    if !face.is_in_colour(gid) {
+        return;
+    }
+    let data: &'static [u8] = face.get().data();
+    let font = peniko::FontData::new(peniko::Blob::new(std::sync::Arc::new(data)), face.index());
+    let faded = alpha < 1.0;
+    if faded {
+        ctx.push_opacity_layer(alpha.max(0.0));
+    }
+    ctx.set_transform(at);
+    ctx.glyph_run(&mut Resources::new(), &font).font_size(size).hint(false).fill_glyphs(std::iter::once(vello_cpu::Glyph {
+        id: gid,
+        x: 0.0,
+        y: 0.0,
+    }));
+    if faded {
+        ctx.pop_layer();
+    }
+}
+
 fn draw_watermark(ctx: &mut RenderContext, view: Affine, watermark: &kition_doc_layout::display::WatermarkDraw, opts: &RenderOptions) {
     ctx.set_paint(color(opts.ink(watermark.color), watermark.alpha));
     let db = FontDb::global();
@@ -618,6 +641,7 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                 }
                 let o = db.outline(face, *gid);
                 if o.elements().is_empty() {
+                    colour_glyph(ctx, *face, *gid, *size, view * Affine::translate((gx, gy)) * stretch, *alpha);
                     continue;
                 }
                 ctx.set_transform(view * Affine::translate((gx, gy)) * stretch * skew * Affine::scale(k));

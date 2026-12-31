@@ -89,7 +89,7 @@
   {
     "code": "doc.missing-glyph",
     "severity": "warning",
-    "summary": "The watermark has a character that no font here has, so it is drawn as an empty box.",
+    "summary": "The text or the watermark has a character that no font here has, so it is drawn as an empty box.",
     "fixture": "check-missing-glyph.kdoc"
   },
   {

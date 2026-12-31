@@ -523,6 +523,42 @@
       "size": 4408,
       "install": "use",
       "from": "@kition/resource-fonts-biz-udpgothic@1.0.0"
+    },
+    {
+      "path": "fonts/noto-sans-arabic/NotoSansArabic-Variable.ttf",
+      "sha256": "63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e",
+      "size": 844676,
+      "install": "use",
+      "from": "@kition/resource-fonts-noto-sans-arabic@1.0.0",
+      "license": {
+        "id": "OFL-1.1",
+        "text": "fonts/noto-sans-arabic/OFL.txt"
+      }
+    },
+    {
+      "path": "fonts/noto-sans-arabic/OFL.txt",
+      "sha256": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
+      "size": 4382,
+      "install": "use",
+      "from": "@kition/resource-fonts-noto-sans-arabic@1.0.0"
+    },
+    {
+      "path": "fonts/noto-color-emoji/Noto-COLRv1.ttf",
+      "sha256": "b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c",
+      "size": 5038236,
+      "install": "use",
+      "from": "@kition/resource-fonts-noto-color-emoji@1.0.0",
+      "license": {
+        "id": "OFL-1.1",
+        "text": "fonts/noto-color-emoji/OFL.txt"
+      }
+    },
+    {
+      "path": "fonts/noto-color-emoji/OFL.txt",
+      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+      "size": 4301,
+      "install": "use",
+      "from": "@kition/resource-fonts-noto-color-emoji@1.0.0"
     }
   ]
 }

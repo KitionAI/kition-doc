@@ -599,6 +599,7 @@ features:
       - regressions/issue-nondrawable-font
       - regressions/issue-late-font-registration
       - regressions/issue-korean-text
+      - regressions/issue-emoji-and-arabic-fonts
       - regressions/issue-watermark-fonts
       - regressions/issue-regional-cjk-fallback
       - regressions/issue-east-asian-font-hint
@@ -607,6 +608,7 @@ features:
       - regressions/issue-package-fonts
       - regressions/issue-text-before-its-fonts
       - regressions/issue-headless-package-fonts
+      - regressions/issue-radical-glyphs
     since: "2026-11-17"
   - id: doc.platform.file-parameters
     title: File parameters declare their actual read, write or create access
@@ -842,7 +844,7 @@ features:
     paths: [crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/lib.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor.
-    cases: [doc.file.info/save-reopen, regressions/issue-password-on-save, regressions/issue-open-password]
+    cases: [doc.file.info/save-reopen, regressions/issue-password-on-save, regressions/issue-open-password, regressions/issue-office-2007-password]
     since: "2026-11-17"
   - id: doc.text.typing
     title: "Typing, paragraphs, breaks, tabs, deleting and special characters"

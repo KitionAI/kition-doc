@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-emoji-and-arabic-fonts
+feature: doc.layout.east-asian-font
+intent: >-
+  Emoji and Arabic text showed as boxes where no font of the machine draws them, as in a browser. The kit
+  now brings a font for each, read once a text needs it: emoji are drawn in their colours on the page, in
+  pictures and in a PDF, where they stay text; Arabic letters are joined. Every other character keeps the
+  face it had. The check of a document counts the characters of its text that no font has.
+layer: gate
+source:
+  kind: issue
+  from: Converting files with emoji and Arabic in the browser (2026-12-30)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-fonts, filter: emoji_and_arabic_have_fonts_of_the_kit }
+  - cargo-test: { package: kition-doc-pdf, filter: emoji_and_arabic_are_text_in_the_file }
+  - cargo-test: { package: kition-doc-kit, test: emoji_and_arabic }
+  - cargo-test: { package: kition-doc-kit, filter: text_with_characters_no_font_has }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-30"

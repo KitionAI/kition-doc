@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Emoji are drawn, in their colours, and Arabic, Persian and Urdu text with its letters joined, on every machine and in the
+  browser: the kit brings a font for each, read once a document needs it. In a PDF they stay text.
+- The check of a document says how many characters of its text no font has, and which (`doc.missing-glyph`).
+- A Word document that Office 2007, or a server program that encrypts files as it does, protected with a password opens
+  with that password.
+- Radicals of Chinese characters (such as U+2F08), which text copied out of a PDF often holds for the characters that look the
+  same, are drawn with those characters, in PDFs too.
 - A document can be read as soon as its editor is there. Its text is drawn with the fonts of the system, on the
   lines it will have, until the kit's own fonts are downloaded. Chinese text stayed blank for up to three seconds.
 - Grouping objects that together have more than 20,000 shapes is refused, and they stay as they are. Saving left out the

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
+use kition_fontbook::ideograph_of_radical;
 use kition_fontbook::interim::InterimText;
 use kurbo::BezPath;
 use skrifa::instance::{Location, LocationRef, Size};
@@ -167,7 +168,7 @@ impl FontFace {
     /// file is here.
     pub fn need_text(&self, text: impl IntoIterator<Item = char>) {
         if let Some(to_come) = &self.to_come {
-            to_come.want_text(self.weight, text);
+            to_come.want_text(self.weight, text.into_iter().map(|c| self.drawn_as(c)));
         }
     }
     /// Is only the face's name, style and repertoire known, its file still to come?
@@ -210,8 +211,19 @@ impl FontFace {
             || self.legacy_family.eq_ignore_ascii_case(family)
             || self.aliases.iter().any(|alias| alias.eq_ignore_ascii_case(family))
     }
-    /// Does the face map `c` to a glyph?
+    /// Can the face draw `c`: has it a glyph for it, or for the ideograph a radical looks like
+    /// ([`FontFace::drawn_as`])?
     pub fn covers(&self, c: char) -> bool {
+        self.has(c) || self.has(self.drawn_as(c))
+    }
+    /// The character whose glyph draws `c`: itself, or, for a radical of Chinese characters the face
+    /// lacks (U+2F00 and on, which some programs write for the ideograph), the ideograph it looks
+    /// like when the face has that. The text keeps its own character.
+    pub fn drawn_as(&self, c: char) -> char {
+        ideograph_of_radical(c).filter(|ideograph| !self.has(c) && self.has(*ideograph)).unwrap_or(c)
+    }
+    /// Does the face map `c` itself to a glyph?
+    fn has(&self, c: char) -> bool {
         if let Some(to_come) = &self.to_come {
             return to_come.covers(c);
         }
@@ -233,10 +245,23 @@ impl FontFace {
         self.skrifa().is_some_and(|f| f.charmap().map(c).is_some())
     }
     /// May the face draw `c` in place of a font without it? Any face that has the character does,
-    /// but the Korean fallback face, which stands in for Hangul only: loading it (the web editor
-    /// does so once a text needs it) changes no other character.
+    /// but those there for one kind of text, which change no other character: the Korean one draws
+    /// Hangul only, the Arabic one Arabic letters, and the one with emoji no digit, letter or ideograph.
     pub fn stands_in_for(&self, c: char) -> bool {
-        self.covers(c) && (crate::is_hangul(c) || !self.named(crate::KOREAN_FALLBACK_FAMILY))
+        self.covers(c)
+            && if self.named(crate::KOREAN_FALLBACK_FAMILY) {
+                crate::is_hangul(c)
+            } else if self.named(crate::ARABIC_FALLBACK_FAMILY) {
+                arabic_block(c)
+            } else if self.named(crate::EMOJI_FAMILY) {
+                matches!(u32::from(c), 0x2000..=0x1_FFFF)
+            } else {
+                true
+            }
+    }
+    /// Whether glyph `gid` is a picture in colours of its own, as an emoji is: its outline is empty.
+    pub fn is_in_colour(&self, gid: u32) -> bool {
+        self.to_come.is_none() && self.skrifa().is_some_and(|font| font.color_glyphs().get(GlyphId::new(gid)).is_some())
     }
     /// Units per em.
     pub fn units_per_em(&self) -> f64 {
@@ -268,8 +293,9 @@ impl FontFace {
     pub(crate) fn room_to_come(&self, c: char) -> Option<f64> {
         self.to_come.as_ref()?.room(c).map(|thousandths| f64::from(thousandths) * self.upem / 1000.0)
     }
-    /// Glyph id for `c` (0 = .notdef).
+    /// Glyph id for `c` (0 = .notdef), as the face draws it ([`FontFace::drawn_as`]).
     pub fn glyph_for(&self, c: char) -> u32 {
+        let c = self.drawn_as(c);
         self.need_text([c]);
         self.skrifa().and_then(|f| f.charmap().map(c)).map(|g| g.to_u32()).unwrap_or(0)
     }
