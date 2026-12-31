@@ -924,11 +924,20 @@ fn lines(
             let mut text = String::new();
             let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
             let run_start = k;
+            // An equation's underline and strikethrough follow its own text, apart from the text beside it.
+            let lined = st.rc.underline != Underline::None || st.rc.strike || st.rc.double_strike;
+            let formula = |k: usize| match pl.clusters.get(k)?.kind {
+                ClKind::Object(oi) if lined => pl.maths.iter().find(|(m, _)| *m == oi).map(|(_, ml)| ml),
+                _ => None,
+            };
             // Clusters set across the line are a run of their own.
             let set_across = pl.across.iter().find(|r| r.start == run_start);
             while k < line.c1 {
                 let Some(c) = pl.clusters.get(k) else { break };
                 if c.style != si || set_across.is_some_and(|r| k >= r.end) || k > run_start && pl.across.iter().any(|r| r.start == k) {
+                    break;
+                }
+                if k > run_start && (formula(k).is_some() || formula(run_start).is_some()) {
                     break;
                 }
                 let cx = x + line.cl_left(k).unwrap_or(0.0);
@@ -1095,7 +1104,6 @@ fn lines(
             {
                 end_k -= 1;
             }
-            let thick = (st.size / 18.0).max(0.5);
             let underline = match (ins_mark, del_mark) {
                 (Some(InsertMark::Underline), _) | (_, Some(DeleteMark::Underline)) => Underline::Single,
                 (Some(InsertMark::DoubleUnderline), _) => Underline::Double,
@@ -1107,16 +1115,23 @@ fn lines(
             // A drop cap's underline stays off the text below it.
             let foot = hung.map_or(f32::MAX, |cap| base - line.baseline + cap.area.bottom());
             let base = hung.map_or(base, |cap| base + cap.baseline);
-            let spans = match hung {
+            let at = base - st.shift - st.row_shift;
+            // Where the lines go: from, to, and the baseline and size of the text there.
+            let spans: Vec<(f32, f32, f32, f32)> = match (hung, formula(run_start)) {
                 _ if underline == Underline::None && !struck => Vec::new(),
-                Some(cap) => vec![(cap.area.x, cap.area.right())],
-                None => line.spans(run_start, end_k),
+                (Some(cap), _) => vec![(x + cap.area.x, x + cap.area.right(), at, st.size)],
+                (_, Some(ml)) => {
+                    let left = x + line.cl_left(run_start).unwrap_or(0.0);
+                    text_pieces(&ml.items).into_iter().map(|(a, b, up, size)| (left + a, left + b, base - up, size)).collect()
+                }
+                _ => line.spans(run_start, end_k).into_iter().map(|(a, b)| (x + a, x + b, at, st.size)).collect(),
             };
-            for (x0, x1) in spans.into_iter().map(|(a, b)| (x + a, x + b)).filter(|(a, b)| b > a) {
+            for (x0, x1, at, size) in spans.into_iter().filter(|(a, b, ..)| b > a) {
+                let thick = (size / 18.0).max(0.5);
                 if underline != Underline::None {
-                    let uy = (base - st.shift - st.row_shift + st.size * 0.12).min(foot - thick);
+                    let uy = (at + size * 0.12).min(foot - thick);
                     let ucolor = pal.opt(rc.underline_color.as_ref()).unwrap_or(color);
-                    if underline == Underline::Words && hung.is_none() {
+                    if underline == Underline::Words && hung.is_none() && formula(run_start).is_none() {
                         for kk in run_start..end_k {
                             let Some(c) = pl.clusters.get(kk) else { continue };
                             if c.kind != ClKind::Text {
@@ -1135,7 +1150,7 @@ fn lines(
                     }
                 }
                 if struck {
-                    let sy = base - st.shift - st.row_shift - st.size * 0.28;
+                    let sy = at - size * 0.28;
                     let stroke = if double { Stroke::Double } else { Stroke::Solid };
                     out.push(Draw::Line { x0, y0: sy, x1, y1: sy, width: thick, color, stroke, alpha });
                 }
@@ -1376,6 +1391,30 @@ fn section_break_mark(start: SectionStart, x0: f32, x1: f32, base: f32, size: f3
         }
     }
     out.push(Draw::MarkText { x: tx, baseline: mid + lsize * 0.33, size: lsize, text: text.into() });
+}
+
+/// The pieces of an equation's text, those side by side on one baseline and of one size together, as
+/// (from, to, how far the baseline is above the equation's, size).
+fn text_pieces(items: &[MItem]) -> Vec<(f32, f32, f32, f32)> {
+    let mut pieces: Vec<(f32, f32, f32, f32)> = items
+        .iter()
+        .filter_map(|it| {
+            let MItem::Glyphs { face, size, glyphs, text, .. } = it else { return None };
+            let (_, _, up) = *glyphs.first().filter(|_| !text.trim().is_empty())?;
+            let end = |(gid, x, _): &(u32, f32, f32)| x + face.advance(*gid) as f32 * size / face.upem.max(1.0) as f32;
+            Some((glyphs.iter().map(|g| g.1).reduce(f32::min)?, glyphs.iter().map(end).reduce(f32::max)?, up, *size))
+        })
+        .collect();
+    pieces.sort_by(|a, b| (a.2, a.3, a.0).partial_cmp(&(b.2, b.3, b.0)).unwrap_or(std::cmp::Ordering::Equal));
+    pieces.dedup_by(|next, last| {
+        // The room around an operator is part of the text; another structure between them is not.
+        let joined = (next.2 - last.2).abs() < 0.01 && (next.3 - last.3).abs() < 0.01 && next.0 - last.1 < next.3 * 0.4;
+        if joined {
+            last.1 = last.1.max(next.1);
+        }
+        joined
+    });
+    pieces
 }
 
 /// An equation's glyphs and rules with its origin at (`x`, `base`).

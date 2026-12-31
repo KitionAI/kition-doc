@@ -433,6 +433,30 @@ fn note_options_stay_in_the_settings_and_the_sections() {
 }
 
 #[test]
+fn an_equation_has_the_marks_its_text_and_structures_have() {
+    use kition_doc_doc::Color;
+    use kition_doc_doc::props::{CharProps, Highlight, Rgb, Underline};
+    let marks = r#"<w:strike/><w:color w:val="C00000"/><w:highlight w:val="yellow"/><w:u w:val="single"/>"#;
+    let equation = |text: &str, more: &str, control: &str| {
+        format!(
+            r#"<w:p><m:oMath><m:d><m:dPr><m:ctrlPr><w:rPr>{control}</w:rPr></m:ctrlPr></m:dPr><m:e><m:r><w:rPr>{text}</w:rPr><m:t>x</m:t></m:r></m:e></m:d><m:r><w:rPr>{more}</w:rPr><m:t>+1</m:t></m:r></m:oMath></w:p>"#
+        )
+    };
+    let blue = r#"<w:color w:val="0000C0"/>"#;
+    let (doc, xml) = body(&[equation(marks, marks, marks), equation(marks, blue, blue), equation("", "", "")].concat());
+    let props: Vec<CharProps> =
+        doc.body.iter().filter_map(|b| if let Block::Para(p) = &**b { p.run_ranges().next().map(|(_, c)| (*c).clone()) } else { None }).collect();
+    let [all, brackets, none] = &props[..] else { panic!("{props:?}") };
+    assert_eq!(all.color, Some(Color::from(Rgb(0xC0, 0, 0))));
+    assert_eq!((all.underline, all.highlight, all.strike.single), (Some(Underline::Single), Some(Highlight::Yellow), Some(true)));
+    // The brackets' colour is the equation's; marks on some of its text are not.
+    assert_eq!(*brackets, CharProps { color: Some(Color::from(Rgb(0, 0, 0xC0))), ..Default::default() });
+    assert_eq!(*none, CharProps::default());
+    // The file says what it did.
+    assert_eq!(xml.matches(marks).count(), 4, "{xml}");
+}
+
+#[test]
 fn where_notes_start_counting_is_read_and_written() {
     use kition_doc_doc::section::{LineNumberRestart, NoteNumbering};
     let settings = format!(

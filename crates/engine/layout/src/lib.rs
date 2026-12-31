@@ -3610,6 +3610,8 @@ mod tests_east_asian_justify;
 #[cfg(test)]
 mod tests_equation_lines;
 #[cfg(test)]
+mod tests_equation_marks;
+#[cfg(test)]
 mod tests_field_tabs;
 #[cfg(test)]
 mod tests_font_slots;

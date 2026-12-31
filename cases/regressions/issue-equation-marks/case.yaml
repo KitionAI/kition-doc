@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-equation-marks
+feature: doc.equations.edit
+intent: >-
+  The brackets, roots and lines of an equation in a .docx have the colour the file gives them, and an
+  equation whose text is all underlined, struck through or highlighted shows it, the lines following
+  the text where it stands. The file's equation is written back as it was.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_equation_marks.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: an_equations_underline_and_strikethrough_follow_its_text
+  - cargo-test:
+      package: kition-doc-layout
+      filter: an_equations_colour_and_highlight_are_its_brackets_too
+  - cargo-test:
+      package: kition-doc-docx
+      filter: an_equation_has_the_marks_its_text_and_structures_have
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

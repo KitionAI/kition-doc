@@ -51,6 +51,8 @@
   so, for the whole document or for a section. They were numbered 1, 2, 3 through the document.
 - Space between a table's cells opens across the table as it does down, inside its width, and the table's own border is
   drawn around the cells.
+- The brackets, roots and lines of an equation in a .docx have its colour, and underline, strikethrough, highlight and
+  shading of all its text are drawn.
 
 ## 0.2.2026122913
 

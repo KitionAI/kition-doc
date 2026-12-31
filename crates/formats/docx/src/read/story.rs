@@ -713,15 +713,15 @@ impl Reader<'_> {
                 }
             }
             "m:oMath" => {
-                let props = self.run_props_none(ctx);
+                let props = self.run_props(&super::math::whole_marks(k), ctx);
                 let math = super::math::read_omath(k, Default::default());
                 let linear = kition_office_core::math::to_linear(&math.nodes);
                 self.emit_obj(sc, pb, InlineObject::Equation { linear, display: false, math, uid: 0 }, &props);
             }
             "m:oMathPara" => {
-                let props = self.run_props_none(ctx);
                 let jc = super::math::para_jc(k);
                 for m in k.children("m:oMath") {
+                    let props = self.run_props(&super::math::whole_marks(m), ctx);
                     let math = super::math::read_omath(m, jc);
                     let linear = kition_office_core::math::to_linear(&math.nodes);
                     self.emit_obj(sc, pb, InlineObject::Equation { linear, display: true, math, uid: 0 }, &props);

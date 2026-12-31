@@ -1004,7 +1004,7 @@ features:
     paths: [crates/engine/engine/src/cmd/equation.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/session.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.equations.edit/save-reopen, regressions/issue-linear-equation-reopened]
+    cases: [doc.equations.edit/save-reopen, regressions/issue-linear-equation-reopened, regressions/issue-equation-marks]
     since: "2026-11-17"
   - id: doc.layout.page-setup
     title: "Margins, orientation, size, columns, breaks, hyphenation, vertical alignment and section properties"
