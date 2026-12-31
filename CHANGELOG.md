@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A page shows a document after about half the download: the engine comes in three packs, and the first opens and
+  draws it. Who only looks at a document downloads that one alone. Who edits it gets the others in the background, and
+  what is typed before they are there is done once they are.
+
 ## 0.2.2026123007
 
 - A document can be read as soon as its editor is there. Its text is drawn with the fonts of the system, on the

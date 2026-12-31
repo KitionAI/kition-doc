@@ -1,0 +1,267 @@
+// The editor's work on a document, for the list of what goes into which pack of the engine
+// (engine-packs.json; kition-base tools/engine-packs.mjs record):
+//
+//   node ../kition-base/tools/engine-packs.mjs record --engine web/public/engine --module kition_doc_kit \
+//     --list web/engine-packs.json --work web/scripts/engine-work.mjs <document>...
+//
+// `core` is what who only looks at a document does; `edit` what who writes one does every day.
+import { existsSync, readFileSync } from 'node:fs'
+
+const resources = new URL('../public/', import.meta.url)
+const lock = new Map(JSON.parse(readFileSync(new URL('resources.lock.json', resources))).files.map((file) => [file.path, file]))
+
+/**
+ * The modules that go into a pack whole: what reads a .docx, lays it out and draws it, and the pictures in
+ * it, so a document with something no recorded one had does not wait for another pack; and what writes one,
+ * with what the compiler makes for each kind of value (its copy, comparison, end, maps, sorting).
+ */
+export const whole = {
+  core: ['kition_doc_docx::read::', 'kition_doc_docx::xml::', 'kition_doc_docx::marks::', 'kition_doc_docx::settings::', 'kition_doc_docx::theme_fonts::', 'kition_doc_docx::font_table::', 'kition_doc_docx::package::', 'kition_doc_layout::', 'kition_doc_render::', 'kition_doc_fonts::', 'kition_doc_metafile::', 'kition_doc_proof::', '<kition_doc_doc::Document>::', '<kition_doc_doc::para::Paragraph>::', 'kition_doc_doc::resolve::', 'kition_doc_doc::words::', 'kition_fontbook::', 'vello_cpu::', 'dec2flt', 'parse_exponent', 'kition_office_core::math::', 'kition_office_core::smartart::', 'zune_jpeg::', 'fdeflate::', 'png::'],
+  edit: ['kition_doc_docx::', 'as core::clone::Clone>::clone', 'as core::cmp::PartialEq>::eq', 'core::ptr::drop_glue', 'btree::node', 'smallsort', '<str>::replace'],
+}
+
+/** The file of the kit's resources the engine asks for; empty where it is not there. */
+function resource(path) {
+  const file = lock.get(path)
+  const at = file && new URL(`resources/${path.split('/')[0]}/${file.sha256}.${path.split('.').at(-1)}`, resources)
+  return at && existsSync(at) ? new Uint8Array(readFileSync(at)) : new Uint8Array()
+}
+
+/** `document` as the list knows its work: a command by its id, any other member by its name. */
+function told(document, ran) {
+  return new Proxy(document, {
+    get(target, key) {
+      const member = Reflect.get(target, key, target)
+      if (typeof member !== 'function') return member
+      return (...args) => {
+        if (key === 'execute') ran(args[0])
+        else ran(String(key))
+        return member.apply(target, args)
+      }
+    },
+  })
+}
+
+/** Runs one thing the document may refuse; a trap is a fault and ends the recording. */
+function may(work) {
+  try {
+    return work()
+  } catch (error) {
+    if (error instanceof WebAssembly.RuntimeError) throw error
+    return null
+  }
+}
+
+const VIEW = { zoom: 1.5, width: 1400, height: 900 }
+const run = (doc, command, params = {}) => may(() => doc.execute(command, JSON.stringify(params)))
+const pointer = (doc, action, x, y, clicks) => may(() => doc.pointer(JSON.stringify({ action, x, y, zoom: VIEW.zoom, pressure: 0.5, mods: { shift: false, alt: false, command: false, control: false, space: false }, ...(clicks ? { clicks } : {}) })))
+
+/** Has the engine the fonts it asks for, as the editor gives them. */
+function feed(Document, doc) {
+  for (let round = 0; round < 4; round++) {
+    const wanted = JSON.parse(doc.packageResources())
+    if (!wanted.length) return
+    for (const path of wanted) Document.addPackageResource(path, resource(path))
+    doc.resourcesCame()
+  }
+}
+
+/** Draws the page before its fonts came, with what the browser drew of them (here a box for every character). */
+function meanwhile(Document, doc) {
+  const wanted = JSON.parse(doc.packageResources())
+  look(doc, 0)
+  const drawn = JSON.parse(doc.interimText())
+  for (const { path, weight, characters } of drawn) Document.addInterimGlyphs(path, weight, Int32Array.from([...characters].flatMap((character) => [character.codePointAt(0), 1100, 1, 4, 100, 0, 100, 1400, 1000, 1400, 1000, 0])))
+  if (drawn.length) doc.resourcesCame()
+  look(doc, 0)
+  // One came, one cannot be read.
+  for (const [index, path] of wanted.slice(0, 2).entries()) {
+    Document.addPackageResource(path, index ? new Uint8Array() : resource(path))
+    doc.resourcesCame()
+    look(doc, 0)
+  }
+}
+
+function look(doc, y, zoom = VIEW.zoom) {
+  doc.render(0, y, zoom, VIEW.width, VIEW.height)
+  for (const member of ['summary', 'editorState', 'disabledCommands', 'headings', 'tools', 'tool', 'undoStep', 'backgroundResources', 'interimText', 'fontFamilies']) if (typeof doc[member] === 'function') may(() => doc[member]())
+  for (const member of TOLD) void doc[member]
+}
+
+/** What the editor reads of a document each time it tells the page of it. */
+const TOLD = ['width', 'height', 'revision', 'dirty', 'encrypted', 'hasKdmState', 'docId', 'pinnedLeft', 'pinnedTop']
+
+/** Opens a document as the editor does, for who may write it or only look at it; `stored` is what was kept beside the file. */
+function open(sdk, name, bytes, ran, role, stored) {
+  const { DocDocument } = sdk
+  may(() => DocDocument.contractVersion())
+  for (const path of may(() => JSON.parse(DocDocument.packageResourcesToOpen(name, bytes))) ?? []) DocDocument.addPackageResource(path, resource(path))
+  may(() => DocDocument.fileEncrypted(name, bytes))
+  const doc = told(stored ? DocDocument.openWithKdmState(name, bytes, stored.snapshot, stored.blobs, true) : DocDocument.openWithPassword(name, bytes), ran)
+  if (stored) may(() => doc.reconcileComments(stored.comments))
+  may(() => doc.setEditing(role === 'edit'))
+  may(() => doc.setCommentIdentity('me', 'Me'))
+  may(() => doc.setMac(false))
+  may(() => doc.setBackdrop('#f6f5f4'))
+  may(() => doc.setCommentRole(role))
+  may(() => doc.setCommentName(''))
+  if (role === 'view') may(() => doc.holdComments())
+  for (const member of ['schemaVersion', 'authorSchemaVersion', 'editorState', 'invalidValues', 'canUndo', 'canRedo']) if (doc.hasKdmState || !/chema|invalid/.test(member)) if (typeof doc[member] === 'function') may(() => doc[member]())
+  doc.commands()
+  doc.inspect()
+  for (const member of TOLD) void doc[member]
+  if (role === 'view') may(() => meanwhile(DocDocument, doc))
+  feed(DocDocument, doc)
+  may(() => doc.version())
+  for (const member of ['unreadParts', 'flattened', 'wantedAssets', 'assets']) if (typeof doc[member] === 'function') may(() => doc[member]())
+  may(() => doc.commandFonts('comment.list', '{}'))
+  run(doc, 'comment.list')
+  run(doc, 'change.list')
+  state(doc)
+  return doc
+}
+
+/** What is kept beside the document's file, and what another person then typed, made by an engine that is not recorded. */
+async function kept(another, name, bytes) {
+  const { DocDocument } = await another()
+  return may(() => {
+    const doc = DocDocument.openWithPassword(name, bytes)
+    doc.version()
+    const answer = JSON.parse(doc.execute('comment.list', '{}'))
+    const threads = Array.isArray(answer) ? answer : answer.threads
+    const kept = { snapshot: doc.snapshot(), blobs: doc.blobs(), comments: JSON.stringify({ format: 'kition-comments/1', role: 'mirror', file: { sha256: '0'.repeat(64) }, threads }) }
+    doc.startLive(0n)
+    run(doc, 'caret.docStart')
+    doc.typeKeys('ab')
+    run(doc, 'text.newParagraph')
+    return { ...kept, typed: doc.exportLive() }
+  })
+}
+
+/** What the ribbon and the panes ask after everything that changed. */
+function state(doc) {
+  may(() => doc.queries(JSON.stringify([['format.state', {}], ['view.state', {}], ['style.list', {}]])))
+}
+
+export async function core(sdk, name, bytes, ran, another) {
+  const doc = open(sdk, name, bytes, ran, 'view')
+  for (let page = 0; page < 40; page++) look(doc, page * 700)
+  look(doc, 0, 1)
+  look(doc, 0, 2.5)
+  may(() => doc.renderArea(0, 0, 600, 800, 150, 200))
+  may(() => doc.toolState(300, 200, '{}', 1))
+  run(doc, 'caret.set', { page: 0, x: 285, y: 325, extend: false })
+  state(doc)
+  run(doc, 'caret.set', { page: 0, x: 420, y: 380, extend: true })
+  run(doc, 'caret.left', { extend: true })
+  look(doc, 0)
+  run(doc, 'edit.copy')
+  run(doc, 'edit.selectAll')
+  state(doc)
+  look(doc, 0)
+  may(() => doc.contextMenu(305, 345, 1))
+  for (const command of ['select.word', 'select.paragraph', 'caret.docEnd', 'caret.docStart', 'edit.find', 'file.wordCount']) run(doc, command, command === 'edit.find' ? { text: 'a' } : {})
+  look(doc, 0)
+  // A new, empty one.
+  look(told(sdk.createBlankDocument ? sdk.createBlankDocument('a.docx', 0, 0) : sdk.DocDocument.create('a.docx', 0, 0), ran), 0)
+  // With what is kept beside the file, and following another person's typing.
+  const stored = await kept(another, name, bytes)
+  if (!stored) return
+  const again = open(sdk, name, bytes, ran, 'view', stored)
+  look(again, 0)
+  may(() => again.startLive(0n))
+  may(() => again.exportLive())
+  may(() => again.receiveLive(1n, stored.typed))
+  look(again, 0)
+}
+
+/** What the editor takes after an edit: the changes since `since` for the others and for what is kept. */
+function follow(doc, since) {
+  for (const member of ['exportLive', 'exportLiveBatch', 'version', 'snapshot', 'blobs']) if (typeof doc[member] === 'function') may(() => doc[member]())
+  if (since) for (const member of ['exportChanges', 'changesSince', 'blobsSince']) if (typeof doc[member] === 'function') may(() => doc[member](since))
+  return may(() => doc.version())
+}
+
+const KEYS = ['text.newParagraph', 'text.tab', 'text.backspace', 'text.lineBreak', 'caret.left', 'caret.right', 'caret.up', 'caret.down', 'caret.home', 'caret.end', 'caret.wordLeft', 'select.word', 'format.bold', 'format.italic', 'format.underline', 'format.strikethrough', 'format.superscript', 'format.increaseFontSize', 'format.decreaseFontSize', 'select.paragraph', 'format.alignCenter', 'format.alignLeft', 'format.justify', 'paragraph.bullets', 'paragraph.numbering', 'paragraph.indent', 'paragraph.outdent', 'paragraph.heading1', 'paragraph.normal', 'format.clear', 'edit.copy', 'caret.docEnd', 'edit.paste', 'edit.undo', 'edit.redo', 'caret.docStart', 'edit.selectAll', 'select.collapse', 'page.insertBreak']
+/** The other formats of Doc, but for PDF: its writer is large, and few export one while a document opens. */
+const FORMATS = ['docx', 'kdoc', 'png', 'md', 'txt', 'html', 'rtf', 'odt', 'tex']
+const SMALL = { 'a.html': '<h1>Title</h1><p>Text <b>bold</b></p><ul><li>one</li></ul>', 'a.md': '# Title\n\nText **bold**\n\n- one\n', 'a.txt': 'one\ntwo\n', 'a.rtf': '{\\rtf1\\ansi Text \\b bold\\b0\\par}' }
+
+export async function edit(sdk, name, bytes, ran, another) {
+  const doc = open(sdk, name, bytes, ran, 'edit')
+  look(doc, 0)
+  may(() => doc.selectTool('text', 1))
+  may(() => doc.startLive(0n))
+  let since = follow(doc)
+  for (const [x, y] of [[300, 200], [320, 400], [500, 300]]) {
+    pointer(doc, 'move', x, y)
+    pointer(doc, 'down', x, y, 1)
+    pointer(doc, 'drag', x + 60, y + 20)
+    pointer(doc, 'up', x + 60, y + 20)
+    pointer(doc, 'doubleClick', x, y, 2)
+    may(() => doc.contextMenu(x, y, 1))
+    may(() => doc.toolState(x, y, '{}', 1))
+    look(doc, 0)
+  }
+  may(() => doc.toolText('H', 1))
+  for (const text of 'ello \u4e2d\u6587 1.') may(() => doc.typeKeys(text))
+  since = follow(doc, since)
+  for (const key of ['Enter', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Tab', 'Escape']) for (const shift of [false, true]) may(() => doc.toolKey(key, JSON.stringify({ shift, alt: false, command: false, control: false, space: false }), 1))
+  may(() => doc.toolPreedit('ni', 1, 1))
+  may(() => doc.toolPreedit('', 0, 1))
+  state(doc)
+  may(() => doc.setPreedit('ni', 2))
+  may(() => doc.setPreedit('', 0))
+  look(doc, 0)
+  for (const [index, command] of KEYS.entries()) {
+    run(doc, command)
+    if (index % 8 === 0) since = follow(doc, since)
+  }
+  state(doc)
+  run(doc, 'format.fontSize', { fontSize: 18 })
+  run(doc, 'format.fontName', { fontFamily: 'Arial' })
+  run(doc, 'format.color', { color: { rgb: '#C00000' } })
+  run(doc, 'format.highlight', { color: 'yellow' })
+  run(doc, 'paragraph.lineSpacing', { value: 1.5 })
+  run(doc, 'table.insert', { rows: 3, columns: 3 })
+  look(doc, 0)
+  for (const text of 'ab') may(() => doc.typeKeys(text))
+  run(doc, 'table.insertRowBelow')
+  run(doc, 'link.insert', { url: 'https://example.com', text: 'link' })
+  run(doc, 'comment.add', { body: 'note' })
+  run(doc, 'comment.list')
+  run(doc, 'edit.find', { text: 'a' })
+  run(doc, 'change.track', { value: true })
+  may(() => doc.typeKeys('z'))
+  run(doc, 'change.track', { value: false })
+  look(doc, 0)
+  for (const member of ['version', 'snapshot', 'exportLive', 'save', 'lacking', 'markSaved', 'saveDropped']) if (typeof doc[member] === 'function') may(() => (member === 'save' ? doc.save(name) : member === 'lacking' ? doc.lacking('[]', true) : doc[member]()))
+  since = follow(doc, since)
+  for (let step = 0; step < 6; step++) may(() => doc.undo())
+  follow(doc, since)
+  look(doc, 0)
+  for (const format of FORMATS) may(() => doc.bytesAs(`a.${format}`))
+  for (const [file, text] of Object.entries(SMALL)) may(() => look(open(sdk, file, new TextEncoder().encode(text), () => undefined, 'edit'), 0))
+  // With nobody else in the document: what is taken back is stepped another way then.
+  const again = open(sdk, name, bytes, ran, 'edit', await kept(another, name, bytes))
+  look(again, 0)
+  pointer(again, 'down', 300, 200, 1)
+  pointer(again, 'drag', 420, 260)
+  state(again)
+  look(again, 0)
+  pointer(again, 'up', 420, 260)
+  pointer(again, 'down', 300, 200, 1)
+  pointer(again, 'up', 300, 200)
+  since = follow(again)
+  for (const text of 'abc') may(() => again.typeKeys(text))
+  since = follow(again, since)
+  run(again, 'caret.wordLeft')
+  run(again, 'caret.right')
+  state(again)
+  for (const command of ['format.bold', 'edit.undo', 'edit.undo', 'edit.redo', 'edit.selectAll', 'format.italic', 'edit.undo']) {
+    run(again, command)
+    state(again)
+    look(again, 0)
+  }
+  follow(again, since)
+}

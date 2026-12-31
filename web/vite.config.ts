@@ -1,11 +1,18 @@
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
+
+// The page reads the engine's first pack while its own scripts are still on their way.
+const engineFirst: Plugin = {
+  name: 'engine-first',
+  apply: 'build',
+  transformIndexHtml: (_, { path }) => (path === '/index.html' ? [{ tag: 'script', attrs: { type: 'module', async: true, src: './engine/early.js' }, injectTo: 'head' }] : []),
+}
 
 // The kit package is served from wherever a host puts it, so every asset path is relative.
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [react(), engineFirst],
   resolve: {
     // @kition/base may be linked from kition-base (KITION_LINK=1); one React for the page.
     dedupe: ['react', 'react-dom'],

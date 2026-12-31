@@ -48,3 +48,7 @@ zip = { workspace = true }
 image = { workspace = true }
 # The Kition platform kit suite's performance mode (tests/perf.rs), on the same kition-base revision.
 kition-convergence = { workspace = true }
+
+# With the names of its functions (-g): tools/engine-packs.mjs of Kition Base cuts the engine by them, and leaves them out.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O", "-g"]

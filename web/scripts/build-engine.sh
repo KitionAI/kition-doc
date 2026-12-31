@@ -14,6 +14,8 @@ cd "$repo"
 export CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 wasm-pack build bindings/wasm --target web --release --no-typescript --out-dir "$web/public/engine"
 rm -f "$web/public/engine/.gitignore" "$web/public/engine/package.json"
+# A page opens a document with the first of the engine's three packs, and reads the others after it.
+node "${KITION_BASE_DIR:-$repo/../kition-base}/tools/engine-packs.mjs" split --engine "$web/public/engine" --module kition_doc_kit --list "$web/engine-packs.json"
 # The files the kit brings that are not in the engine (kit.json `resources`), and their lock, where a
 # page reads them that no host keeps them for. The engine has one font compiled in and knows what the
 # others hold (crates/support/fonts/src/to_come.rs): the editor gives it the file a document's text
