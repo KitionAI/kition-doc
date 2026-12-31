@@ -5,6 +5,7 @@
 - A page shows a document after about half the download: the engine comes in three packs, and the first opens and
   draws it. Who only looks at a document downloads that one alone. Who edits it gets the others in the background, and
   what is typed before they are there is done once they are.
+- What is typed right after a paste, or while another command is still at work, goes into the text after it, every key once.
 
 ## 0.2.2026123007
 

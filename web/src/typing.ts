@@ -28,6 +28,42 @@ export type TypingSession = {
 /** Keys gathered for one turn. */
 type Gathered = { text: string }
 
+/** The gathering itself: `gather` keeps a key for the engine's next turn, opening one when none is; `close` ends it. */
+export function typingTurns(session: () => TypingSession) {
+  let open: Gathered | null = null
+  // A turn's keys going into the engine: the engine is busy then too.
+  let typing = false
+  const run = async (turn: Gathered) => {
+    // The turn has come: what is gathered so far goes in; a key after this is the next turn's.
+    if (open === turn) open = null
+    const now = session()
+    if (!now.doc) return
+    typing = true
+    try {
+      await now.doc.invoke('typeKeys', turn.text)
+      await now.settle()
+    } finally {
+      typing = false
+    }
+  }
+  return {
+    gather(key: string) {
+      if (open) {
+        open.text += key
+        return
+      }
+      // With its key in it: the turn comes at once when what the engine is busy with has no turn itself (a command run while nothing waited).
+      const turn: Gathered = { text: key }
+      open = turn
+      void session().inOrder(() => run(turn)).catch(() => undefined)
+    },
+    close() {
+      open = null
+    },
+    typing: () => typing,
+  }
+}
+
 /** A typed character the text tool would take as text (kit-editor's rule): one key, no Cmd, Ctrl or Option. */
 function typedKey(event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }) {
   return event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey
@@ -40,16 +76,14 @@ function typedKey(event: { key: string; metaKey: boolean; ctrlKey: boolean; altK
 export function useTypingBursts(tools: KitTools, session: TypingSession, on: boolean): KitTools {
   const latest = useRef(session)
   latest.current = session
-  const open = useRef<Gathered | null>(null)
-  // A turn's keys going into the engine: the engine is busy then too.
-  const typing = useRef(false)
+  const turns = useMemo(() => typingTurns(() => latest.current), [])
   // The key whose text the text input is about to hand on: typed text from a plain key, not an
   // input method's (kit-editor's text input turns printable keys into its input events).
   const lastKey = useRef<string | null>(null)
   // Whatever else reaches the engine closes the gathering: what is typed after it goes after it.
   useEffect(() => {
     const close = () => {
-      open.current = null
+      turns.close()
       lastKey.current = null
     }
     const onKey = (event: KeyboardEvent) => {
@@ -63,45 +97,21 @@ export function useTypingBursts(tools: KitTools, session: TypingSession, on: boo
       for (const name of events) document.removeEventListener(name, close, true)
       document.removeEventListener('keydown', onKey, true)
     }
-  }, [])
+  }, [turns])
   return useMemo(() => {
-    /** Gathers `key` for the engine's next turn, opening a turn when none is. */
-    const gather = (key: string) => {
-      let gathered = open.current
-      if (!gathered) {
-        const turn: Gathered = { text: '' }
-        open.current = turn
-        gathered = turn
-        const { inOrder } = latest.current
-        void inOrder(async () => {
-          // The turn has come: what is gathered so far goes in; a key after this is the next turn's.
-          if (open.current === turn) open.current = null
-          const now = latest.current
-          if (!turn.text || !now.doc) return
-          typing.current = true
-          try {
-            await now.doc.invoke('typeKeys', turn.text)
-            await now.settle()
-          } finally {
-            typing.current = false
-          }
-        }).catch(() => undefined)
-      }
-      gathered.text += key
-    }
     /** Whether a key typed now waits for the engine: tool events or a turn's keys are on their way. */
     const busy = () => {
       const now = latest.current
-      return on && tools.wantsText && now.doc != null && (now.pending() || typing.current)
+      return on && tools.wantsText && now.doc != null && (now.pending() || turns.typing())
     }
     // A printable key the text tool is given itself (the keyboard not in the text input).
     const keyDown: KitTools['keyDown'] = (event) => {
       lastKey.current = null
       if (typedKey(event) && busy()) {
-        gather(event.key)
+        turns.gather(event.key)
         return true
       }
-      open.current = null
+      turns.close()
       return tools.keyDown(event)
     }
     // The text input's text: a plain key's is gathered while the engine is busy; an input method's
@@ -110,13 +120,13 @@ export function useTypingBursts(tools: KitTools, session: TypingSession, on: boo
       const plain = text === lastKey.current
       lastKey.current = null
       if (plain && busy()) {
-        gather(text)
+        turns.gather(text)
         return
       }
-      open.current = null
+      turns.close()
       tools.typeText(text)
     }
     // The tools with these two in place (a proxy: the tools' members are read when used).
     return new Proxy(tools, { get: (target, key) => (key === 'keyDown' ? keyDown : key === 'typeText' ? typeText : (target as unknown as Record<PropertyKey, unknown>)[key]) })
-  }, [on, tools])
+  }, [on, tools, turns])
 }
