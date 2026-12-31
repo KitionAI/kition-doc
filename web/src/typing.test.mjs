@@ -11,13 +11,13 @@ function session(atOnce) {
   const now = {
     doc: { invoke: (name, text) => (typed.push([name, text]), new Promise((answer) => answers.push(answer))) },
     pending: () => true,
-    inOrder: (work) => (atOnce ? work() : new Promise((resolve, reject) => waiting.push(() => work().then(resolve, reject)))),
+    inOrder: (work) => (atOnce ? work() : new Promise((resolve, reject) => waiting.push(Object.assign(() => work().then(resolve, reject), { refused: reject })))),
     settle: async () => undefined,
   }
   const rest = async () => {
     for (let turn = 0; turn < 5; turn += 1) await null
   }
-  return { turns: typingTurns(() => now), typed, next: () => (waiting.shift()?.(), rest()), answer: () => (answers.shift()?.(), rest()) }
+  return { turns: typingTurns(() => now), typed, refuse: () => (waiting.shift()?.refused(new Error('the document was closed')), rest()), next: () => (waiting.shift()?.(), rest()), answer: () => (answers.shift()?.(), rest()) }
 }
 
 test('the keys typed while an event has its turn go in together when theirs comes', async () => {
@@ -39,6 +39,15 @@ test('a key whose turn comes at once is typed: a command is on its way that has 
   const { turns, typed } = session(true)
   for (const key of ' fox') turns.gather(key)
   assert.equal(typed.map(([, text]) => text).join(''), ' fox')
+})
+
+test('a turn that is refused, its document closed, takes nothing with it that is typed later', async () => {
+  const { turns, typed, refuse, next } = session(false)
+  turns.gather('a')
+  await refuse()
+  turns.gather('b')
+  await next()
+  assert.deepEqual(typed, [['typeKeys', 'b']])
 })
 
 test('what else is done meanwhile ends the turn: what is typed after it goes after it', async () => {

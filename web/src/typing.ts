@@ -55,7 +55,10 @@ export function typingTurns(session: () => TypingSession) {
       // With its key in it: the turn comes at once when what the engine is busy with has no turn itself (a command run while nothing waited).
       const turn: Gathered = { text: key }
       open = turn
-      void session().inOrder(() => run(turn)).catch(() => undefined)
+      // One that never has its turn (the document was closed meanwhile) takes no key of the next document with it.
+      void session().inOrder(() => run(turn)).catch(() => {
+        if (open === turn) open = null
+      })
     },
     close() {
       open = null
