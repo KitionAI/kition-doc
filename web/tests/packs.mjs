@@ -80,8 +80,12 @@ try {
     const at = await surface.boundingBox()
     await page.mouse.dblclick(at.x + at.width / 2, at.y + 160)
     await page.keyboard.press('ControlOrMeta+c')
+    await page.keyboard.press('ControlOrMeta+f')
+    const kit = page.frameLocator('#kit')
+    await kit.getByTestId('doc-find-bar-input').fill('atmosphere')
+    await kit.getByTestId('doc-find-bar-count').filter({ hasText: /^[1-9]/ }).waitFor()
     await page.waitForTimeout(1500)
-    assert.deepEqual(asked, [], `a ${role} who only looks at the document needs the first pack alone`)
+    assert.deepEqual(asked, [], `a ${role} who looks at the document and searches it needs the first pack alone`)
     await page.close()
     console.log(`PASS ${which}: a ${role} reads only the first pack`)
   }
@@ -186,7 +190,15 @@ try {
   await page.mouse.click(at.x + at.width / 2, at.y + 160)
   await page.keyboard.type('Quick')
   await until(page, async () => (await state(page)).revision >= untouched + 5, 'typing goes on without the last pack')
+  // A click on what is selected puts the caret there: the next letter does not take its place.
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Shift+End')
+  // Beside the click before, or it would be the second of a double click.
+  await page.mouse.click(at.x + at.width / 2 - 40, at.y + 160)
+  await page.keyboard.type('s')
+  await until(page, async () => (await state(page)).revision >= untouched + 6, 'nor does a click on the selected text wait for it')
   held = false
+  assert.equal((await bodyText(page)).length, sample.length + 'Quicks'.length, 'every letter is there')
   await page.close()
   console.log(`PASS ${which}: comments need no other pack`)
 

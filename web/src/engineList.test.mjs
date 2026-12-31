@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { varies } from '../scripts/engine-work.mjs'
+import { early } from '../scripts/engine-work.mjs'
 
 const { runs, reads } = JSON.parse(readFileSync(new URL('../engine-packs.json', import.meta.url), 'utf8'))
 const listed = new Set(Object.values(runs).flat())
@@ -21,11 +21,12 @@ test('every member of the engine the editor calls is in the work of a pack', () 
   assert.deepEqual([...calls].filter((name) => !listed.has(name)).sort(), ['bytesAs', 'repaste'])
 })
 
-test('what depends on what it is given or takes out is in no pack\'s work, so it waits for all of them', () => {
-  // Cut, paste, replace, a picture, a link, a dialog's many values, a table's cells, tracked changes: one recorded document does not tell what
-  // another one's need, and a person's text must not be lost to a pack that is not there.
-  for (const name of ['edit.cut', 'edit.paste', 'edit.pasteSpecial', 'edit.pasteText', 'edit.replace', 'image.insert', 'link.insert', 'bytesAs', 'change.accept', 'edit.formatPainter', 'table.merge']) assert(varies.includes(name), name)
-  assert.deepEqual(varies.filter((name) => listed.has(name)), [])
+test('before the whole engine is there a person writes, comments and saves; every other command waits for it', () => {
+  const later = runs.edit.filter((name) => !runs.core.includes(name))
+  assert.deepEqual(later.filter((name) => !early.includes(name)), [])
+  // What they need is in what they are given, in what is there or in what was done before: one recorded document
+  // does not tell what another one's need, and a person's text must not be lost to a pack that is not there.
+  for (const name of ['edit.cut', 'edit.paste', 'edit.replace', 'edit.undo', 'edit.redo', 'undo', 'redo', 'takeBackStep', 'format.bold', 'format.set', 'paragraph.bullets', 'image.insert', 'link.insert', 'table.insert', 'table.merge', 'page.insertBreak', 'change.track', 'change.accept']) assert(!listed.has(name), name)
 })
 
 test('what who only looks at a document has the editor call is in the first pack', () => {
