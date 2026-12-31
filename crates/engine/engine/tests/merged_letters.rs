@@ -164,6 +164,26 @@ fn letter_with(places: &[&str], object: &InlineObject) -> Document {
     doc
 }
 
+/// A paragraph of `line`, where what is between `<` and `>` is the code of a field.
+fn paragraph(line: &str) -> Paragraph {
+    let (mut p, mut rest) = (Paragraph::default(), line);
+    while let Some((text, after)) = rest.split_once('<') {
+        let (code, after) = after.split_once('>').unwrap();
+        p.insert_text(p.len(), text, &Default::default()).unwrap();
+        p.insert_object(p.len(), field(code), &Default::default()).unwrap();
+        rest = after;
+    }
+    p.insert_text(p.len(), rest, &Default::default()).unwrap();
+    p
+}
+
+/// A letter whose second paragraph is `line` ([`paragraph`]).
+fn letter_of(line: &str) -> Document {
+    let mut doc = Document::from_text("Letter\nEnd");
+    doc.body.insert(1, para_block(paragraph(line)));
+    doc
+}
+
 /// `doc` as it is once it is saved and opened, with `people` to send it to.
 fn session(doc: &Document, people: &str) -> Session {
     opened(&kition_doc_docx::write(doc).unwrap(), people)
@@ -723,5 +743,81 @@ fn a_rule_that_is_not_known_is_not_inserted() {
     for (rule, code) in [(" next ", "NEXT"), ("MERGEREC", "MERGEREC")] {
         s.run("mailMerge.rules", &json!({ "rule": rule })).unwrap();
         assert!(s.doc.any_object(|o| matches!(o, InlineObject::Field { instr, .. } if instr.trim() == code)), "{rule}");
+    }
+}
+
+/// A letter has the values as the list gives them. The answer of the merge names up to three fields that ask for
+/// another look, with the letters of their switches, and counts the others.
+#[test]
+fn the_answer_names_the_formats_that_the_letters_do_not_show() {
+    let noted_to = |people: &str, doc: Document, params: Value| {
+        let mut s = unsaved(doc, people);
+        let mut answer = s.run("mailMerge.finish", &params).unwrap();
+        let note = answer.as_object_mut().unwrap().remove("note").map(|note| note.as_str().unwrap().to_owned());
+        assert_eq!(answer, json!({"records": if params == json!({}) { 2 } else { 1 }}));
+        assert!(note.as_ref().is_none_or(|note| s.status == *note));
+        (note, letters(&s.doc).concat())
+    };
+    let noted = |doc: Document, params: Value| noted_to("Name,Amount,Day\nBo,1.5,2026-01-02\nCy,,", doc, params).0;
+    for line in [
+        "<MERGEFIELD Name> <MERGEREC> <GREETINGLINE> <ADDRESSBLOCK>",
+        r#"<MERGEFIELD Name \m \v \b "">"#,
+        r"<GREETINGLINE \l 1033> <MERGEREC \* Arabic> <PAGE \* Roman>",
+    ] {
+        assert_eq!(noted(letter_of(line), json!({})), None, "{line}");
+    }
+    let note = |fields: &str| Some(format!("Some fields ask for a format that the letters do not show: {fields}. Check them in the letters."));
+    let (amount, named) = (r##"MERGEFIELD Amount \# "0.00""##, r"MERGEFIELD Amount \#");
+    let twice = format!("<{amount}> <MERGEFIELD Name> <{amount}>");
+    assert_eq!(noted(letter_of(&twice), json!({})), note(named));
+    // Nobody misses the format of a value that is not there.
+    assert_eq!(noted(letter_of(&twice), json!({"from": 2})), None);
+    // Nor that of one that is in it already.
+    let amounts = |people: &str| noted_to(people, letter(&["the text"], amount), json!({}));
+    assert_eq!(amounts("Amount\n1.50\n12.00"), (None, vec!["Dear 1.50".into(), "Dear 12.00".into()]));
+    assert_eq!(amounts("Amount\n-1.50\n-0.25"), (None, vec!["Dear -1.50".into(), "Dear -0.25".into()]));
+    assert_eq!(amounts("Amount\n1.50\n12"), (note(named), vec!["Dear 1.50".into(), "Dear 12".into()]));
+    assert_eq!(amounts("Amount\n1.50\n-0.00").0, note(named));
+    let upper = r"MERGEFIELD Name \* Upper";
+    assert_eq!(noted_to("Name\nBo", letter(&["the text"], upper), json!({"to": 1})), (note(r"MERGEFIELD Name \*"), vec!["Dear Bo".into()]));
+    assert_eq!(noted_to("Name\nBO", letter(&["the text"], upper), json!({"to": 1})), (None, vec!["Dear BO".into()]));
+    let many = [upper, r#"MERGEFIELD Day \@ "d MMMM""#, r#"GREETINGLINE \f "Hello""#, r"MERGEREC \*Roman", amount];
+    let named = r"MERGEFIELD Name \*, MERGEFIELD Day \@, GREETINGLINE \f";
+    let line = |codes: &[&str]| codes.iter().map(|code| format!("<{code}>")).collect::<String>();
+    assert_eq!(noted(letter_of(&line(&many)), json!({})), note(&format!("{named} and 2 more")));
+    assert_eq!(noted(letter_of(&line(&many[..4])), json!({})), note(&format!("{named} and 1 more")));
+    // The switch that keeps the look of a field asks for nothing.
+    assert_eq!(noted(letter_of(r"<MERGEFIELD Name \* mergeformat \* MERGEFORMAT> <GREETINGLINE \* MERGEFORMAT>"), json!({})), None);
+    let both = r##"<MERGEFIELD Amount \* MERGEFORMAT \# "0.00" \* MERGEFORMAT>"##;
+    assert_eq!(noted(letter_of(both), json!({})), note(r"MERGEFIELD Amount \#"));
+    // The one that asks for the look of the code is named.
+    assert_eq!(noted(letter_of(r"<MERGEFIELD Name \* MERGEFORMAT \*charformat>"), json!({})), note(r"MERGEFIELD Name \*"));
+    // Two that ask for the same switches of a column are named once, and no text of a code is.
+    for (codes, named) in [
+        (&[upper, r"MERGEFIELD Name \* Lower"][..], r"MERGEFIELD Name \*"),
+        (&[r#"MERGEFIELD Name \b "salary 50000" \f "!""#], r"MERGEFIELD Name \b \f"),
+        (&[r#"MERGEFIELD Name \b "\# 0 \" \* Upper""#], r"MERGEFIELD Name \b"),
+    ] {
+        assert_eq!(noted(letter_of(&line(codes)), json!({})), note(named));
+    }
+    // The names of an address are missed also where nothing else is in it.
+    let address = r#"ADDRESSBLOCK \d \f "<<_FIRST0_>>" \l 1033"#;
+    assert_eq!(noted(letter(&["the text"], address), json!({})), note(r"ADDRESSBLOCK \d \f"));
+    // What the field in the code asks for cannot be told.
+    let instr = r"MERGEFIELD Name \f \* Upper";
+    let code_fields = vec![CodeField { start: instr.len() - 8, len: 8, instr: "REF Suffix".into() }];
+    let object = InlineObject::Field { instr: instr.into(), result: "Ada".into(), locked: false, code_runs: vec![], code_fields };
+    assert_eq!(noted(letter_with(&["the text"], &object), json!({})), note(r"MERGEFIELD \f"));
+    // One in a text box is named. One that is hidden or deleted is not, nor is one in a text box that is.
+    let mut doc = letter(&["the text"], "MERGEFIELD Name");
+    doc.revisions.push(Default::default());
+    assert_eq!(noted(letter(&["a text box"], upper), json!({})), note(r"MERGEFIELD Name \*"));
+    for props in unseen() {
+        for in_box in [false, true] {
+            let mut doc = doc.clone();
+            let object = if in_box { text_box(&mut doc, vec![alone(field(upper))]) } else { field(upper) };
+            doc.insert_object(&Pos::body(0, 0), object, &props).unwrap();
+            assert_eq!(noted(doc, json!({})), None, "{props:?} {in_box}");
+        }
     }
 }

@@ -2,6 +2,7 @@
 //! and labels.
 
 mod beside;
+mod formats;
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -921,6 +922,7 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
     out.assign_object_ids();
     out.ensure_nonempty();
     let count = records.len();
+    let note = formats::note(s, &records);
     // Only the final field values and markup give the exact package and XML sizes.
     // Check in memory before replacing the letter or touching the destination.
     let path = p::str(v, "path");
@@ -934,13 +936,22 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
         } else {
             crate::io::save_path(file, &out).map_err(CmdError::Failed)?;
         }
-        return Ok(json!({"records": count, "path": path}));
+        return Ok(noted(s, json!({"records": count, "path": path}), note));
     }
     s.set_document(out);
     s.path = None;
     s.dirty = true;
     s.merge.preview = false;
-    Ok(json!({"records": count}))
+    Ok(noted(s, json!({"records": count}), note))
+}
+
+/// The `answer` of a merge with its `note`, which the status bar shows too.
+fn noted(s: &mut Session, mut answer: Value, note: Option<String>) -> Value {
+    if let Some(note) = note {
+        answer["note"] = json!(note);
+        s.status = note;
+    }
+    answer
 }
 
 /// The stories of the text boxes in `blocks`, those inside other boxes too.

@@ -23,6 +23,10 @@
   a letter with a SKIPIF rule, the merge is what compares and measures the values of the recipients. Comments on a field
   stay in the letters when its value is empty.
 - `mailMerge.rules` takes IF, SKIPIF, NEXT and MERGEREC, and refuses any other rule.
+- When fields that show in the text of a letter or in its text boxes ask for a format that the letters do not show
+  (`\* Upper`, `\# "0.00"`, `\b "Dr. "`), or for that of their code (`\* CHARFORMAT`), the answer of `mailMerge.finish` names
+  up to three of them with their switches, such as `MERGEFIELD Name \*`, and counts the others (`note`). The letters have the
+  values as the list gives them.
 
 ## 0.2.2026123020
 

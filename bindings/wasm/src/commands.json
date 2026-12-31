@@ -5592,7 +5592,25 @@
   "description": "Moves the merge preview to a recipient."
  },
  "mailMerge.finish": {
-  "description": "Merges the document with every recipient (or a range of records) into one merged document, optionally saved to a path."
+  "description": "Merges the document with every recipient (or a range of records) into one merged document, optionally saved to a path.",
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "note": {
+     "description": "up to three fields in the text that ask for a format which the letters do not show, each with its switches, and how many more there are; absent when there is none",
+     "type": "string"
+    },
+    "path": {
+     "description": "where the letters were saved, when `path` was given",
+     "type": "string"
+    },
+    "records": {
+     "description": "how many recipients the letters are to",
+     "type": "number"
+    }
+   },
+   "type": "object"
+  }
  },
  "mailMerge.greetingLine": {
   "description": "Inserts a greeting line merge field at the caret."
