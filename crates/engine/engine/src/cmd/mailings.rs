@@ -1,6 +1,8 @@
 //! Mailings tab: mail merge (recipients from CSV/JSON, merge fields, preview, finish), envelopes
 //! and labels.
 
+mod beside;
+
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -130,7 +132,16 @@ pub fn specs() -> Vec<CommandSpec> {
                     missing.push(f);
                 }
             }
-            Ok(json!({"ok": missing.is_empty(), "unknownFields": missing, "records": s.merge.rows.len()}))
+            let mut answer = json!({"ok": missing.is_empty(), "unknownFields": missing, "records": s.merge.rows.len()});
+            // Whom a SKIPIF rule leaves out is not worked out here: then the values are only compared by the merge.
+            let known = rules(s).is_ok_and(|rules| !rules.values().any(|rule| rule.skip));
+            let rows: Vec<usize> = (0..s.merge.rows.len()).filter(|_| known).collect();
+            if !s.merge.rows.is_empty()
+                && let Err(refused) = beside::check(s, &rows)
+            {
+                (answer["ok"], answer["reason"]) = (json!(false), json!(refused.to_string()));
+            }
+            Ok(answer)
         })
         .pure(),
         CommandSpec::new("mailMerge.finish", "Finish & Merge", "Mailings › Finish", finish)
@@ -868,12 +879,14 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
     if records.is_empty() {
         return Err(CmdError::Failed("the document's SKIPIF rule leaves out every recipient of the range: nothing was merged".into()));
     }
+    beside::check(s, &records)?;
     const MAX_BLOCKS: usize = 200_000;
     if s.doc.body.len().saturating_mul(records.len()) > MAX_BLOCKS {
         return Err(CmdError::Failed(format!("the merged document would have more than {MAX_BLOCKS} blocks")));
     }
     kition_doc_docx::check_repeated_body(&s.doc, records.len()).map_err(|e| CmdError::Failed(e.to_string()))?;
     let mut out = s.doc.clone();
+    beside::fill(s, &mut out, beside::margins(&s.doc), records[0]);
     let template = out.body.iter().map(|b| (**b).clone()).collect();
     let mut body = Vec::new();
     let mut letters = Vec::new();
@@ -896,6 +909,8 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
         Ok(())
     })?;
     for (row, blocks) in letters {
+        let notes = body.get(blocks.clone()).map(|letter| beside::shown_with(&out, letter).1).unwrap_or_default();
+        beside::fill(s, &mut out, notes, row);
         for id in body.get(blocks).map(|letter| text_boxes_in(&out, letter)).unwrap_or_default() {
             for blk in out.parts.get_mut(&id).into_iter().flat_map(|part| &mut part.blocks) {
                 merge_block(s, Arc::make_mut(blk), row, &rules, true);

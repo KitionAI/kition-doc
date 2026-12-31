@@ -1627,8 +1627,10 @@ impl Session {
                     // Formatting changed while tracking becomes a formatting revision.
                     if let Some((before, ..)) = &before_doc {
                         crate::cmd::fmt_revisions::record(self, id, before);
-                        // Comments follow their text: one whose text went goes too (one undo step).
-                        if self.depth == 1 && !is_comment_command(id) && family != "file" && !matches!(id, "edit.undo" | "edit.redo") {
+                        // Comments follow their text: one whose text went goes too (one undo step). A value that is
+                        // empty for a recipient takes no text away: what was said there stays in the letters.
+                        let others = ["edit.undo", "edit.redo", "mailMerge.finish"];
+                        if self.depth == 1 && !is_comment_command(id) && family != "file" && !others.contains(&id) {
                             let comments = self.doc.comments.len();
                             let decided = crate::cmd::review::decides_a_change(id);
                             crate::cmd::review::follow_comment_ranges(self, before, decided);

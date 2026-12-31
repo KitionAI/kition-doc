@@ -5535,6 +5535,10 @@
     "ok": {
      "type": "boolean"
     },
+    "reason": {
+     "description": "the first field of the recipient in a note, a header, a footer or a comment that stops a merge with every recipient, and where it is, or that the values for the fields there take too much; absent when nothing stops it. In a letter with a SKIPIF rule the values of the recipients are compared and measured by the merge only",
+     "type": "string"
+    },
     "records": {
      "type": "number"
     },

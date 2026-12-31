@@ -1140,11 +1140,11 @@ features:
     priority: P2
     status: partial
     commands: [mailMerge.start, mailMerge.recipients, mailMerge.editRecipients, mailMerge.insertField, mailMerge.addressBlock, mailMerge.greetingLine, mailMerge.rules, mailMerge.matchFields, mailMerge.highlightFields, mailMerge.preview, mailMerge.next, mailMerge.previous, mailMerge.findRecipient, mailMerge.checkErrors, mailMerge.finish, mailMerge.envelopes, mailMerge.labels]
-    paths: [crates/engine/engine/src/cmd/mailings.rs, bindings/wasm/src/files.rs]
+    paths: [crates/engine/engine/src/cmd/mailings.rs, crates/engine/engine/src/cmd/mailings/beside.rs, bindings/wasm/src/files.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
     since: "2026-11-17"
-    cases: [regressions/issue-merge-empty-range, doc.mailings.merge/save-reopen, regressions/issue-envelope-address-indent, regressions/issue-merge-skip-rule, regressions/issue-merge-comparisons, regressions/issue-merge-reading-limits, regressions/issue-merge-nested-fields, regressions/issue-merge-literal-values, regressions/issue-merge-decimal-order, regressions/issue-merge-list-limits]
+    cases: [regressions/issue-merge-empty-range, doc.mailings.merge/save-reopen, regressions/issue-envelope-address-indent, regressions/issue-merge-skip-rule, regressions/issue-merge-comparisons, regressions/issue-merge-reading-limits, regressions/issue-merge-nested-fields, regressions/issue-merge-literal-values, regressions/issue-merge-decimal-order, regressions/issue-merge-list-limits, regressions/issue-merge-own-recipient, regressions/issue-merge-unfilled-field]
   - id: doc.pictures.edit
     title: "Picture size, crop, alt text, effects, background removal, compression, styles and borders"
     dimension: [function, fidelity]

@@ -15,6 +15,13 @@
 - Footnotes go below a break in a paragraph of its own that has a border, or shading in another colour than the page.
 - A table row inserted or deleted with Track Changes on is a tracked change in the saved .docx too, in the text and in
   notes, with its author and time: whoever opens the file can accept or reject it.
+- A mail merge also fills the plain MERGEFIELD fields that show text now (on their own, without a lock or a switch but
+  `\* MERGEFORMAT`) in the footnotes and endnotes of a letter, and in its headers and footers those with one value for all
+  recipients. For any other field of the recipient there, in a comment, or in a text box or a note in these, it stops and
+  leaves the document as it was: the message names the field and its place, and `mailMerge.checkErrors` gives it as `reason`.
+  It also stops when the values for these fields take more than 256 MiB. What is deleted or hidden there stays as it is. In
+  a letter with a SKIPIF rule, the merge is what compares and measures the values of the recipients. Comments on a field
+  stay in the letters when its value is empty.
 
 ## 0.2.2026123020
 

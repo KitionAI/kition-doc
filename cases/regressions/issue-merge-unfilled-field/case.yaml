@@ -1,0 +1,55 @@
+format: 1
+id: regressions/issue-merge-unfilled-field
+feature: doc.mailings.merge
+intent: >-
+  A merge stops for a field of the recipient in a note, a header, a footer or a comment that it does not fill, and the
+  document stays as it was: any but a plain MERGEFIELD, any in a comment, in a text box there or in a note to these, one that
+  runs over paragraphs, and one for a column that the recipients lack or have twice with different values. The message has the
+  name of the field and its place, and nothing else of the document. It stops as well when the values take more than 256 MiB.
+  A field that is not of the recipient stays.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/merged_letters.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: any_other_field_beside_the_text_stops_the_merge
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: a_field_that_is_no_recipients_stays_beside_a_rule
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: a_field_beside_the_text_needs_its_column
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: a_message_says_nothing_of_what_is_hidden
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: a_field_over_paragraphs_in_a_note_stops_the_merge
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: a_note_to_what_is_beside_the_text_stops_the_merge
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: too_much_for_the_notes_stops_the_merge
+  - cargo-test:
+      package: kition-doc-engine
+      lib: true
+      filter: the_values_beside_the_text_have_a_limit
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"
