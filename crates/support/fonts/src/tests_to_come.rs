@@ -380,20 +380,20 @@ fn a_lent_face_fills_in_for_no_other_font() {
     let db = FontDb::with_font_dirs(Vec::new());
     db.set_system_fallback(false);
     let latin = db.face("Source Sans 3", "Regular");
-    let c = '\u{0E01}';
+    let c = '\u{0E81}';
     assert!(db.fallback_for(c, latin.id()).is_none());
-    assert_eq!(lend(&db, &[TestFont::new("Opened Before").chars("ก")]), 1);
+    assert_eq!(lend(&db, &[TestFont::new("Opened Before").chars("\u{0E81}")]), 1);
     assert!(db.face("Opened Before", "Regular").is_lent() && db.face("Opened Before", "Regular").covers(c));
     assert!(db.fallback_for(c, latin.id()).is_none(), "the document before it named that font");
 
     // A font for the script is found by its name, on a host that has one.
-    db.set_lendable(vec![family("Thonburi", None), family("Opened Before", None)]);
-    let thai = db.fallback_for(c, latin.id()).unwrap();
-    assert_eq!(thai.family, "Thonburi");
-    shape(&thai, "ก", &[], |c| c);
-    assert_eq!(asked(&db), [("Thonburi".to_owned(), false, false)]);
-    assert_eq!(lend(&db, &[TestFont::new("Thonburi").chars("ก")]), 1);
-    assert!(db.fallback_for(c, latin.id()).is_some_and(|face| face.is_lent() && face.family == "Thonburi"));
+    db.set_lendable(vec![family("Lao Sangam MN", None), family("Opened Before", None)]);
+    let lao = db.fallback_for(c, latin.id()).unwrap();
+    assert_eq!(lao.family, "Lao Sangam MN");
+    shape(&lao, "\u{0E81}", &[], |c| c);
+    assert_eq!(asked(&db), [("Lao Sangam MN".to_owned(), false, false)]);
+    assert_eq!(lend(&db, &[TestFont::new("Lao Sangam MN").chars("\u{0E81}")]), 1);
+    assert!(db.fallback_for(c, latin.id()).is_some_and(|face| face.is_lent() && face.family == "Lao Sangam MN"));
     // A picture is no character of a script, whose fonts are known by name: no font of the host draws it.
     assert!(!db.fallback_for('😀', latin.id()).is_some_and(|face| face.is_lent()));
 }

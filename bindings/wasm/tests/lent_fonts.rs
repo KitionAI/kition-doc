@@ -49,7 +49,7 @@ fn a_document_is_lent_the_faces_its_text_is_set_in() {
         entry("SimSun", Some("宋体")),
         entry("Songti SC", Some("宋体-简")),
         entry("Songti TC", None),
-        entry("Thonburi", None),
+        entry("Lao Sangam MN", None),
     ]);
 
     // A Chinese font by its Chinese name: its regular face, and none of the fonts that would stand in
@@ -87,8 +87,8 @@ fn a_document_is_lent_the_faces_its_text_is_set_in() {
 
     // A host that answers nothing: the page is asked once more, and then drawn with what is here.
     let mut doc = DocDocument::create("Silent.docx", 0, 0).unwrap();
-    write(&mut doc, "Calibri", "Report \u{0E01}");
-    assert_eq!(of_the_host(new_uses(&doc, &mut asked)), [face("Thonburi", 400)]);
+    write(&mut doc, "Calibri", "Report \u{0E81}");
+    assert_eq!(of_the_host(new_uses(&doc, &mut asked)), [face("Lao Sangam MN", 400)]);
     let drawn = picture(&doc);
     assert!(of_the_host(new_uses(&doc, &mut asked)).is_empty());
     assert!(picture(&doc) == drawn);
