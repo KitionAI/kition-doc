@@ -55,8 +55,8 @@ features:
     priority: P1
     status: partial
     paths: [crates/engine/layout/src/para.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/props.rs, crates/engine/doc/src/props.rs]
-    gap: A drop cap with no room beside it (the text should then start below it) still squeezes the text into a narrow column; margin drop caps hang like dropped ones.
-    cases: [regressions/issue-drop-cap-size-space]
+    gap: The editor's Drop Cap drops into the text only; one in the margin comes from a .docx.
+    cases: [regressions/issue-drop-cap-size-space, regressions/issue-drop-cap-place]
     since: "2026-11-17"
   - id: doc.layout.text-outline
     title: Text effects (w14) are drawn, an outline, a solid, gradient or empty fill, a shadow, a glow and a reflection; letters with an outline or a blurred effect are ink, the others stay text
@@ -105,13 +105,13 @@ features:
     cases: [regressions/issue-vml-stroke]
     since: "2026-11-17"
   - id: doc.layout.table-cell-spacing
-    title: Spacing between table cells takes room above every row and below the last
+    title: Spacing between table cells sets every cell apart as a box of its own inside the table's border
     dimension: [fidelity, conversion]
     priority: P1
     status: partial
     paths: [crates/engine/layout/src/table.rs, crates/engine/doc/src/props.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/write/props.rs]
-    gap: Only the vertical room is laid out; cells aren't inset across the row, row-level spacing (w:trPr/w:tblCellSpacing) is ignored, and the cells' separate borders are drawn as shared lines.
-    cases: [regressions/issue-table-cell-spacing]
+    gap: Row-level spacing (w:trPr/w:tblCellSpacing) is ignored, and where a table goes on on another page its border is open there.
+    cases: [regressions/issue-table-cell-spacing, regressions/issue-table-cell-spacing-across]
     since: "2026-11-17"
   - id: doc.layout.turned-sections
     title: Sections whose text runs top to bottom or bottom to top lay their body out turned, East Asian letters upright
@@ -247,7 +247,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/para.rs, crates/engine/layout/src/display.rs, crates/engine/layout/src/tests_field_tabs.rs, crates/formats/docx/src/read/story.rs]
     gap: Hyperlink results are not clickable, general field-result word wrapping and mixed-direction field flows still require reference validation.
-    cases: [regressions/issue-field-result-tabs, regressions/issue-hyperlink-field-text, regressions/issue-tab-leader-fill, regressions/issue-dot-leader-step]
+    cases: [regressions/issue-field-result-tabs, regressions/issue-hyperlink-field-text, regressions/issue-tab-leader-fill, regressions/issue-dot-leader-step, regressions/issue-tab-leader-fonts]
     since: "2026-11-17"
   - id: doc.layout.formula-fields
     title: Formula fields compute again from the fields nested in their code, so a page number inside a formula shows each page's number
@@ -1006,7 +1006,7 @@ features:
     paths: [crates/engine/engine/src/cmd/equation.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/session.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.equations.edit/save-reopen, regressions/issue-linear-equation-reopened]
+    cases: [doc.equations.edit/save-reopen, regressions/issue-linear-equation-reopened, regressions/issue-equation-marks]
     since: "2026-11-17"
   - id: doc.layout.page-setup
     title: "Margins, orientation, size, columns, breaks, hyphenation, vertical alignment and section properties"
@@ -1120,7 +1120,7 @@ features:
     paths: [crates/engine/engine/src/cmd/references.rs, crates/engine/engine/src/cmd/citations.rs, bindings/wasm/src/check.rs, crates/engine/engine/src/cmd/speech.rs, crates/engine/engine/src/cmd/table_formula.rs, crates/engine/engine/src/print.rs, crates/engine/layout/src/lib.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote, regressions/issue-localized-toc, doc.references.notes-toc/save-reopen, regressions/issue-note-keeps-selection, regressions/issue-ref-over-paragraphs, regressions/issue-ref-over-paragraphs-code, regressions/issue-ref-into-a-table, regressions/issue-ref-nested-result, regressions/issue-page-note-ref-paragraphs, regressions/issue-field-across-cells, regressions/issue-local-field-edits, regressions/issue-long-reference-code]
+    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote, regressions/issue-localized-toc, doc.references.notes-toc/save-reopen, regressions/issue-note-keeps-selection, regressions/issue-ref-over-paragraphs, regressions/issue-ref-over-paragraphs-code, regressions/issue-ref-into-a-table, regressions/issue-ref-nested-result, regressions/issue-page-note-ref-paragraphs, regressions/issue-field-across-cells, regressions/issue-local-field-edits, regressions/issue-long-reference-code, regressions/issue-footnotes-on-their-page, regressions/issue-note-numbering]
     since: "2026-11-17"
   - id: doc.references.citations-index
     title: "Citations, bibliography, tables of figures and authorities, and index"

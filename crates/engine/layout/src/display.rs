@@ -866,6 +866,30 @@ fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, backgrou
     }
 }
 
+/// The face that draws `c` in text set in `st`: its own, or the one that stands in for it there.
+fn face_with(st: &crate::para::StyleRun, c: char) -> FaceRef {
+    kition_doc_fonts::face_runs(c.encode_utf8(&mut [0; 4]), st.face, st.rc.bold, st.rc.italic).first().and_then(|(_, face)| *face).unwrap_or(st.face)
+}
+
+/// A drop cap as it is drawn: its clusters (the line's first ones), its box in the paragraph (its
+/// text's height, within the lines it spans) and how far its baseline is below its line's.
+struct DropCap {
+    clusters: usize,
+    area: Rect,
+    baseline: f32,
+}
+
+fn drop_cap(pl: &ParaLayout, line: &crate::para::Line) -> Option<DropCap> {
+    let (clusters, ..) = pl.drop_cap?;
+    let place = pl.drop_cap_place;
+    let style = pl.styles.get(pl.clusters.get(line.c0)?.style as usize)?;
+    let x = line.cl_left(line.c0)? - place.left;
+    let baseline = line.baseline + place.baseline;
+    let top = (baseline - style.shift - style.ascent).max(line.baseline + place.top);
+    let bottom = (baseline - style.shift + style.descent).min(line.baseline + place.bottom);
+    Some(DropCap { clusters, area: Rect::new(x, top, pl.drop_cap_w, (bottom - top).max(0.0)), baseline: place.baseline })
+}
+
 fn lines(
     doc: &Document,
     story: StoryRef,
@@ -934,6 +958,8 @@ fn lines(
                 }
             }
         }
+        // A drop cap takes no room on its line: its marks go where the letter hangs.
+        let cap = if li == 0 { drop_cap(pl, line) } else { None };
         // Backgrounds first: highlight and character shading; character borders group equal adjacent borders.
         let mut open: Option<(Border, f32, f32, f32, f32)> = None;
         for k in line.c0..line.c1 {
@@ -942,7 +968,12 @@ fn lines(
             if c.kind == ClKind::Marker {
                 continue;
             }
-            let band = crate::two_lines::cluster_box(pl, line, k);
+            let hung = cap.as_ref().filter(|cap| k < cap.clusters);
+            if hung.is_some() && k > line.c0 {
+                continue;
+            }
+            let (cx, nx) = hung.map_or((cx, nx), |cap| (cap.area.x, cap.area.right()));
+            let band = hung.map(|cap| cap.area).or_else(|| crate::two_lines::cluster_box(pl, line, k));
             let band_top = band.map_or(top, |rect| top + rect.y - line.top);
             let band_bottom = band.map_or(bottom, |rect| band_top + rect.h);
             if let Some(h) = st.rc.highlight.or_else(|| pal.opt(st.rc.shading.as_ref())) {
@@ -1034,11 +1065,20 @@ fn lines(
             let mut text = String::new();
             let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
             let run_start = k;
+            // An equation's underline and strikethrough follow its own text, apart from the text beside it.
+            let lined = st.rc.underline != Underline::None || st.rc.strike || st.rc.double_strike;
+            let formula = |k: usize| match pl.clusters.get(k)?.kind {
+                ClKind::Object(oi) if lined => pl.maths.iter().find(|(m, _)| *m == oi).map(|(_, ml)| ml),
+                _ => None,
+            };
             // Clusters set across the line are a run of their own.
             let set_across = pl.across.iter().find(|r| r.start == run_start);
             while k < line.c1 {
                 let Some(c) = pl.clusters.get(k) else { break };
                 if c.style != si || set_across.is_some_and(|r| k >= r.end) || k > run_start && pl.across.iter().any(|r| r.start == k) {
+                    break;
+                }
+                if k > run_start && (formula(k).is_some() || formula(run_start).is_some()) {
                     break;
                 }
                 let cx = x + line.cl_left(k).unwrap_or(0.0);
@@ -1195,7 +1235,6 @@ fn lines(
             {
                 end_k -= 1;
             }
-            let thick = (st.size / 18.0).max(0.5);
             let underline = match (ins_mark, del_mark) {
                 (Some(InsertMark::Underline), _) | (_, Some(DeleteMark::Underline)) => Underline::Single,
                 (Some(InsertMark::DoubleUnderline), _) => Underline::Double,
@@ -1203,12 +1242,27 @@ fn lines(
             };
             let double = rc.double_strike || del_mark == Some(DeleteMark::DoubleStrikethrough);
             let struck = rc.strike || double || ins_mark == Some(InsertMark::Strikethrough) || del_mark == Some(DeleteMark::Strikethrough);
-            let spans = if underline != Underline::None || struck { line.spans(run_start, end_k) } else { Vec::new() };
-            for (x0, x1) in spans.into_iter().map(|(a, b)| (x + a, x + b)).filter(|(a, b)| b > a) {
+            let hung = cap.as_ref().filter(|cap| run_end <= cap.clusters);
+            // A drop cap's underline stays off the text below it.
+            let foot = hung.map_or(f32::MAX, |cap| base - line.baseline + cap.area.bottom());
+            let base = hung.map_or(base, |cap| base + cap.baseline);
+            let at = base - st.shift - st.row_shift;
+            // Where the lines go: from, to, and the baseline and size of the text there.
+            let spans: Vec<(f32, f32, f32, f32)> = match (hung, formula(run_start)) {
+                _ if underline == Underline::None && !struck => Vec::new(),
+                (Some(cap), _) => vec![(x + cap.area.x, x + cap.area.right(), at, st.size)],
+                (_, Some(ml)) => {
+                    let left = x + line.cl_left(run_start).unwrap_or(0.0);
+                    text_pieces(&ml.items).into_iter().map(|(a, b, up, size)| (left + a, left + b, base - up, size)).collect()
+                }
+                _ => line.spans(run_start, end_k).into_iter().map(|(a, b)| (x + a, x + b, at, st.size)).collect(),
+            };
+            for (x0, x1, at, size) in spans.into_iter().filter(|(a, b, ..)| b > a) {
+                let thick = (size / 18.0).max(0.5);
                 if underline != Underline::None {
-                    let uy = base - st.shift - st.row_shift + st.size * 0.12;
+                    let uy = (at + size * 0.12).min(foot - thick);
                     let ucolor = pal.opt(rc.underline_color.as_ref()).unwrap_or(color);
-                    if underline == Underline::Words {
+                    if underline == Underline::Words && hung.is_none() && formula(run_start).is_none() {
                         for kk in run_start..end_k {
                             let Some(c) = pl.clusters.get(kk) else { continue };
                             if c.kind != ClKind::Text {
@@ -1227,7 +1281,7 @@ fn lines(
                     }
                 }
                 if struck {
-                    let sy = base - st.shift - st.row_shift - st.size * 0.28;
+                    let sy = at - size * 0.28;
                     let stroke = if double { Stroke::Double } else { Stroke::Solid };
                     out.push(Draw::Line { x0, y0: sy, x1, y1: sy, width: thick, color, stroke, alpha });
                 }
@@ -1262,8 +1316,9 @@ fn lines(
             let (Some(c), Some(a), Some(b)) = (pl.clusters.get(*k), line.cl_left(*k), line.cl_right(*k)) else { continue };
             let Some(st) = pl.styles.get(c.style as usize) else { continue };
             let Some(ch) = leader.char() else { continue };
-            let gid = st.face.glyph_for(ch);
-            let adv = (st.face.advance(gid) as f32 * st.size / st.face.upem.max(1.0) as f32).max(1.0);
+            let face = face_with(st, ch);
+            let gid = face.glyph_for(ch);
+            let adv = (face.advance(gid) as f32 * st.size / face.upem.max(1.0) as f32).max(1.0);
             // Dots step a whole tenth of a point apart, the mark's advance rounded up
             // (10.5 pt Helvetica Neue's 2.92 pt full stop 3 pt apart, 11 pt's 3.06 pt 3.1 pt apart,
             // 12 pt PingFang's 3.17 pt 3.2 pt apart).
@@ -1279,11 +1334,11 @@ fn lines(
             // An underscore leader is one unbroken line, in fonts whose
             // underscores don't meet too: a rule over the marks' ink, the marks kept as text.
             let rule = (*leader == TabLeader::Underscore)
-                .then(|| kition_doc_fonts::math::glyph_bounds(&st.face, gid))
+                .then(|| kition_doc_fonts::math::glyph_bounds(&face, gid))
                 .flatten()
                 .zip(glyphs.first().zip(glyphs.last()))
                 .map(|((x0, y0, x1, y1), (first, last))| {
-                    let k = st.size / st.face.upem.max(1.0) as f32;
+                    let k = st.size / face.upem.max(1.0) as f32;
                     let (top, bottom) = (base - y1 * k, base - y0 * k);
                     Draw::Line {
                         x0: first.1 + x0 * k,
@@ -1300,7 +1355,7 @@ fn lines(
             let bytes = ch.len_utf8();
             let ranges = (0..glyphs.len()).map(|index| index * bytes..(index + 1) * bytes).collect();
             out.push(Draw::Glyphs {
-                face: st.face,
+                face,
                 size: st.size,
                 horizontal_scale: st.width_scale,
                 glyphs,
@@ -1468,6 +1523,30 @@ fn section_break_mark(start: SectionStart, x0: f32, x1: f32, base: f32, size: f3
         }
     }
     out.push(Draw::MarkText { x: tx, baseline: mid + lsize * 0.33, size: lsize, text: text.into() });
+}
+
+/// The pieces of an equation's text, those side by side on one baseline and of one size together, as
+/// (from, to, how far the baseline is above the equation's, size).
+fn text_pieces(items: &[MItem]) -> Vec<(f32, f32, f32, f32)> {
+    let mut pieces: Vec<(f32, f32, f32, f32)> = items
+        .iter()
+        .filter_map(|it| {
+            let MItem::Glyphs { face, size, glyphs, text, .. } = it else { return None };
+            let (_, _, up) = *glyphs.first().filter(|_| !text.trim().is_empty())?;
+            let end = |(gid, x, _): &(u32, f32, f32)| x + face.advance(*gid) as f32 * size / face.upem.max(1.0) as f32;
+            Some((glyphs.iter().map(|g| g.1).reduce(f32::min)?, glyphs.iter().map(end).reduce(f32::max)?, up, *size))
+        })
+        .collect();
+    pieces.sort_by(|a, b| (a.2, a.3, a.0).partial_cmp(&(b.2, b.3, b.0)).unwrap_or(std::cmp::Ordering::Equal));
+    pieces.dedup_by(|next, last| {
+        // The room around an operator is part of the text; another structure between them is not.
+        let joined = (next.2 - last.2).abs() < 0.01 && (next.3 - last.3).abs() < 0.01 && next.0 - last.1 < next.3 * 0.4;
+        if joined {
+            last.1 = last.1.max(next.1);
+        }
+        joined
+    });
+    pieces
 }
 
 /// An equation's glyphs and rules with its origin at (`x`, `base`).

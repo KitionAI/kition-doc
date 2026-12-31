@@ -2927,6 +2927,9 @@
          "differentFirstPage": {
           "type": "boolean"
          },
+         "endnoteNumbering": {
+          "type": "json"
+         },
          "footerDistance": {
           "type": "number"
          },
@@ -2944,6 +2947,9 @@
            }
           },
           "type": "object"
+         },
+         "footnoteNumbering": {
+          "type": "json"
          },
          "gutter": {
           "type": "number"
@@ -5771,6 +5777,9 @@
     "differentFirstPage": {
      "type": "boolean"
     },
+    "endnoteNumbering": {
+     "type": "json"
+    },
     "footerDistance": {
      "type": "number"
     },
@@ -5788,6 +5797,9 @@
       }
      },
      "type": "object"
+    },
+    "footnoteNumbering": {
+     "type": "json"
     },
     "gutter": {
      "type": "number"

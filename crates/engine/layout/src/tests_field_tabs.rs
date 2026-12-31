@@ -286,3 +286,32 @@ fn dot_leaders_step_a_whole_tenth_of_a_point() {
         }
     }
 }
+
+#[test]
+fn tab_leaders_are_drawn_in_a_font_that_has_them() {
+    // A contents line set in a Chinese font for its Latin text too, as the font table says: where that
+    // font is not installed the one that stands in for it has no full stop, hyphen, underscore or
+    // middle dot, and the leaders come from another, as the text's own full stops do.
+    let family = "\u{5b8b}\u{4f53}";
+    for charset in [None, Some(0x86)] {
+        for leader in [TabLeader::Dot, TabLeader::Hyphen, TabLeader::Underscore, TabLeader::MiddleDot] {
+            let mut doc = document("\u{6807}\u{9898}\t7", false);
+            doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props.tabs.as_mut().unwrap()[0].leader = leader;
+            doc.styles.default_chr.font = Some(family.into());
+            doc.styles.default_chr.font_ea = Some(family.into());
+            doc.settings.font_charsets = charset.map(|charset| [(family.to_owned(), charset)].into_iter().collect());
+            let layout = measure(&doc);
+            let mark = leader.char().unwrap();
+            let draws = page_display(&doc, &layout.pages[0], &Default::default());
+            let (face, glyphs) = draws
+                .iter()
+                .find_map(|d| match d {
+                    Draw::Glyphs { face, glyphs, text, .. } if text.starts_with(mark) => Some((*face, glyphs.clone())),
+                    _ => None,
+                })
+                .expect("a leader");
+            assert!(glyphs.len() > 10, "{leader:?}: {} marks", glyphs.len());
+            assert!(face.covers(mark) && glyphs.iter().all(|glyph| glyph.0 != 0), "{leader:?} with {charset:?} in {}", face.family);
+        }
+    }
+}

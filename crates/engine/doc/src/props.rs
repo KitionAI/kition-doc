@@ -1437,6 +1437,10 @@ pub struct ParaProps {
     /// The drop cap's distance from the text beside it (`w:framePr/@w:hSpace`), points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drop_cap_space: Option<f32>,
+    /// The drop cap stands in the margin, beside the text, which keeps its own edge
+    /// (`w:framePr/@w:dropCap="margin"`). Unset = off: the text starts beside the letter.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_cap_in_margin: Option<bool>,
     /// Asian typography (`w:kinsoku`): East Asian line-breaking rules — no line starts with
     /// closing punctuation such as 、。」 or ends with opening punctuation such as 「（.
     /// Unset = on.
@@ -1506,7 +1510,7 @@ impl ParaProps {
         overlay_fields!(self, patch; style, align_last, justify_by, indent_left, indent_right, indent_first, space_before, space_after,
             space_before_lines, space_after_lines, space_before_auto, space_after_auto, line_spacing,
             contextual_spacing, keep_next, keep_lines, page_break_before, widow_control, outline_level, numbering, tabs, shading, borders,
-            suppress_hyphens, suppress_line_numbers, bidi, drop_cap, drop_cap_space, kinsoku, word_wrap, overflow_punct, top_line_punct, auto_space_de, auto_space_dn,
+            suppress_hyphens, suppress_line_numbers, bidi, drop_cap, drop_cap_space, drop_cap_in_margin, kinsoku, word_wrap, overflow_punct, top_line_punct, auto_space_de, auto_space_dn,
             adjust_right_ind, snap_to_grid, text_alignment);
         if patch.shading.is_some() {
             self.shading_kept = patch.shading_kept.clone();

@@ -248,6 +248,16 @@ pub struct LabelRun {
     pub text: std::ops::Range<usize>,
 }
 
+/// Where a drop cap's letter hangs, from its place in the first line: how far to the left, and how far
+/// below that line's baseline its own baseline and the edges of the lines it spans are.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DropCapPlace {
+    pub left: f32,
+    pub baseline: f32,
+    pub top: f32,
+    pub bottom: f32,
+}
+
 /// A laid-out paragraph.
 #[derive(Clone, Debug)]
 pub struct ParaLayout {
@@ -278,6 +288,8 @@ pub struct ParaLayout {
     pub bidi_levels: Vec<u8>,
     /// Width of the drop cap letter itself (without the gap to the text).
     pub drop_cap_w: f32,
+    /// Where the drop cap's letter hangs.
+    pub drop_cap_place: DropCapPlace,
     /// Laid-out equations by object index.
     pub maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
     /// Uncached `EQ` fields drawn from their field codes, by object index.
@@ -320,6 +332,9 @@ pub struct ParaEnv<'a> {
     pub doc: &'a Document,
     /// Column width, points.
     pub width: f32,
+    /// The paper left and right of the column, points: room for a drop cap in the margin (none in a
+    /// table cell, a text box, a note, a header or a footer).
+    pub margins: (f32, f32),
     pub label: Option<(String, Level)>,
     pub fields: &'a FieldCtx,
     pub show_hidden: bool,
@@ -1079,6 +1094,11 @@ pub(crate) fn want_fonts(p: &Paragraph, env: &ParaEnv) {
         for piece in text.split(is_special).filter(|piece| !piece.is_empty()) {
             b.want_fonts(piece, &rc);
         }
+        if text.contains('\t') {
+            for mark in doc.styles.resolve_para_in(&p.props, env.table.map(|t| &t.para)).tabs.iter().filter_map(|tab| tab.leader.char()) {
+                b.want_fonts(mark.encode_utf8(&mut [0; 4]), &rc);
+            }
+        }
         for object in here {
             match object {
                 InlineObject::Field { instr, result, code_fields, .. } => {
@@ -1214,7 +1234,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
             let before = b.clusters.len();
             b.shape(first, 0, &Arc::new(big), None);
             let w: f32 = b.clusters.get(before..).map(|c| c.iter().map(|c| c.adv).sum()).unwrap_or(0.0);
-            let gap = rp.drop_cap_space.unwrap_or(text_size * 0.3);
+            let gap = rp.drop_cap_space.unwrap_or(if rp.drop_cap_in_margin { 0.0 } else { text_size * 0.3 });
             drop_cap = Some((b.clusters.len() - before, rp.drop_cap, w + gap));
             drop_cap_w = w;
             // The letter hangs beside the text; lines flow at the indent `break_lines` adds.
@@ -1572,6 +1592,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         firm_spaces,
         bidi_levels: b.levels,
         drop_cap_w,
+        drop_cap_place: DropCapPlace::default(),
         maths,
         eq_fields,
         displays,
@@ -1823,11 +1844,45 @@ fn break_lines(
     let mut i = 0usize;
     let mut top = 0.0f32;
     let mut first = true;
-    let natural = pl.styles.get(mark_style as usize).map_or(14.0, |style| style.ascent + style.descent).max(1.0);
-    let estimate = if matches!(rp.line_spacing, LineSpacing::Multiple(_)) { line_spacing_heights(natural, &rp, env.grid_pitch).0 } else { natural };
-    let est_h = grid_line_height(estimate, &rp, env.grid_pitch).max(grid_multiple_floor(&rp, env.grid_pitch));
+    let natural_height = |style: u16| pl.styles.get(style as usize).map_or(14.0, |style| style.ascent + style.descent).max(1.0);
+    let line_height = |natural: f32| {
+        let estimate =
+            if matches!(rp.line_spacing, LineSpacing::Multiple(_)) { line_spacing_heights(natural, &rp, env.grid_pitch).0 } else { natural };
+        grid_line_height(estimate, &rp, env.grid_pitch).max(grid_multiple_floor(&rp, env.grid_pitch))
+    };
+    let natural = natural_height(mark_style);
+    let est_h = line_height(natural);
     // How far the text sits inside the line's height (centred in it), for outlines.
     let text_pad = ((est_h - natural) / 2.0).max(0.0);
+    // Where a drop cap stands: at the text's edge, or before it in the margin, on the paper.
+    let cap_x = match pl.drop_cap {
+        Some((_, _, dw)) if rp.drop_cap_in_margin => {
+            let room = if rtl_para { env.margins.1 } else { env.margins.0 };
+            (first_left.min(rp.indent_left) - dw).max(-room.max(0.0))
+        }
+        _ => first_left.max(rp.indent_left),
+    };
+    // A drop cap that leaves no room for a line beside it stands above the text, as high as the lines
+    // it would span.
+    let cap_above = pl
+        .drop_cap
+        .filter(|(_, _, dw)| base_right - (cap_x + dw) < MIN_SPAN)
+        .map(|(nc, dl, _)| dl as f32 * line_height(natural_height(pl.clusters.get(nc).map_or(mark_style, |c| c.style))));
+    top += cap_above.unwrap_or(0.0);
+    // Where line `k` starts: beside the drop cap while that goes on.
+    let line_left = |pl: &ParaLayout, k: usize, first: bool| {
+        let own = if first { first_left } else { rp.indent_left };
+        match pl.drop_cap {
+            Some((_, dl, dw)) if cap_above.is_none() && k < dl as usize => {
+                if rp.drop_cap_in_margin {
+                    own.max(cap_x + dw)
+                } else {
+                    cap_x + dw
+                }
+            }
+            _ => own,
+        }
+    };
     // The rest of the current row: spans on the far side of floating objects, left to right.
     let mut row_rest: VecDeque<(f32, f32)> = VecDeque::new();
     let mut row_first = 0usize;
@@ -1848,12 +1903,7 @@ fn break_lines(
             // Flow around floating objects: the spans beside them, or below them.
             let mut guard = 0;
             loop {
-                let mut lo = if first { first_left } else { rp.indent_left };
-                if let Some((_, dl, dw)) = pl.drop_cap
-                    && lines.len() < dl as usize
-                {
-                    lo = first_left.max(rp.indent_left) + dw;
-                }
+                let lo = line_left(pl, lines.len(), first);
                 match row_spans(exclusions, top, est_h, text_pad, lo, base_right).map(|mut spans| (spans.pop_front(), spans)) {
                     Ok((Some((a, b)), rest)) => {
                         row_rest = rest;
@@ -1875,12 +1925,7 @@ fn break_lines(
         // moves down a row and tries again.
         let in_the_way = exclusions.iter().any(|e| e.bottom > top && e.top < top + est_h);
         if !beside && in_the_way && skipped_rows < 200 {
-            let mut normal_left = if first { first_left } else { rp.indent_left };
-            if let Some((_, dl, dw)) = pl.drop_cap
-                && lines.len() < dl as usize
-            {
-                normal_left = first_left.max(rp.indent_left) + dw;
-            }
+            let normal_left = line_left(pl, lines.len(), first);
             let narrowed = right_edge < base_right - 0.5 || left > normal_left.max(0.0) + 0.5;
             if narrowed {
                 // Its punctuation gives up what it may at a line's end (as much as its largest
@@ -2506,18 +2551,33 @@ fn break_lines(
             break;
         }
     }
-    // Hang the drop cap from the first line's caps down to line N's baseline, left of the text.
+    // Hang the drop cap from the first line's caps down to line N's baseline, left of the text, or
+    // above it where the lines it spans would be.
     if let Some((nc, dl, dw)) = pl.drop_cap
         && let (Some(l0), Some(ln)) = (lines.first(), lines.get((dl as usize).min(lines.len()).saturating_sub(1)))
     {
-        let short = lines.len() < dl as usize;
-        let dy = if short { (dl as f32 - 1.0) * l0.height } else { ln.baseline - l0.baseline };
-        let dx = dw.min(first_x0.unwrap_or(0.0) - first_left.max(rp.indent_left));
+        let short = cap_above.is_none() && lines.len() < dl as usize;
+        let dy = if let Some(room) = cap_above {
+            // Its baseline as in a line of that exact height, clear of the text below.
+            room * 0.8 - l0.baseline
+        } else if short {
+            (dl as f32 - 1.0) * l0.height
+        } else {
+            ln.baseline - l0.baseline
+        };
+        let dx = first_x0.unwrap_or(0.0) - cap_x;
+        let dx = if rp.drop_cap_in_margin || cap_above.is_some() { dx } else { dw.min(dx) };
         // Toward the start edge: left, or right (and from the letter's right edge) when mirrored.
         let dx = if rtl_para { pl.drop_cap_w - dx } else { dx };
-        if short {
+        let (from, to) = if let Some(room) = cap_above {
+            (0.0, room)
+        } else if short {
             top = top.max(l0.top + l0.height * dl as f32);
-        }
+            (l0.top, l0.top + l0.height * dl as f32)
+        } else {
+            (l0.top, ln.top + ln.height)
+        };
+        pl.drop_cap_place = DropCapPlace { left: dx, baseline: dy, top: from - l0.baseline, bottom: to - l0.baseline };
         for c in pl.clusters.get(..nc).unwrap_or(&[]).to_vec() {
             for g in pl.glyphs.get_mut(c.g0 as usize..c.g1 as usize).into_iter().flatten() {
                 g.dy -= dy;

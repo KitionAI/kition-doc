@@ -532,6 +532,11 @@ pub struct Settings {
     pub watermark: Option<Watermark>,
     pub footnote_format: section::NumFormat,
     pub endnote_format: section::NumFormat,
+    /// Where footnote and endnote numbers start, in the sections that do not say.
+    #[serde(skip_serializing_if = "section::NoteNumbering::is_unset")]
+    pub footnote_numbering: section::NoteNumbering,
+    #[serde(skip_serializing_if = "section::NoteNumbering::is_unset")]
+    pub endnote_numbering: section::NoteNumbering,
     /// How citations and the bibliography are written: `apa`, `mla`, `chicago` or `ieee`. `None`
     /// when nobody chose one, or the file names another.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -796,6 +801,8 @@ impl Default for Settings {
             watermark: None,
             footnote_format: section::NumFormat::Decimal,
             endnote_format: section::NumFormat::LowerRoman,
+            footnote_numbering: section::NoteNumbering::default(),
+            endnote_numbering: section::NoteNumbering::default(),
             citation_style: None,
             protection: None,
             compat_mode: COMPAT_MODE_CURRENT,
@@ -1291,10 +1298,13 @@ impl Document {
         });
     }
 
-    /// Like [`Document::objects_in_reading_order`], with each object's paragraph and index;
-    /// `f` returns whether to go into the object's text box (false: the box is left out).
-    pub fn objects_in_reading_order_at(&self, f: &mut dyn FnMut(&Paragraph, usize) -> bool) {
-        self.walk_objects(&self.body, &mut BoxBudget::default(), f);
+    /// Like [`Document::objects_in_reading_order`], with the body's block each object is in (for one
+    /// in a text box, its box), its paragraph and index; `f` returns whether to go into the object's
+    /// text box (false: the box is left out).
+    pub fn objects_in_reading_order_at(&self, f: &mut dyn FnMut(usize, &Paragraph, usize) -> bool) {
+        for (block, b) in self.body.iter().enumerate() {
+            self.walk_objects(std::slice::from_ref(b), &mut BoxBudget::default(), &mut |p, k| f(block, p, k));
+        }
     }
 
     /// The footnotes and endnotes referenced inside text box story `part` (nested boxes too), in
@@ -1316,7 +1326,7 @@ impl Document {
         out
     }
 
-    fn walk_objects(&self, blocks: &Blocks, budget: &mut BoxBudget, f: &mut dyn FnMut(&Paragraph, usize) -> bool) {
+    fn walk_objects(&self, blocks: &[Arc<Block>], budget: &mut BoxBudget, f: &mut dyn FnMut(&Paragraph, usize) -> bool) {
         for b in blocks {
             edit::each_para(b, &mut |p| {
                 for (k, o) in p.objects.iter().enumerate() {

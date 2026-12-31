@@ -203,6 +203,7 @@ fn every_para_prop_round_trips() {
         drop_cap: None,
         // Written with a drop cap's frame only (fixtures: a_drop_caps_distance_from_the_text_round_trips).
         drop_cap_space: None,
+        drop_cap_in_margin: None,
         kinsoku: Some(false),
         word_wrap: Some(false),
         overflow_punct: Some(false),

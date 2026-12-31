@@ -8,7 +8,7 @@ use kition_doc_doc::props::{
     RowProps, TabAlign, TabLeader, TabStop, TableFloat, TableLook, TableProps, TextDirection, ThemeFont, ThemeFonts, Underline, VAlign, VMerge,
     VertAlign,
 };
-use kition_doc_doc::section::{BordersFrom, Columns, LineNumberRestart, LineNumbering, NumFormat, SectionProps, SectionStart};
+use kition_doc_doc::section::{BordersFrom, Columns, LineNumberRestart, LineNumbering, NoteNumbering, NumFormat, SectionProps, SectionStart};
 
 use crate::units::{int, measure, on_off, tw, u32_of};
 use crate::xml::El;
@@ -212,9 +212,11 @@ impl PropCtx {
                         k.attr("w:val").filter(|v| matches!(*v, "top" | "center" | "baseline" | "bottom" | "auto")).map(str::to_string);
                 }
                 "w:framePr" => {
-                    if matches!(k.attr("w:dropCap"), Some("drop") | Some("margin")) {
+                    let margin = k.attr("w:dropCap") == Some("margin");
+                    if margin || k.attr("w:dropCap") == Some("drop") {
                         p.drop_cap = Some(k.attr("w:lines").and_then(u32_of).unwrap_or(3).clamp(1, 10) as u8);
                         p.drop_cap_space = k.attr("w:hSpace").and_then(u32_of).map(|t| (t as f32 / 20.0).min(1584.0));
+                        p.drop_cap_in_margin = margin.then_some(true);
                     }
                 }
                 "w:numPr" => {
@@ -601,6 +603,17 @@ pub struct HfRef {
     pub rid: String,
 }
 
+/// Where the notes of a `w:footnotePr` or `w:endnotePr` start counting.
+pub fn note_numbering(e: &El) -> NoteNumbering {
+    let restart = match e.child_val("w:numRestart") {
+        Some("eachPage") => Some(LineNumberRestart::Page),
+        Some("eachSect") => Some(LineNumberRestart::Section),
+        Some("continuous") => Some(LineNumberRestart::Continuous),
+        _ => None,
+    };
+    NoteNumbering { start: e.child_val("w:numStart").and_then(u32_of), restart }
+}
+
 /// `w:sectPr` (header/footer references are returned for the caller to resolve).
 pub fn sectpr(ctx: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
     let mut s = SectionProps::default();
@@ -688,6 +701,8 @@ pub fn sectpr(ctx: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
                     s.page_number_format = NumFormat::from_ooxml(f);
                 }
             }
+            "w:footnotePr" => s.footnote_numbering = note_numbering(k),
+            "w:endnotePr" => s.endnote_numbering = note_numbering(k),
             "w:lnNumType" => {
                 let mut l = LineNumbering::default();
                 if let Some(v) = k.attr("w:countBy").and_then(u32_of) {

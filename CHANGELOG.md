@@ -66,6 +66,20 @@
 - A comment on a picture alone stays on it when its anchor is given back, and so does one on words beside a picture, also
   in paragraphs that were joined.
 - After a refused command, objects are placed on the pages of the document as it is.
+- Every footnote is on the page that refers to it. The first note of a page that ended in a page break of its own was
+  missing, and its others were on the next page. Notes referred to in a floating table or in a text box in a table's cell
+  are there too.
+- A drop cap in the margin hangs beside its text, and one with no room beside it stands above it. The text beside such
+  letters was in a narrow column. Highlight, underline and strikethrough of a drop cap are drawn at the letter. In an
+  opened .docx such a paragraph ends at the size of its text, not of its letter.
+- The dots, hyphens and underscores before a page number in a table of contents are drawn as such in Chinese fonts that
+  do not have them, not as boxes.
+- Footnotes and endnotes start with the number a .docx gives, and start over on each page or in each section where it says
+  so, for the whole document or for a section. They were numbered 1, 2, 3 through the document.
+- Space between a table's cells opens across the table as it does down, inside its width, and the table's own border is
+  drawn around the cells.
+- The brackets, roots and lines of an equation in a .docx have its colour, and underline, strikethrough, highlight and
+  shading of all its text are drawn.
 
 ## 0.2.2026122913
 
