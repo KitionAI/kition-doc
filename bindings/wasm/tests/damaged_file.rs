@@ -199,3 +199,44 @@ fn what_is_said_of_a_file_is_of_the_file_as_it_is_now() {
         }
     }
 }
+
+/// The commands that read a second file answer what could not be read of it and what was nested too deep
+/// to be kept apart, as `file.open` does; of a file that was read whole, nothing.
+#[test]
+fn what_is_not_read_of_a_second_file_is_in_the_answer() {
+    let whole = report();
+    let settings = "word/settings.xml";
+    let folder = std::env::temp_dir().join(format!("kition-doc-second-file-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, file, expected) in [
+        ("Whole.docx", whole.clone(), json!({})),
+        ("Damaged.docx", damaged(&whole, settings), json!({ "unreadParts": [settings] })),
+        ("Fields.docx", with_nested_fields(&whole, 34), json!({ "flattened": { "fields": 2, "tables": 0 } })),
+        ("Tables.docx", with_nested_tables(&whole, 25), json!({ "flattened": { "fields": 0, "tables": 1 } })),
+    ] {
+        let path = folder.join(name);
+        std::fs::write(&path, file).unwrap();
+        for command in ["text.insertFromFile", "object.insert", "file.compare", "file.combine"] {
+            let mut doc = DocDocument::create("Other.docx", 0, 0).unwrap();
+            let mut answer = doc.execute(command, json!({ "path": path })).unwrap();
+            let answer = answer.as_object_mut().unwrap();
+            let told: serde_json::Map<_, _> = ["unreadParts", "flattened"].iter().filter_map(|of| answer.remove_entry(*of)).collect();
+            assert_eq!(json!(told), expected, "{command} {name}");
+            assert_eq!(doc.unread_parts(), Vec::<String>::new(), "{command}: the document's own file is another");
+        }
+    }
+    // The answer is as it is declared, in a header too.
+    for command in ["text.insertFromFile", "object.insert"] {
+        for place in ["caret.docStart", "header.edit"] {
+            let mut doc = DocDocument::create("Other.docx", 0, 0).unwrap();
+            doc.execute(place, json!({})).unwrap();
+            let answer = doc.execute(command, json!({ "path": folder.join("Damaged.docx") })).unwrap();
+            assert_eq!(answer["focus"]["story"].is_object(), place == "header.edit", "{answer}");
+            let declared = doc.commands().into_iter().find(|one| one.id == command).unwrap().output_schema.unwrap();
+            kition_kit::schema::validate_output(&declared).unwrap();
+            let answer = serde_json::Map::from_iter([("answer".to_owned(), answer)]);
+            kition_kit::schema::check_params(&json!({ "answer": declared }), &answer).unwrap();
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}

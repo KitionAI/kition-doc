@@ -391,13 +391,19 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
     }
     let mut opened = json!({"path": path, "paragraphs": s.doc.paragraph_count(), "words": s.doc.word_count(), "encrypted": encrypted});
     // What the document's own line and the editor say of the file, whoever opens it is told here.
-    if !s.unread_parts.is_empty() {
-        opened["unreadParts"] = json!(s.unread_parts);
-    }
-    if s.flattened != Default::default() {
-        opened["flattened"] = json!({"fields": s.flattened.fields, "tables": s.flattened.tables});
-    }
+    tell_not_read(&mut opened, &s.unread_parts, s.flattened);
     Ok(opened)
+}
+
+/// Adds to the answer of a command that read a file what could not be read of the file (`unreadParts`)
+/// and what was found nested too deep to be kept apart (`flattened`); nothing where all of it was.
+pub(crate) fn tell_not_read(answer: &mut Value, unread: &[String], flattened: kition_doc_docx::Flattened) {
+    if !unread.is_empty() {
+        answer["unreadParts"] = json!(unread);
+    }
+    if flattened != Default::default() {
+        answer["flattened"] = json!({"fields": flattened.fields, "tables": flattened.tables});
+    }
 }
 
 /// File › Info › Protect Document › Encrypt with Password: the password Word documents are saved

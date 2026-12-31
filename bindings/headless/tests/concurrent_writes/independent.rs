@@ -3985,6 +3985,37 @@ async fn an_unapplied_unlinked_list_uses_definitions_only() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// RTF given with a list is pasted after someone else defined a list that nothing uses: it has a list
+/// of its own beside that one.
+#[tokio::test]
+async fn given_rtf_with_a_list_is_pasted_after_another_list_is_defined() {
+    for outside in [false, true] {
+        for given in [json!({ "as": "rtf" }), json!({ "as": "rtf", "text": "x" })] {
+            let f = Fixture::new(Guard::Premise);
+            let basis = f.basis().await;
+            let steps = [("list.define", json!({ "apply": false, "levels": [{ "format": "lowerRoman" }] }))];
+            if outside {
+                f.colleague(&steps);
+            } else {
+                same_server(&f, &steps).await;
+            }
+            let mut params = given.clone();
+            params["rtf"] = json!(r"{\rtf1\ls1 one\par two\par}");
+            let result = f.run(Some(basis), json!([by_index(1, 0, 0), { "command": "edit.pasteSpecial", "params": params }])).await;
+            result.unwrap_or_else(|error| panic!("{given}, outside {outside}: {error}"));
+            // The first item is a paragraph before the caret's, whose text goes on after the last item.
+            assert_eq!(f.texts(), ["Alpha one two", "one", "twoBeta three four", "Gamma five six", "Delta seven eight", "Epsilon nine ten"]);
+            let mut saved = f.disk();
+            let last = saved.execute("file.paragraph", json!({ "path": [2] })).unwrap()["paragraph"]["props"]["numbering"].clone();
+            let levels = saved.execute("list.get", json!({ "list": last["list"] })).unwrap();
+            assert_eq!(levels["levels"][0]["format"], "bullet", "{last}");
+            let data: Value = serde_json::from_slice(&saved.save(Some("check.json")).unwrap()).unwrap();
+            assert!(data["numbering"]["definitions"].as_array().unwrap().iter().any(|n| n["levels"][0]["format"] == "lowerRoman"));
+            f.close().await;
+        }
+    }
+}
+
 /// Explicit off short-circuits before reading list definitions,
 /// styles, or neighbours. It still assigns the paragraph's numbering field.
 #[tokio::test]

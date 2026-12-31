@@ -538,6 +538,9 @@ impl ControlMarks {
 /// way, with the content it belongs to ([`WrapperKind`]): the wrapper then is that markup, which the
 /// `.docx` writer puts back in its place (a phonetic guide around its base text, a form field's
 /// data in the field's start), not an element around the content.
+///
+/// `xml` stands alone: it declares the namespace of every prefix it uses. The `.docx` writer reads it as a
+/// document of its own, where a prefix without one is no name of a `.docx`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wrapper {
     pub id: u32,
@@ -563,7 +566,7 @@ impl Wrapper {
 
     /// The mark of a row inserted (or deleted) as a tracked change by `author` at `date`.
     pub fn revision(id: u32, inserted: bool, author: &str, date: &str) -> Wrapper {
-        let mut xml = String::from(if inserted { "<w:ins" } else { "<w:del" });
+        let mut xml = format!("<{} xmlns:w=\"{}\"", if inserted { "w:ins" } else { "w:del" }, crate::controls::W_NS);
         for (name, value) in [("w:author", author), ("w:date", date)] {
             if name == "w:date" && value.is_empty() {
                 continue;

@@ -640,6 +640,41 @@ mod tests {
         assert!(error.contains("word/document.xml") && error.contains("elements") && error.contains("Divide"), "{error}");
     }
 
+    /// A table inside as many others as are opened is written and read; one more stops the save,
+    /// which names it, and of a file that was opened as of a new one.
+    #[test]
+    fn a_table_too_deep_to_be_read_again_is_not_written() {
+        use kition_doc_doc::{Block, Blocks, Document, MAX_TABLE_DEPTH, PartKind, StoryRef, table::Table};
+        use kition_office_core::original::Source;
+        let nested = |tables: usize, text: &str| -> Blocks {
+            (0..tables).fold(Document::from_text(text).body, |inner, _| {
+                let mut table = Table::new(1, 1, 200.0);
+                table.rows[0].cells[0].blocks = inner;
+                vec![std::sync::Arc::new(Block::Table(table)), kition_doc_doc::para_block(Default::default())]
+            })
+        };
+        let with = |body: Blocks| Document { body, ..Document::from_text("") };
+        let file = crate::write(&with(nested(MAX_TABLE_DEPTH, "As deep as it goes"))).unwrap();
+        let (before, _, names) = crate::read_named(&file).unwrap();
+        assert!(before.plain_text(StoryRef::Body).contains("As deep as it goes"));
+
+        let deeper = with(nested(MAX_TABLE_DEPTH + 1, "One too deep"));
+        let mut in_header = Document::from_text("Text");
+        let header = in_header.add_part(PartKind::Header, nested(MAX_TABLE_DEPTH + 3, "One too deep"));
+        in_header.last_section.headers.default = Some(header);
+        for now in [deeper, in_header] {
+            let over = |file: Vec<u8>| {
+                let source = Source::read("docx", file, ());
+                let base = crate::Named { doc: &before, names: &names };
+                crate::write_over(crate::Named { doc: &now, ..base }, base, source.file().unwrap(), crate::Flavor::Document, false).map(|_| ())
+            };
+            for saved in [crate::write(&now).map(|_| ()), over(file.clone())] {
+                let refused = saved.unwrap_err().to_string();
+                assert!(refused.contains("no file was written") && refused.contains("One too deep"), "{refused}");
+            }
+        }
+    }
+
     #[test]
     fn lying_declared_size_is_rejected_or_bounded() {
         let mut z = zip_of(&[("a.xml", b"<a/>".to_vec())]);

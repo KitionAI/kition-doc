@@ -13,7 +13,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use kition_doc_doc::numbering::{Level, LevelSuffix};
 use kition_doc_doc::para::{InlineObject, MAX_GROUP_CHILDREN};
 use kition_doc_doc::styles::{Style, StyleKind};
-use kition_doc_doc::{Block, Blocks, Document, PartKind};
+use kition_doc_doc::table::Table;
+use kition_doc_doc::{Block, Blocks, Document, MAX_TABLE_DEPTH, PartKind};
 
 use crate::names::Names;
 use crate::package::{
@@ -235,6 +236,30 @@ fn refuse_large_groups(doc: &Document) -> Result<(), DocxError> {
     Ok(())
 }
 
+/// Refuses tables nested deeper than a file is opened with, in whichever story they are: written,
+/// what is in the deeper ones would be gone.
+fn refuse_deep_tables(doc: &Document) -> Result<(), DocxError> {
+    fn too_deep(blocks: &Blocks, depth: usize) -> Option<&Table> {
+        let mut tables = blocks.iter().filter_map(|b| b.as_table());
+        if depth >= MAX_TABLE_DEPTH { tables.next() } else { tables.find_map(|t| cells(t).find_map(|inside| too_deep(inside, depth + 1))) }
+    }
+    fn cells(table: &Table) -> impl Iterator<Item = &Blocks> {
+        table.rows.iter().flat_map(|row| &row.cells).map(|cell| &cell.blocks)
+    }
+    /// The first words in `table`.
+    fn words(table: &Table) -> Option<String> {
+        cells(table).flatten().find_map(|block| match &**block {
+            Block::Para(p) => Some(p.plain_text().trim().chars().take(40).collect()).filter(|text: &String| !text.is_empty()),
+            Block::Table(t) => words(t),
+        })
+    }
+    let Some(table) = doc.shown_stories().into_iter().filter_map(|s| doc.story(s)).find_map(|blocks| too_deep(blocks, 0)) else { return Ok(()) };
+    let named = words(table).map_or_else(String::new, |text| format!(" (\"{text}\")"));
+    Err(DocxError::Limit(format!(
+        "a table inside {MAX_TABLE_DEPTH} other tables{named} could not be opened again, so no file was written. Move it out of the tables it is in."
+    )))
+}
+
 /// The ids of `o` and of its members, when it is a group (0: not given yet).
 fn tool_ids(o: &InlineObject) -> impl Iterator<Item = u32> {
     let members = if let InlineObject::Group { children, .. } = o { children.as_slice() } else { &[] };
@@ -243,6 +268,7 @@ fn tool_ids(o: &InlineObject) -> impl Iterator<Item = u32> {
 
 fn package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     refuse_large_groups(doc)?;
+    refuse_deep_tables(doc)?;
     let alone = Beside { macros: flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true, styles: true };
     let entries = |doc: &Document| parts_of(doc, flavor, alone, &Names::default(), &KeptStyles::of(doc)).entries;
     let mut parts = entries(doc);
@@ -298,6 +324,7 @@ pub(crate) struct Written {
 pub(crate) fn written(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, kept: &KeptStyles) -> Result<Written, DocxError> {
     refuse_unwritable(doc)?;
     refuse_large_groups(doc)?;
+    refuse_deep_tables(doc)?;
     Ok(parts_of(doc, flavor, beside, names, kept))
 }
 
@@ -1164,7 +1191,7 @@ impl ParaIds {
             for b in blocks {
                 match &**b {
                     kition_doc_doc::Block::Para(p) => held.extend(p.props.para_id),
-                    kition_doc_doc::Block::Table(t) if depth < 16 => {
+                    kition_doc_doc::Block::Table(t) if depth < MAX_TABLE_DEPTH => {
                         for r in &t.rows {
                             held.extend(r.props.para_id);
                             for c in &r.cells {

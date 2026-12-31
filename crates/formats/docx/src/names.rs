@@ -148,7 +148,7 @@ pub(crate) fn para_ids(blocks: &Blocks, depth: usize, out: &mut Vec<u32>) {
     for block in blocks {
         match &**block {
             Block::Para(para) => out.push(para.props.para_id.unwrap_or(0)),
-            Block::Table(table) if depth < 16 => {
+            Block::Table(table) if depth < kition_doc_doc::MAX_TABLE_DEPTH => {
                 for row in &table.rows {
                     out.push(row.props.para_id.unwrap_or(0));
                     row.cells.iter().for_each(|cell| para_ids(&cell.blocks, depth + 1, out));

@@ -169,7 +169,7 @@ pub fn reads_clipboard(command: &str, params: &serde_json::Value) -> bool {
     match command {
         "edit.paste" | "edit.pasteAllClipboard" | "edit.pasteClipboardItem" | "edit.pasteFormat" => true,
         "edit.pasteText" | "edit.pasteMerge" => !given("text"),
-        "edit.pasteSpecial" => !given("text") && !given("html"),
+        "edit.pasteSpecial" => !given("text") && !given("html") && !given("rtf"),
         _ => false,
     }
 }

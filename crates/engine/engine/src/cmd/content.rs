@@ -99,8 +99,8 @@ fn members(props: impl serde::Serialize, names: &[&str]) -> Map<String, Value> {
 
 /// What the `text` of paragraph `p` leaves out and a position counts as one character: each picture,
 /// drawing, field, equation, note reference and end of a bookmark, with its kind as the paragraph
-/// stores it, its place, `off`, and the text it shows (a field's last result). A comment takes no
-/// place.
+/// stores it, its place, `off`, the text it shows (a field's last result), and the `id` of one that
+/// `drawing.describe` lists. A comment takes no place.
 pub fn objects(p: &Paragraph) -> Vec<Value> {
     let places = p.object_offsets().into_iter().map(|at| p.scalar_of_byte(at));
     places
@@ -124,6 +124,9 @@ pub fn objects(p: &Paragraph) -> Vec<Value> {
                 InlineObject::Shape { kind: DrawingKind::Ink, .. } => "ink",
             };
             let mut listed = json!({ "off": off, "kind": kind });
+            if let Some(uid) = object.tool_uid().filter(|uid| *uid > 0 && super::drawing::is_drawing(object)) {
+                listed["id"] = json!(ids::shape(uid));
+            }
             let text: String = object.plain_text().chars().take(200).collect();
             if !text.is_empty() {
                 listed["text"] = json!(text);

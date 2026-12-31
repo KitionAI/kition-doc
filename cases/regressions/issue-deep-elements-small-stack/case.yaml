@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-deep-elements-small-stack
+feature: doc.file.docx
+intent: >-
+  A .docx with elements around its text nested as deep as a file may have them (tracked changes,
+  links, fields, content controls, smart tags, phonetic guides), in the body and in the innermost of
+  24 tables, opens on the stack a program's thread has, with the text in the innermost one.
+layer: gate
+source:
+  kind: synthetic
+  from: a document the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: malformed
+      filter: elements_as_deep_as_they_are_read_are_read_on_a_small_stack
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

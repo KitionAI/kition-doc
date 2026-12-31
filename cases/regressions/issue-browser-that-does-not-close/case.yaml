@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-browser-that-does-not-close
+feature: doc.editor.dialogs
+intent: >-
+  A test that opens a browser of its own ends as failed when that does not close: after 20 seconds
+  it says so, and within 45 the process ends, and the browser with it, after what the test still
+  had to write. A test by hand whose page has stopped after a segment that failed says which
+  segments are not run.
+layer: gate
+source:
+  kind: synthetic
+  from: a browser and a page the test makes
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, --test, web/tests/close.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

@@ -1242,3 +1242,52 @@ fn editing_after_a_dropped_word_keeps_the_word_in_its_frame() {
     assert!(frame.contains(">THE<"), "{xml}");
     assert_eq!(read(&mut open(&saved)), ["THE quick owl", "End"]);
 }
+
+/// A row deleted or put in while changes are tracked is marked so in the file it is saved over, after what else the file
+/// says of the row, in whatever order. The rows beside it stay as they were, and what the next one to open the file rejects
+/// is gone.
+#[test]
+fn a_row_changed_while_tracking_is_marked_among_the_others() {
+    let line = |item: &str, looks: &str| {
+        let cell = "<w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/><w:hideMark/></w:tcPr>";
+        format!("<w:tr><w:trPr>{looks}</w:trPr><w:tc>{cell}{}</w:tc></w:tr>", paragraph("", item))
+    };
+    let (keeps, apart, centred) = ("<w:cantSplit/>", "<w:tblCellSpacing w:w=\"20\" w:type=\"dxa\"/>", "<w:jc w:val=\"center\"/><w:hidden/>");
+    let before = "<w:trPrChange w:id=\"7\" w:author=\"Ann\" w:date=\"2026-01-02T03:04:05Z\"><w:trPr><w:cantSplit/></w:trPr></w:trPrChange>";
+    for (looks, changed) in
+        [keeps.to_owned(), [keeps, apart, centred].concat(), [centred, keeps, apart].concat()].iter().flat_map(|looks| [(looks, ""), (looks, before)])
+    {
+        let labour = line("Labour", &[looks, changed].concat());
+        let rows = [line("Stone", looks), labour.clone(), line("Paint", looks)];
+        let grid = "<w:tblPr><w:tblW w:w=\"4000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4000\"/></w:tblGrid>";
+        let file = small(&format!("<w:tbl>{grid}{}</w:tbl>{}", rows.concat(), paragraph("", "End")), &[], &[]);
+        for (command, kind, element, left, stays) in
+            [("table.deleteRow", "delete", "del", 3, changed), ("table.insertRowBelow", "insert", "ins", 4, "")]
+        {
+            let mut doc = open(&file);
+            run(&mut doc, "file.setAuthor", json!({"name": "R. Lee & Son"}));
+            run(&mut doc, "change.track", json!({"value": true}));
+            run(&mut doc, "select.text", json!({"text": "Labour"}));
+            run(&mut doc, command, json!({}));
+            let saved = save(&doc);
+            let main = without_ids(&text(&saved, TEXT));
+            let marked: Vec<&str> = main.split(&format!("<w:trPr>{looks}<w:{element} ")).skip(1).collect();
+            assert!(marked.len() == 1 && !main.contains(&format!("<{element} ")), "{command}: {main}");
+            let (mark, after) = marked[0].split_once("/>").unwrap();
+            assert!(mark.contains("w:author=\"R. Lee &amp; Son\" w:date=\"2"), "{command}: {main}");
+            assert!(after.starts_with(&format!("{stays}</w:trPr>")), "{command}: {main}");
+            assert_eq!(main.matches("</w:tr>").count(), left, "{command}: {main}");
+            for beside in rows.iter().filter(|row| kind == "insert" || **row != labour) {
+                assert!(main.contains(beside), "{command}, {beside}: {main}");
+            }
+            let mut doc = open(&saved);
+            let list = run(&mut doc, "change.list", json!({}));
+            let list: Vec<&Value> = list.as_array().unwrap().iter().filter(|change| change["kind"] != "format").collect();
+            assert_eq!((list.len(), &list[0]["kind"], &list[0]["author"]), (1, &json!(kind), &json!("R. Lee & Son")), "{command}");
+            run(&mut doc, "change.rejectAll", json!({}));
+            let main = text(&save(&doc), TEXT);
+            assert!(!main.contains(&format!("<w:{element} ")) && main.contains("Labour"), "{command}: {main}");
+            assert_eq!(main.matches("</w:tr>").count(), 3, "{command}: {main}");
+        }
+    }
+}

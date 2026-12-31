@@ -15,6 +15,7 @@ import path from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { close } from './close.mjs'
 
 const which = process.argv[2] === 'webkit' ? 'webkit' : 'chromium'
 const recordAt = process.argv.indexOf('--record')
@@ -752,8 +753,8 @@ try {
     steps.push({ id: 'error', rule: [], title: 'The script stopped', status: 'fail', note: String(error?.message ?? error).split('\n')[0] })
   }
 } finally {
-  await browser.close().catch(() => undefined)
-  await server.close().catch(() => undefined)
+  await close('browser', browser).catch(() => undefined)
+  await close('server', server).catch(() => undefined)
 }
 
 if (recordDir) {

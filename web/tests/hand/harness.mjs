@@ -8,6 +8,7 @@
 import fs from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { close } from '../close.mjs'
 
 /**
  * A document made with the Doc engine itself in Node (the editor's WASM build): `build(run)` runs
@@ -348,48 +349,14 @@ export async function open({ which = process.argv[2] ?? 'chromium', query = 'loc
     await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 90_000 })
     await until(async () => (await kit.getByTestId('kit-canvas-surface').isVisible()) && (await details()).pages?.length > 0)
   }
-  const close = async () => {
-    await browser.close().catch(() => undefined)
-    await server.close().catch(() => undefined)
+  const closeEditor = async () => {
+    await close('browser', browser).catch(() => undefined)
+    await close('server', server).catch(() => undefined)
   }
-  return { which, page, kit, frame, wait, until, ribbon, agent, ask, details, read, setup, selection, paragraphs, paragraph, zoom, surface, view, caretDrawn, dashedDrawn, underDrawn, toScreen, cursor, caretRect, caretInView, textPoint, pathPoint, fillsDrawn, circlesDrawn, pagesOf, active, clipboardText, openFile, errors, close }
+  return { which, page, kit, frame, wait, until, ribbon, agent, ask, details, read, setup, selection, paragraphs, paragraph, zoom, surface, view, caretDrawn, dashedDrawn, underDrawn, toScreen, cursor, caretRect, caretInView, textPoint, pathPoint, fillsDrawn, circlesDrawn, pagesOf, active, clipboardText, openFile, errors, close: closeEditor }
 }
 
-/**
- * Runs a test file's segments, each `[name, fn]`, in order: only those named on the command line
- * when any are. Prints PASS or FAIL per segment and exits non-zero on a failure.
- */
-export async function segments(title, list, start) {
-  const which = process.argv[2] ?? 'chromium'
-  const wanted = process.argv.slice(3)
-  const chosen = wanted.length ? list.filter(([name]) => wanted.includes(name)) : list
-  if (wanted.length && chosen.length !== wanted.length) {
-    console.log(`FAIL unknown segment among ${wanted.join(', ')}`)
-    process.exit(1)
-  }
-  const editor = await start(which)
-  let failed = 0
-  try {
-    for (const [name, fn] of chosen) {
-      try {
-        await fn(editor)
-        console.log(`PASS ${title} ${name} (${which})`)
-      } catch (error) {
-        failed += 1
-        console.log(`FAIL ${title} ${name} (${which}): ${error instanceof Error ? error.message.split('\n').slice(0, 4).join(' | ') : String(error)}`)
-        await editor.page.keyboard.press('Escape').catch(() => undefined)
-        await editor.page.mouse.up().catch(() => undefined)
-      }
-    }
-    if (editor.errors.length) {
-      failed += 1
-      console.log(`FAIL page errors: ${editor.errors.slice(0, 5).join(' | ')}`)
-    }
-  } finally {
-    await editor.close()
-  }
-  process.exit(failed ? 1 : 0)
-}
+export { segments } from './segments.mjs'
 
 /** The find bar's count ("2 of 3", "第 2 个，共 3 个") as `2/3`: the match shown, of the matches. */
 export const asCount = (text) => {

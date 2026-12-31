@@ -2685,10 +2685,78 @@
   "description": "Closes the document; unsaved changes are lost unless saved first."
  },
  "file.combine": {
-  "description": "Combines another document's tracked changes and comments into this one."
+  "description": "Combines another document's tracked changes and comments into this one.",
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "changes": {
+     "description": "how many changes were marked",
+     "type": "number"
+    },
+    "flattened": {
+     "additionalProperties": true,
+     "description": "how many fields and tables the reading of the file found nested too deep to be kept apart, without the fields inside a table that is itself too deep; absent when none",
+     "properties": {
+      "fields": {
+       "type": "number"
+      },
+      "tables": {
+       "type": "number"
+      }
+     },
+     "type": "object"
+    },
+    "tablesNotCompared": {
+     "description": "how many tables are not the same in the two and were left as they are",
+     "type": "number"
+    },
+    "unreadParts": {
+     "description": "the parts of a damaged file that could not be read; absent when none",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "type": "object"
+  }
  },
  "file.compare": {
-  "description": "Compares the document with a revised version (a file or text) and marks the differences as tracked changes."
+  "description": "Compares the document with a revised version (a file or text) and marks the differences as tracked changes.",
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "changes": {
+     "description": "how many changes were marked",
+     "type": "number"
+    },
+    "flattened": {
+     "additionalProperties": true,
+     "description": "how many fields and tables the reading of the file found nested too deep to be kept apart, without the fields inside a table that is itself too deep; absent when none",
+     "properties": {
+      "fields": {
+       "type": "number"
+      },
+      "tables": {
+       "type": "number"
+      }
+     },
+     "type": "object"
+    },
+    "tablesNotCompared": {
+     "description": "how many tables are not the same in the two and were left as they are",
+     "type": "number"
+    },
+    "unreadParts": {
+     "description": "the parts of a damaged file that could not be read; absent when none",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "type": "object"
+  }
  },
  "file.compatibility": {
   "description": "Answers features that older Word versions cannot show.",
@@ -5467,6 +5535,10 @@
     "ok": {
      "type": "boolean"
     },
+    "reason": {
+     "description": "the first field of the recipient in a note, a header, a footer or a comment that stops a merge with every recipient, and where it is, or that the values for the fields there take too much; absent when nothing stops it. In a letter with a SKIPIF rule the values of the recipients are compared and measured by the merge only",
+     "type": "string"
+    },
     "records": {
      "type": "number"
     },
@@ -5520,7 +5592,25 @@
   "description": "Moves the merge preview to a recipient."
  },
  "mailMerge.finish": {
-  "description": "Merges the document with every recipient (or a range of records) into one merged document, optionally saved to a path."
+  "description": "Merges the document with every recipient (or a range of records) into one merged document, optionally saved to a path.",
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "note": {
+     "description": "up to three fields in the text that ask for a format which the letters do not show, each with its switches, and how many more there are; absent when there is none",
+     "type": "string"
+    },
+    "path": {
+     "description": "where the letters were saved, when `path` was given",
+     "type": "string"
+    },
+    "records": {
+     "description": "how many recipients the letters are to",
+     "type": "number"
+    }
+   },
+   "type": "object"
+  }
  },
  "mailMerge.greetingLine": {
   "description": "Inserts a greeting line merge field at the caret."
@@ -5667,7 +5757,103 @@
   }
  },
  "object.insert": {
-  "description": "Inserts the contents of a file as an object at the caret."
+  "description": "Inserts the contents of a file as an object at the caret.",
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "anchor": {
+     "additionalProperties": true,
+     "properties": {
+      "off": {
+       "type": "number"
+      },
+      "path": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "story": {
+       "description": "\"body\", or {\"part\": n} for a header, footer, note, comment or text box story",
+       "oneOf": [
+        {
+         "enum": [
+          "body"
+         ],
+         "type": "string"
+        },
+        {
+         "additionalProperties": true,
+         "properties": {
+          "part": {
+           "type": "number"
+          }
+         },
+         "type": "object"
+        }
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "flattened": {
+     "additionalProperties": true,
+     "description": "how many fields and tables the reading of the file found nested too deep to be kept apart, without the fields inside a table that is itself too deep; absent when none",
+     "properties": {
+      "fields": {
+       "type": "number"
+      },
+      "tables": {
+       "type": "number"
+      }
+     },
+     "type": "object"
+    },
+    "focus": {
+     "additionalProperties": true,
+     "properties": {
+      "off": {
+       "type": "number"
+      },
+      "path": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "story": {
+       "description": "\"body\", or {\"part\": n} for a header, footer, note, comment or text box story",
+       "oneOf": [
+        {
+         "enum": [
+          "body"
+         ],
+         "type": "string"
+        },
+        {
+         "additionalProperties": true,
+         "properties": {
+          "part": {
+           "type": "number"
+          }
+         },
+         "type": "object"
+        }
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "unreadParts": {
+     "description": "the parts of a damaged file that could not be read; absent when none",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "type": "object"
+  }
  },
  "page.borders": {
   "description": "Puts a border around every page (box with width, colour and line style), or removes it.",
@@ -9347,7 +9533,103 @@
   "description": "Types text at the caret, replacing the selection (the paragraphs a step's `on` names, whole), with the formatting at the caret; a select.range step earlier in the same call puts the caret. A new paragraph is paragraph.insert (or text.newParagraph at the caret), a line break page.break {kind: textWrapping}."
  },
  "text.insertFromFile": {
-  "description": "Inserts the text of a file at the caret."
+  "description": "Inserts the text of a file at the caret.",
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "anchor": {
+     "additionalProperties": true,
+     "properties": {
+      "off": {
+       "type": "number"
+      },
+      "path": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "story": {
+       "description": "\"body\", or {\"part\": n} for a header, footer, note, comment or text box story",
+       "oneOf": [
+        {
+         "enum": [
+          "body"
+         ],
+         "type": "string"
+        },
+        {
+         "additionalProperties": true,
+         "properties": {
+          "part": {
+           "type": "number"
+          }
+         },
+         "type": "object"
+        }
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "flattened": {
+     "additionalProperties": true,
+     "description": "how many fields and tables the reading of the file found nested too deep to be kept apart, without the fields inside a table that is itself too deep; absent when none",
+     "properties": {
+      "fields": {
+       "type": "number"
+      },
+      "tables": {
+       "type": "number"
+      }
+     },
+     "type": "object"
+    },
+    "focus": {
+     "additionalProperties": true,
+     "properties": {
+      "off": {
+       "type": "number"
+      },
+      "path": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "story": {
+       "description": "\"body\", or {\"part\": n} for a header, footer, note, comment or text box story",
+       "oneOf": [
+        {
+         "enum": [
+          "body"
+         ],
+         "type": "string"
+        },
+        {
+         "additionalProperties": true,
+         "properties": {
+          "part": {
+           "type": "number"
+          }
+         },
+         "type": "object"
+        }
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "unreadParts": {
+     "description": "the parts of a damaged file that could not be read; absent when none",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "type": "object"
+  }
  },
  "text.lineBreak": {
   "description": "Inserts a line break (Shift+Enter) at the caret, staying in the same paragraph."

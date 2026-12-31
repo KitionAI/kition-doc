@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { close } from './close.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
@@ -117,6 +118,6 @@ try {
   console.log(`screenshot: ${shot}`)
   throw error
 } finally {
-  await browser.close()
-  await server.close()
+  await close('browser', browser)
+  await close('server', server)
 }
