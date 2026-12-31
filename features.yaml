@@ -247,7 +247,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/para.rs, crates/engine/layout/src/display.rs, crates/engine/layout/src/tests_field_tabs.rs, crates/formats/docx/src/read/story.rs]
     gap: Hyperlink results are not clickable, general field-result word wrapping and mixed-direction field flows still require reference validation.
-    cases: [regressions/issue-field-result-tabs, regressions/issue-hyperlink-field-text, regressions/issue-tab-leader-fill, regressions/issue-dot-leader-step]
+    cases: [regressions/issue-field-result-tabs, regressions/issue-hyperlink-field-text, regressions/issue-tab-leader-fill, regressions/issue-dot-leader-step, regressions/issue-tab-leader-fonts]
     since: "2026-11-17"
   - id: doc.layout.formula-fields
     title: Formula fields compute again from the fields nested in their code, so a page number inside a formula shows each page's number

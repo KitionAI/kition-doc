@@ -45,6 +45,8 @@
 - A drop cap in the margin hangs beside its text, and one with no room beside it stands above it. The text beside such
   letters was in a narrow column. Highlight, underline and strikethrough of a drop cap are drawn at the letter. In an
   opened .docx such a paragraph ends at the size of its text, not of its letter.
+- The dots, hyphens and underscores before a page number in a table of contents are drawn as such in Chinese fonts that
+  do not have them, not as boxes.
 
 ## 0.2.2026122913
 

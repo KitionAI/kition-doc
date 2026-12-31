@@ -727,6 +727,11 @@ fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, backgrou
     }
 }
 
+/// The face that draws `c` in text set in `st`: its own, or the one that stands in for it there.
+fn face_with(st: &crate::para::StyleRun, c: char) -> FaceRef {
+    kition_doc_fonts::face_runs(c.encode_utf8(&mut [0; 4]), st.face, st.rc.bold, st.rc.italic).first().and_then(|(_, face)| *face).unwrap_or(st.face)
+}
+
 /// A drop cap as it is drawn: its clusters (the line's first ones), its box in the paragraph (its
 /// text's height, within the lines it spans) and how far its baseline is below its line's.
 struct DropCap {
@@ -1164,8 +1169,9 @@ fn lines(
             let (Some(c), Some(a), Some(b)) = (pl.clusters.get(*k), line.cl_left(*k), line.cl_right(*k)) else { continue };
             let Some(st) = pl.styles.get(c.style as usize) else { continue };
             let Some(ch) = leader.char() else { continue };
-            let gid = st.face.glyph_for(ch);
-            let adv = (st.face.advance(gid) as f32 * st.size / st.face.upem.max(1.0) as f32).max(1.0);
+            let face = face_with(st, ch);
+            let gid = face.glyph_for(ch);
+            let adv = (face.advance(gid) as f32 * st.size / face.upem.max(1.0) as f32).max(1.0);
             // Dots step a whole tenth of a point apart, the mark's advance rounded up
             // (10.5 pt Helvetica Neue's 2.92 pt full stop 3 pt apart, 11 pt's 3.06 pt 3.1 pt apart,
             // 12 pt PingFang's 3.17 pt 3.2 pt apart).
@@ -1181,11 +1187,11 @@ fn lines(
             // An underscore leader is one unbroken line, in fonts whose
             // underscores don't meet too: a rule over the marks' ink, the marks kept as text.
             let rule = (*leader == TabLeader::Underscore)
-                .then(|| kition_doc_fonts::math::glyph_bounds(&st.face, gid))
+                .then(|| kition_doc_fonts::math::glyph_bounds(&face, gid))
                 .flatten()
                 .zip(glyphs.first().zip(glyphs.last()))
                 .map(|((x0, y0, x1, y1), (first, last))| {
-                    let k = st.size / st.face.upem.max(1.0) as f32;
+                    let k = st.size / face.upem.max(1.0) as f32;
                     let (top, bottom) = (base - y1 * k, base - y0 * k);
                     Draw::Line {
                         x0: first.1 + x0 * k,
@@ -1202,7 +1208,7 @@ fn lines(
             let bytes = ch.len_utf8();
             let ranges = (0..glyphs.len()).map(|index| index * bytes..(index + 1) * bytes).collect();
             out.push(Draw::Glyphs {
-                face: st.face,
+                face,
                 size: st.size,
                 horizontal_scale: st.width_scale,
                 glyphs,

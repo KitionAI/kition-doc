@@ -1087,6 +1087,11 @@ pub(crate) fn want_fonts(p: &Paragraph, env: &ParaEnv) {
         for piece in text.split(is_special).filter(|piece| !piece.is_empty()) {
             b.want_fonts(piece, &rc);
         }
+        if text.contains('\t') {
+            for mark in doc.styles.resolve_para_in(&p.props, env.table.map(|t| &t.para)).tabs.iter().filter_map(|tab| tab.leader.char()) {
+                b.want_fonts(mark.encode_utf8(&mut [0; 4]), &rc);
+            }
+        }
         for object in here {
             match object {
                 InlineObject::Field { instr, result, code_fields, .. } => {
