@@ -53,7 +53,7 @@ fn a_file_asks_for_its_password_and_opens_with_it() {
 /// Kition; saved again, it is under the same password.
 #[test]
 fn a_file_encrypted_as_office_2007_does_opens_with_its_password() {
-    let file = include_bytes!("../../../cases/regressions/issue-office-2007-password/input/office-2007.docx");
+    let file = include_bytes!("files/office-2007-password.docx");
     check_password::<DocDocument>(NAME, file, PASSWORD).unwrap();
     assert_eq!(text(&mut opened(file)), "Kept since 2007.");
 }

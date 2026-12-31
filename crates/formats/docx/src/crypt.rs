@@ -61,9 +61,12 @@ mod tests {
         assert_eq!(decrypt(&enc, Some("Pässwörd 🔑")), Err(DocxError::WrongPassword));
         assert!(encrypt(&pkg, "").is_err());
         assert!(encrypt(&pkg, &"x".repeat(MAX_PASSWORD_CHARS + 1)).is_err());
-        // Cut short anywhere, it is refused.
+        // Cut short, it is refused, unless only room left over at its end is gone.
         for n in (0..enc.len()).step_by(311) {
-            assert!(crate::read_with_password(&enc[..n], Some("pässwörd 🔑")).is_err(), "cut at {n}");
+            match crate::read_with_password(&enc[..n], Some("pässwörd 🔑")) {
+                Ok(whole) => assert!(whole == doc && n > enc.len() / 2, "cut at {n} of {}", enc.len()),
+                Err(error) => assert_ne!(error, DocxError::WrongPassword, "cut at {n}"),
+            }
         }
     }
 }

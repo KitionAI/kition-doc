@@ -8,7 +8,6 @@ intent: >-
 layer: gate
 dimension: [security, function]
 source: { kind: issue, from: Test of the web tools with files of other programs, license: owned }
-input: [input/office-2007.docx]
 steps:
   - cargo-test: { package: kition-doc-kit, test: open_password, filter: a_file_encrypted_as_office_2007_does_opens_with_its_password }
 expected:
