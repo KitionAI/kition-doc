@@ -83,6 +83,37 @@ fn text_too_big_for_a_table_is_not_converted() {
     assert_eq!(s.doc.body[0].as_table().unwrap().rows[0].cells.len(), 63);
 }
 
+/// Spreadsheet Table takes all of a CSV or leaves the selection alone, even when its widest row comes last.
+#[test]
+fn a_spreadsheet_too_big_to_insert_leaves_the_selection() {
+    let wide = format!("A,B\n{}last", ",".repeat(63));
+    let tall = format!("{}last", "x\r\n".repeat(1000));
+    for (csv, limit) in [(wide, "63 columns"), (tall, "1000 rows")] {
+        let mut s = Session::new(Document::from_text("Keep"));
+        select(&mut s, 0, 0, 4);
+        let selection = s.sel.clone();
+        let error = s.run("spreadsheet.insert", &json!({ "csv": csv })).unwrap_err().to_string();
+        assert!(error.contains(limit), "{error}");
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep");
+        assert_eq!(s.sel, selection);
+    }
+}
+
+/// A quoted comma is part of a value, including at the last column.
+#[test]
+fn a_spreadsheet_at_the_insert_limits_keeps_its_last_cell() {
+    let wide = format!("{}\"last, cell\"", ",".repeat(62));
+    let tall = format!("{}last", "x\r\n".repeat(999));
+    for (csv, rows, columns, last) in [(wide, 1, 63, "last, cell"), (tall, 1000, 1, "last")] {
+        let mut s = Session::new(Document::new());
+        run(&mut s, "spreadsheet.insert", json!({ "csv": csv }));
+        let reopened = kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap();
+        let t = reopened.body[0].as_table().unwrap();
+        assert_eq!((t.rows.len(), t.cols()), (rows, columns));
+        assert_eq!(t.rows[rows - 1].cells[columns - 1].blocks[0].as_para().unwrap().plain_text(), last);
+    }
+}
+
 fn paragraphs(s: &Session) -> Vec<String> {
     s.doc.body.iter().filter_map(|b| b.as_para()).map(|p| p.plain_text()).collect()
 }

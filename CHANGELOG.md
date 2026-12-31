@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Spreadsheet Table refuses CSV with more than 1000 rows or 63 columns and leaves the selection in place. It used to
+  insert only the part that fit.
 - A .docx whose text is inside 250 elements (tables, tracked changes, links, content controls and the like) opens on a small
   stack too, and so does one with hundreds of headers that name one another.
 - Saving as .docx stops when a table is inside 24 others, the most a .docx is opened with, and quotes the words that table

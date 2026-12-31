@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-20
+feature: doc.insert.objects
+intent: >-
+  Spreadsheet Table refuses CSV with more than 1000 rows or 63 columns before changing the document or
+  selection. At either limit the last cell is still there when the document is saved and opened again.
+layer: gate
+dimension: data-safety
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition-doc/issues/20
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+      filter: a_spreadsheet_too_big_to_insert_leaves_the_selection
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+      filter: a_spreadsheet_at_the_insert_limits_keeps_its_last_cell
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"
