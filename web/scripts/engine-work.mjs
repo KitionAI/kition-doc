@@ -20,6 +20,15 @@ export const whole = {
   edit: ['kition_doc_docx::', 'as core::clone::Clone>::clone', 'as core::cmp::PartialEq>::eq', 'core::ptr::drop_glue', 'btree::node', 'smallsort', '<str>::replace'],
 }
 
+/** The members the editor calls that only answer what there is: what comes after one does not wait for it, and it leaves the document saved. */
+export const reads = ['agentCommandScopes', 'assetBytes', 'assets', 'bytesAs', 'commandScopes', 'flattened', 'headings', 'inputScopes', 'lacking', 'listChosenAgain', 'objectPlaces', 'pointerScopes', 'queries', 'tool', 'toolState', 'tools', 'unreadParts', 'wantedAssets']
+
+/** What each work must have done on some document, or the list would leave out a whole part of it unseen. */
+export const must = {
+  core: ['caret.set', 'comment.list', 'commandScopes', 'edit.copy', 'edit.find', 'exportLive', 'exportLiveBatch', 'file.properties', 'format.state', 'objectPlaces', 'pointerScopes', 'queries', 'receiveLive', 'reconcileComments', 'renderArea', 'restoreEditorState', 'startLive', 'toolState', 'view.zoom'],
+  edit: ['acceptLive', 'agentCommandScopes', 'blobsSince', 'bytesAs', 'comment.add', 'edit.paste', 'edit.redo', 'edit.undo', 'exportChanges', 'format.bold', 'markSaved', 'pointer', 'receiveLive', 'save', 'saveDropped', 'snapshot', 'table.insert', 'takeBackStep', 'toolKey', 'toolPreedit', 'toolText', 'typeKeys', 'undo'],
+}
+
 /** The file of the kit's resources the engine asks for; empty where it is not there. */
 function resource(path) {
   const file = lock.get(path)
@@ -27,16 +36,22 @@ function resource(path) {
   return at && existsSync(at) ? new Uint8Array(readFileSync(at)) : new Uint8Array()
 }
 
-/** `document` as the list knows its work: a command by its id, any other member by its name. */
+/** `document` as the list knows its work: a command by its id, any other member by its name, once it did what it was asked, or with why it did not. */
 function told(document, ran) {
   return new Proxy(document, {
     get(target, key) {
       const member = Reflect.get(target, key, target)
       if (typeof member !== 'function') return member
       return (...args) => {
-        if (key === 'execute') ran(args[0])
-        else ran(String(key))
-        return member.apply(target, args)
+        const name = key === 'execute' ? args[0] : String(key)
+        try {
+          const answer = member.apply(target, args)
+          ran(name)
+          return answer
+        } catch (error) {
+          ran(name, error)
+          throw error
+        }
       }
     },
   })
@@ -91,7 +106,7 @@ function look(doc, y, zoom = VIEW.zoom) {
 /** What the editor reads of a document each time it tells the page of it. */
 const TOLD = ['width', 'height', 'revision', 'dirty', 'encrypted', 'hasKdmState', 'docId', 'pinnedLeft', 'pinnedTop']
 
-/** Opens a document as the editor does, for who may write it or only look at it; `stored` is what was kept beside the file. */
+/** Opens a document as the editor does, for who may `edit` it, `comment` on it or only `view` it; `stored` is what was kept beside the file. */
 function open(sdk, name, bytes, ran, role, stored) {
   const { DocDocument } = sdk
   may(() => DocDocument.contractVersion())
@@ -105,7 +120,8 @@ function open(sdk, name, bytes, ran, role, stored) {
   may(() => doc.setBackdrop('#f6f5f4'))
   may(() => doc.setCommentRole(role))
   may(() => doc.setCommentName(''))
-  if (role === 'view') may(() => doc.holdComments())
+  if (role === 'comment') may(() => doc.setCommentOnly(true))
+  if (role !== 'edit') may(() => doc.holdComments())
   for (const member of ['schemaVersion', 'authorSchemaVersion', 'editorState', 'invalidValues', 'canUndo', 'canRedo']) if (doc.hasKdmState || !/chema|invalid/.test(member)) if (typeof doc[member] === 'function') may(() => doc[member]())
   doc.commands()
   doc.inspect()
@@ -124,18 +140,40 @@ function open(sdk, name, bytes, ran, role, stored) {
 /** What is kept beside the document's file, and what another person then typed, made by an engine that is not recorded. */
 async function kept(another, name, bytes) {
   const { DocDocument } = await another()
-  return may(() => {
-    const doc = DocDocument.openWithPassword(name, bytes)
-    doc.version()
-    const answer = JSON.parse(doc.execute('comment.list', '{}'))
-    const threads = Array.isArray(answer) ? answer : answer.threads
-    const kept = { snapshot: doc.snapshot(), blobs: doc.blobs(), comments: JSON.stringify({ format: 'kition-comments/1', role: 'mirror', file: { sha256: '0'.repeat(64) }, threads }) }
-    doc.startLive(0n)
-    run(doc, 'caret.docStart')
-    doc.typeKeys('ab')
-    run(doc, 'text.newParagraph')
-    return { ...kept, typed: doc.exportLive() }
-  })
+  const doc = DocDocument.openWithPassword(name, bytes)
+  doc.version()
+  const answer = JSON.parse(doc.execute('comment.list', '{}'))
+  const threads = Array.isArray(answer) ? answer : answer.threads
+  const stored = { snapshot: doc.snapshot(), blobs: doc.blobs(), comments: JSON.stringify({ format: 'kition-comments/1', role: 'mirror', file: { sha256: '0'.repeat(64) }, threads }) }
+  doc.startLive(0n)
+  run(doc, 'caret.docStart')
+  // A protected document takes no typing: then there is only what is stored.
+  may(() => doc.typeKeys('ab'))
+  run(doc, 'text.newParagraph')
+  // Where their caret stands, as the others are told of it.
+  const [carets] = may(() => JSON.parse(doc.queries(JSON.stringify([['presence.caret', {}]])))) ?? []
+  return { ...stored, typed: doc.exportLive(), carets }
+}
+
+/** Takes in what another person typed, as the worker does, and shows where they are. */
+function receive(doc, { typed, carets }, number) {
+  may(() => doc.addBlobs(new Uint8Array()))
+  const state = may(() => doc.editorState())
+  may(() => doc.receiveLive(number, typed))
+  if (state) may(() => doc.restoreEditorState(state))
+  may(() => doc.version())
+  doc.inspect()
+  look(doc, 0)
+  const at = carets?.caret ?? carets
+  if (at) may(() => doc.queries(JSON.stringify([['presence.locate', { places: [{ caret: at }, { caret: at, anchor: at }] }]])))
+  may(() => doc.objectPlaces('[]'))
+}
+
+/** What the editor asks before a step while others edit the same document: which objects it would touch. */
+function scopes(doc) {
+  for (const [command, params] of [['caret.right', {}], ['edit.copy', {}], ['select.word', {}]]) may(() => doc.commandScopes(command, JSON.stringify(params)))
+  for (const [name, args] of [['toolKey', ['ArrowRight', '{}']], ['toolKey', ['Escape', '{}']]]) may(() => doc.inputScopes(name, JSON.stringify(args)))
+  for (const [x, y] of [[300, 200], [320, 400]]) may(() => doc.pointerScopes(x, y, 1))
 }
 
 /** What the ribbon and the panes ask after everything that changed. */
@@ -143,11 +181,46 @@ function state(doc) {
   may(() => doc.queries(JSON.stringify([['format.state', {}], ['view.state', {}], ['style.list', {}]])))
 }
 
+/** The groups of commands a reader moves, selects, finds and chooses a view with. */
+const READING = ['caret', 'select', 'view']
+/** What else a reader's menus and panes run. */
+const READS = ['edit.goto', 'comment.next', 'comment.previous', 'change.next', 'change.previous', 'change.markup', 'change.showMarkup', 'footnote.next', 'footnote.show', 'headerFooter.next', 'headerFooter.previous', 'file.properties', 'file.selection', 'style.list', 'format.state', 'presence.caret', 'comment.anchor', 'theme.list']
+
+/** Reads the document by hand: drags over text, moves with every key, looks at it in every view. */
+function read(doc) {
+  for (const [x, y, right, down] of [[306, 140, 20, 8], [306, 140, 120, 0], [120, 200, 300, 60], [200, 420, -60, -90], [260, 300, 200, 260]]) {
+    run(doc, 'caret.set', { page: 0, x, y, extend: false })
+    for (const part of [0.3, 1]) {
+      run(doc, 'caret.set', { page: 0, x: x + right * part, y: y + down * part, extend: true })
+      state(doc)
+      look(doc, 0, 1)
+    }
+    run(doc, 'edit.copy')
+  }
+  const reading = JSON.parse(doc.commands()).filter(({ id, mutates }) => !mutates && READING.includes(id.split('.')[0])).map(({ id }) => id)
+  run(doc, 'caret.set', { page: 0, x: 285, y: 325, extend: false })
+  for (const id of [...reading.filter((id) => !id.startsWith('view.')), ...READS]) {
+    run(doc, id)
+    if (id.startsWith('caret.')) run(doc, id, { extend: true })
+  }
+  run(doc, 'select.text', { text: 'the' })
+  run(doc, 'select.range', { anchor: { block: 0, off: 0 }, focus: { block: 1, off: 1 } })
+  run(doc, 'select.addObject', { index: 1 })
+  state(doc)
+  look(doc, 0)
+  for (const params of [{ text: 'the' }, { text: 'the', matchCase: true, wholeWord: true }, { text: '[a-c]+', regex: true }, { text: 'the', backward: true }, { text: '\u7684' }]) run(doc, 'edit.find', params)
+  for (const id of reading.filter((id) => id.startsWith('view.'))) {
+    run(doc, id)
+    look(doc, 0, 1)
+  }
+}
+
 export async function core(sdk, name, bytes, ran, another) {
   const doc = open(sdk, name, bytes, ran, 'view')
   for (let page = 0; page < 40; page++) look(doc, page * 700)
   look(doc, 0, 1)
   look(doc, 0, 2.5)
+  read(open(sdk, name, bytes, ran, 'view'))
   may(() => doc.renderArea(0, 0, 600, 800, 150, 200))
   may(() => doc.toolState(300, 200, '{}', 1))
   run(doc, 'caret.set', { page: 0, x: 285, y: 325, extend: false })
@@ -161,18 +234,28 @@ export async function core(sdk, name, bytes, ran, another) {
   look(doc, 0)
   may(() => doc.contextMenu(305, 345, 1))
   for (const command of ['select.word', 'select.paragraph', 'caret.docEnd', 'caret.docStart', 'edit.find', 'file.wordCount']) run(doc, command, command === 'edit.find' ? { text: 'a' } : {})
+  scopes(doc)
   look(doc, 0)
+  // Who may comment sees the same document; the comment itself is written with the next pack.
+  const commenter = open(sdk, name, bytes, ran, 'comment')
+  look(commenter, 0)
+  run(commenter, 'caret.set', { page: 0, x: 285, y: 325, extend: false })
+  run(commenter, 'select.word')
+  state(commenter)
+  scopes(commenter)
+  look(commenter, 0)
   // A new, empty one.
   look(told(sdk.createBlankDocument ? sdk.createBlankDocument('a.docx', 0, 0) : sdk.DocDocument.create('a.docx', 0, 0), ran), 0)
   // With what is kept beside the file, and following another person's typing.
   const stored = await kept(another, name, bytes)
-  if (!stored) return
   const again = open(sdk, name, bytes, ran, 'view', stored)
   look(again, 0)
   may(() => again.startLive(0n))
   may(() => again.exportLive())
-  may(() => again.receiveLive(1n, stored.typed))
-  look(again, 0)
+  may(() => again.exportLiveBatch())
+  receive(again, stored, 1n)
+  state(again)
+  scopes(again)
 }
 
 /** What the editor takes after an edit: the changes since `since` for the others and for what is kept. */
@@ -230,6 +313,12 @@ export async function edit(sdk, name, bytes, ran, another) {
   run(doc, 'link.insert', { url: 'https://example.com', text: 'link' })
   run(doc, 'comment.add', { body: 'note' })
   run(doc, 'comment.list')
+  scopes(doc)
+  for (const [command, params] of [['format.bold', {}], ['text.newParagraph', {}], ['edit.paste', {}], ['table.insert', { rows: 2, columns: 2 }], ['comment.add', { body: 'note' }]]) {
+    may(() => doc.commandScopes(command, JSON.stringify(params)))
+    may(() => doc.agentCommandScopes(command, JSON.stringify(params)))
+  }
+  for (const args of [['a'], ['Enter', '{}'], ['Backspace', '{}']]) may(() => doc.inputScopes(args.length > 1 ? 'toolKey' : 'toolText', JSON.stringify(args)))
   run(doc, 'edit.find', { text: 'a' })
   run(doc, 'change.track', { value: true })
   may(() => doc.typeKeys('z'))
@@ -243,7 +332,8 @@ export async function edit(sdk, name, bytes, ran, another) {
   for (const format of FORMATS) may(() => doc.bytesAs(`a.${format}`))
   for (const [file, text] of Object.entries(SMALL)) may(() => look(open(sdk, file, new TextEncoder().encode(text), () => undefined, 'edit'), 0))
   // With nobody else in the document: what is taken back is stepped another way then.
-  const again = open(sdk, name, bytes, ran, 'edit', await kept(another, name, bytes))
+  const stored = await kept(another, name, bytes)
+  const again = open(sdk, name, bytes, ran, 'edit', stored)
   look(again, 0)
   pointer(again, 'down', 300, 200, 1)
   pointer(again, 'drag', 420, 260)
@@ -258,10 +348,42 @@ export async function edit(sdk, name, bytes, ran, another) {
   run(again, 'caret.wordLeft')
   run(again, 'caret.right')
   state(again)
+  // A value drawn along a control: each takes the place of the last one.
+  run(again, 'format.fontSize', { fontSize: 20 })
+  const step = may(() => again.undoStep())
+  if (step !== null && step !== undefined) may(() => again.takeBackStep(step))
   for (const command of ['format.bold', 'edit.undo', 'edit.undo', 'edit.redo', 'edit.selectAll', 'format.italic', 'edit.undo']) {
     run(again, command)
     state(again)
     look(again, 0)
   }
   follow(again, since)
+  // Who may only comment writes one, takes it back and has it kept.
+  const commenter = open(sdk, name, bytes, ran, 'comment', stored)
+  run(commenter, 'caret.docStart')
+  run(commenter, 'select.word')
+  // The worker reads all that is there before a comment, to tell what the comment changed.
+  may(() => commenter.exportChanges(new Uint8Array(0)))
+  since = may(() => commenter.version())
+  run(commenter, 'comment.add', { body: 'note' })
+  follow(commenter, since)
+  run(commenter, 'comment.list')
+  look(commenter, 0)
+  may(() => commenter.undo())
+  may(() => commenter.redo())
+  follow(commenter, since)
+  // Another person types in the same document meanwhile.
+  const shared = open(sdk, name, bytes, ran, 'edit', stored)
+  look(shared, 0)
+  may(() => shared.startLive(0n))
+  run(shared, 'caret.docEnd')
+  may(() => shared.typeKeys('x'))
+  // Theirs came first; what was typed here meanwhile goes after it.
+  receive(shared, stored, 1n)
+  may(() => shared.typeKeys('y'))
+  const sent = may(() => shared.exportLiveBatch?.()?.changes ?? shared.exportLive())
+  if (sent) may(() => shared.acceptLive(2n, sent))
+  run(shared, 'edit.undo')
+  state(shared)
+  look(shared, 0)
 }
