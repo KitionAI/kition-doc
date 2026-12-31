@@ -753,6 +753,7 @@ impl DocDocument {
 mod tests {
     use kition_kit::KitDocument;
     use kition_kit::tools::{KitTools, PointerAction, PointerButton, ToolMods, ToolPointer};
+    use kition_office_core::kurbo::Point;
     use kition_office_core::model::DrawingObject;
     use serde_json::json;
 
