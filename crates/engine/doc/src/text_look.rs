@@ -209,36 +209,37 @@ fn gradient(e: &Element) -> Option<Gradient> {
     Some(Gradient::linear(stops, e.child("lin").and_then(|l| angle(l, "w14:ang")).unwrap_or(0.0).rem_euclid(360.0)))
 }
 
-/// A shadow to draw: one of some size and in a colour that shows.
+/// A shadow to draw: one of some size and in a colour that shows. What it does not say is 0 (not
+/// what a shape's shadow has then), its size too: a shadow inside the letters is written like that.
 fn cast(e: &Element) -> Option<Shadow> {
     let mut s = Shadow::new(color(e)?);
     s.blur = length(e, "w14:blurRad");
     s.distance = length(e, "w14:dist");
     s.angle = angle(e, "w14:dir").unwrap_or(0.0);
-    s.sx = fraction(e, "w14:sx").unwrap_or(1.0);
-    s.sy = fraction(e, "w14:sy").unwrap_or(1.0);
+    s.sx = fraction(e, "w14:sx").unwrap_or(0.0);
+    s.sy = fraction(e, "w14:sy").unwrap_or(0.0);
     s.kx = angle(e, "w14:kx").unwrap_or(0.0);
     s.ky = angle(e, "w14:ky").unwrap_or(0.0);
     s.align = e.attr("w14:algn").and_then(RectAlign::from_ooxml);
     (s.sx != 0.0 && s.sy != 0.0 && crate::effects::opacity(&s.color) > 0.0).then_some(s)
 }
 
-/// A reflection to draw: one of some size that shows somewhere.
+/// A reflection to draw: one of some size that shows somewhere. What it does not say is 0.
 fn mirrored(e: &Element) -> Option<Reflection> {
     let d = Reflection::default();
     let r = Reflection {
         blur: length(e, "w14:blurRad"),
-        start_alpha: fraction(e, "w14:stA").unwrap_or(d.start_alpha).clamp(0.0, 1.0),
-        start_pos: fraction(e, "w14:stPos").unwrap_or(d.start_pos).clamp(0.0, 1.0),
-        end_alpha: fraction(e, "w14:endA").unwrap_or(d.end_alpha).clamp(0.0, 1.0),
-        end_pos: fraction(e, "w14:endPos").unwrap_or(d.end_pos).clamp(0.0, 1.0),
+        start_alpha: fraction(e, "w14:stA").unwrap_or(0.0).clamp(0.0, 1.0),
+        start_pos: fraction(e, "w14:stPos").unwrap_or(0.0).clamp(0.0, 1.0),
+        end_alpha: fraction(e, "w14:endA").unwrap_or(0.0).clamp(0.0, 1.0),
+        end_pos: fraction(e, "w14:endPos").unwrap_or(0.0).clamp(0.0, 1.0),
         distance: length(e, "w14:dist"),
-        angle: angle(e, "w14:dir").unwrap_or(d.angle),
-        fade_angle: angle(e, "w14:fadeDir").unwrap_or(d.fade_angle),
-        sx: fraction(e, "w14:sx").unwrap_or(d.sx),
-        sy: fraction(e, "w14:sy").unwrap_or(d.sy),
-        kx: angle(e, "w14:kx").unwrap_or(d.kx),
-        ky: angle(e, "w14:ky").unwrap_or(d.ky),
+        angle: angle(e, "w14:dir").unwrap_or(0.0),
+        fade_angle: angle(e, "w14:fadeDir").unwrap_or(0.0),
+        sx: fraction(e, "w14:sx").unwrap_or(0.0),
+        sy: fraction(e, "w14:sy").unwrap_or(0.0),
+        kx: angle(e, "w14:kx").unwrap_or(0.0),
+        ky: angle(e, "w14:ky").unwrap_or(0.0),
         align: e.attr("w14:algn").and_then(RectAlign::from_ooxml).unwrap_or(d.align),
         rotate_with_shape: d.rotate_with_shape,
     };
@@ -283,6 +284,19 @@ mod tests {
         assert_eq!((r.start_alpha, r.end_pos, r.sy, r.align), (0.55, 0.455, -1.0, RectAlign::BottomLeft));
         assert_eq!(look(&mirror.replace("-100000", "100000")).reflection, None);
         assert_eq!(look(r#"<w14:glow w14:rad="0"><w14:srgbClr w14:val="FF0000"/></w14:glow>"#).glow, None);
+    }
+
+    #[test]
+    fn a_size_a_shadow_or_a_reflection_does_not_give_is_none() {
+        // As a shadow inside the letters is written.
+        let inside = r#"<w14:shadow w14:blurRad="63500" w14:dist="50800" w14:dir="13500000"><w14:srgbClr w14:val="000000"/></w14:shadow>"#;
+        assert_eq!(look(inside).shadow, None);
+        assert!(look(&inside.replace("w14:dir", r#"w14:sx="100000" w14:sy="100000" w14:dir"#)).shadow.is_some());
+        let mirror = r#"<w14:reflection w14:stA="55000" w14:endPos="45500" w14:sx="100000" w14:sy="-100000"/>"#;
+        assert!(look(mirror).reflection.is_some());
+        for left_out in [r#" w14:stA="55000""#, r#" w14:endPos="45500""#, r#" w14:sx="100000""#, r#" w14:sy="-100000""#] {
+            assert_eq!(look(&mirror.replace(left_out, "")).reflection, None, "{left_out}");
+        }
     }
 
     #[test]

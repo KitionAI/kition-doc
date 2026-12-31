@@ -65,7 +65,7 @@ features:
     status: partial
     paths: [crates/engine/doc/src/text_look.rs, crates/formats/docx/src/read/props.rs, crates/engine/doc/src/props.rs, crates/engine/layout/src/letters.rs, crates/engine/layout/src/display.rs]
     gap: 3-D effects, dashed outlines and an outline with a gradient (drawn in its first colour) are not drawn. Art text bent to a shape has no shadow, glow or reflection, and vertical text with upright letters neither these nor a gradient. The blur of a reflection is not drawn. No command sets the effects.
-    cases: [regressions/issue-text-outline-read, regressions/issue-text-outline-draw, regressions/issue-text-outline-warp, regressions/issue-text-blur-read, regressions/issue-text-blur-draw, regressions/issue-text-gradient-and-no-fill, regressions/issue-text-shadow-glow-reflection, regressions/issue-text-outline-in-kdoc]
+    cases: [regressions/issue-text-outline-read, regressions/issue-text-outline-draw, regressions/issue-text-outline-warp, regressions/issue-text-blur-read, regressions/issue-text-blur-draw, regressions/issue-text-gradient-and-no-fill, regressions/issue-text-shadow-glow-reflection, regressions/issue-text-outline-in-kdoc, regressions/issue-text-shadow-without-a-size]
     since: "2026-11-17"
   - id: doc.drawing.picture-adjust
     title: Pictures are drawn with their colour adjustments (brightness, contrast, washout, grey scale, black and white, opacity)
