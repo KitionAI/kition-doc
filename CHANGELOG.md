@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.2027010100
+
+- Changes since 0.2.2026123020.
+
 ## 0.2.2026123123
 
 - A page shows a document after about two thirds of the download: the engine comes in three packs, and the first opens and
