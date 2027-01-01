@@ -191,6 +191,32 @@ fn a_paragraph_continuing_in_a_wider_column_runs_its_width() {
 }
 
 #[test]
+fn a_paragraph_through_columns_of_other_widths_keeps_all_its_text() {
+    // A paragraph longer than two narrow columns goes on in a third, each of another width: every line
+    // starts where the one before it ended.
+    let text: String = (0..400).map(|i| format!("word{i} ")).collect();
+    let body = para(&text, "") + "<w:p><w:pPr>{sect}</w:pPr></w:p>";
+    let widths = [1500, 2600, 4300];
+    let cols: String = widths.iter().map(|w| format!(r#"<w:col w:w="{w}" w:space="360"/>"#)).collect();
+    let doc = sections(&body, &format!(r#"<w:cols w:equalWidth="0" w:num="3">{cols}</w:cols>"#));
+    let result = layout::layout(&doc, &mut layout::LayoutCache::new(), &Default::default());
+    let (mut columns, mut end) = (Vec::new(), 0);
+    for item in result.pages.iter().flat_map(|page| &page.items) {
+        if let Placed::Lines { path, para, l0, l1, x, .. } = item
+            && path.0 == [0]
+        {
+            columns.push(*x);
+            for line in &para.lines[*l0..*l1] {
+                assert_eq!(line.start, end, "in the column at {x}");
+                end = line.stop;
+            }
+        }
+    }
+    assert!(columns.len() >= 3, "{columns:?}");
+    assert_eq!(end, text.len());
+}
+
+#[test]
 fn the_mark_ending_balanced_columns_takes_no_room_below_them() {
     // The empty paragraph that only ends a two-column section, before a continuous section:
     // the next section starts right below the taller column, as without it.

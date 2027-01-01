@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-equation-structure-size
+feature: doc.equations.edit
+intent: >-
+  An equation whose text all says sizes of its own has the size its brackets, roots and lines say, so its
+  structures are spaced by it.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/formats/docx/tests/kept_content.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, test: kept_content, filter: an_equation_has_the_size_its_structures_say_where_all_its_text_says_one }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 60
+since: "2027-01-01"

@@ -2136,7 +2136,7 @@ mod tests {
             chart_items(&space(&plot), None, &theme(), 200.0, 150.0)
                 .into_iter()
                 .find_map(|it| match it {
-                    GraphicItem::Path { fill, stroke, segs } if segs.last() == Some(&PathSeg::Close) => Some((
+                    GraphicItem::Path { fill, stroke, segs, .. } if segs.last() == Some(&PathSeg::Close) => Some((
                         fill,
                         stroke.fill.as_ref().and_then(|f| match f {
                             kition_doc_doc::drawing::Fill::Solid(c) => Some(kition_doc_doc::drawing::rgb_of(c)),

@@ -4,7 +4,7 @@
 //! A pattern is drawn as its background and its lines, cut to the outline it fills; a pattern of
 //! dots, checks or bricks as the tone its foreground gives its background.
 
-use kition_doc_doc::drawing::{Fill, Gradient, GradientStop, Line, solid_line};
+use kition_doc_doc::drawing::{Effects, Fill, Gradient, GradientStop, Line, solid_line};
 use kition_doc_doc::graphic::{GraphicItem, PathSeg};
 use kition_doc_doc::props::Rgb;
 
@@ -179,14 +179,14 @@ impl Paint {
         let lines = self.pattern(&segs);
         if lines.is_empty() {
             if self.body.fill != Fill::None || self.outline.is_some() {
-                out.push(GraphicItem::Path { segs, fill: self.body.fill.clone(), stroke: self.pen() });
+                out.push(GraphicItem::Path { segs, fill: self.body.fill.clone(), stroke: self.pen(), effects: Effects::default() });
             }
             return;
         }
-        out.push(GraphicItem::Path { segs: segs.clone(), fill: self.body.fill.clone(), stroke: Line::default() });
+        out.push(GraphicItem::Path { segs: segs.clone(), fill: self.body.fill.clone(), stroke: Line::default(), effects: Effects::default() });
         out.extend(lines);
         if self.outline.is_some() {
-            out.push(GraphicItem::Path { segs, fill: Fill::None, stroke: self.pen() });
+            out.push(GraphicItem::Path { segs, fill: Fill::None, stroke: self.pen(), effects: Effects::default() });
         }
     }
 
@@ -194,7 +194,13 @@ impl Paint {
     pub(super) fn swatch(&self, out: &mut Vec<GraphicItem>, x: f32, y: f32, size: f32) {
         let thin = Paint { outline: self.outline.map(|(c, w)| (c, w.min(OUTLINE_W))), ..self.clone() };
         let geometry = kition_doc_doc::drawing::rect();
-        out.push(GraphicItem::Shape { rect: [x, y, size, size], geometry, fill: thin.body.fill.clone(), stroke: thin.pen() });
+        out.push(GraphicItem::Shape {
+            rect: [x, y, size, size],
+            geometry,
+            fill: thin.body.fill.clone(),
+            stroke: thin.pen(),
+            effects: Effects::default(),
+        });
         let (r, b) = (x + size, y + size);
         out.extend(thin.pattern(&[PathSeg::Move(x, y), PathSeg::Line(r, y), PathSeg::Line(r, b), PathSeg::Line(x, b), PathSeg::Close]));
     }

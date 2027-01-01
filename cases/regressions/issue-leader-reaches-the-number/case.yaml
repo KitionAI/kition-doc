@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-leader-reaches-the-number
+feature: doc.layout.field-tabs
+intent: >-
+  A dot leader has as many dots as fit before the text after the tab, the last one up to a twentieth of a point
+  past where that starts.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_field_tabs.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_dot_leader_ends_up_to_a_twentieth_of_a_point_past_the_next_text }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 60
+since: "2027-01-01"

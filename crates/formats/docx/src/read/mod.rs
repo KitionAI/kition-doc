@@ -7,10 +7,12 @@ mod diagram;
 mod dml;
 pub(crate) mod drawing_color;
 pub(crate) mod embed;
+mod indents;
 pub(crate) mod math;
 pub(crate) mod props;
 mod repeated;
 pub(crate) mod story;
+mod theme_formats;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -46,7 +48,11 @@ pub(crate) struct Reader<'p> {
     pkg: &'p Package,
     pub doc: Document,
     pub pc: PropCtx,
+    /// The theme's fills, outlines and effects, which the styles of shapes name.
+    formats: theme_formats::ThemeFormats,
     revs: HashMap<(u8, String, String), u32>,
+    /// What styles and lists say of indents.
+    indents: indents::Inherited,
     media_by_path: HashMap<String, String>,
     hf_by_path: HashMap<String, u32>,
     /// While a header or footer is read: the parts of those a section of it names, which are read
@@ -142,7 +148,9 @@ pub(crate) fn read_package(pkg: &Package) -> Result<(Document, Vec<String>, Name
         pkg,
         doc,
         pc: PropCtx::default(),
+        formats: theme_formats::ThemeFormats::default(),
         revs: HashMap::new(),
+        indents: indents::Inherited::default(),
         media_by_path: HashMap::new(),
         hf_by_path: HashMap::new(),
         hf_named: None,
@@ -202,6 +210,9 @@ pub(crate) fn read_package(pkg: &Package) -> Result<(Document, Vec<String>, Name
         if let Some(why) = r.content_limit {
             return Err(DocxError::Limit(why));
         }
+    }
+    if let Some(body) = root.child("w:body") {
+        r.indents.grids(body);
     }
     if let Some(p) = part(rt::FOOTNOTES) {
         r.read_part(rt::FOOTNOTES, &p, |r, p| r.read_notes(p, true));
@@ -846,6 +857,7 @@ impl Reader<'_> {
         apply_theme(&t, &mut self.doc.theme);
         self.pc.major_font = self.doc.major_font().to_owned();
         self.pc.minor_font = self.doc.minor_font().to_owned();
+        self.formats = theme_formats::ThemeFormats::read(&t);
         self.pc.theme_fonts = crate::theme_fonts::read(&t, self.doc.settings.theme_font_lang.as_ref());
         // The part itself, to write back while the theme is unchanged (not when it relates to
         // other parts, which would not travel with it, nor when it is the one written from the
@@ -886,13 +898,11 @@ impl Reader<'_> {
         if sheet.default_chr.size.is_none() {
             sheet.default_chr.size = Some(10.0);
         }
-        // Indents in characters, set once the styles' font sizes are known.
-        let mut chars: Vec<(Option<String>, props::IndentChars)> = Vec::new();
-        if let Some(p) = root.child("w:docDefaults").and_then(|d| d.child("w:pPrDefault")).and_then(|d| d.child("w:pPr")) {
-            chars.push((None, props::IndentChars::of(p)));
-        }
-        let mut kept: Vec<(u64, String)> = Vec::new();
-        let mut kept_bytes = 0usize;
+        let defaults = root.child("w:docDefaults").and_then(|d| d.child("w:pPrDefault")).and_then(|d| d.child("w:pPr"));
+        let defaults = defaults.map(|p| indents::Indents::of(p, &sheet.default_para)).unwrap_or_default();
+        let mut given: HashMap<String, indents::Indents> = HashMap::new();
+        // The styles as the file has them, by their place in the sheet.
+        let mut as_found: Vec<(usize, El)> = Vec::new();
         for s in root.children("w:style").take(10_000) {
             let Some(raw_id) = s.attr("w:styleId").filter(|i| !i.is_empty()) else { continue };
             let id = self.pc.style_id(raw_id);
@@ -922,7 +932,7 @@ impl Reader<'_> {
             };
             if let Some(p) = s.child("w:pPr") {
                 st.para = self.pc.ppr(p).0;
-                chars.push((Some(id.clone()), props::IndentChars::of(p)));
+                given.insert(id.clone(), indents::Indents::of(p, &st.para));
             }
             if let Some(rp) = s.child("w:rPr") {
                 st.chr = self.pc.rpr(rp);
@@ -948,7 +958,16 @@ impl Reader<'_> {
                     }
                 }
             }
-            let ours = crate::write::style_markup(&st, self.doc.palette());
+            as_found.push((sheet.styles.len(), own));
+            sheet.styles.push(st);
+        }
+        // Indents in characters, once the styles' font sizes are known.
+        self.indents.styles(&mut sheet, defaults, &given);
+        let mut kept: Vec<(u64, String)> = Vec::new();
+        let mut kept_bytes = 0usize;
+        for (at, own) in as_found {
+            let Some(st) = sheet.styles.get(at) else { continue };
+            let ours = crate::write::style_markup(st, self.doc.palette());
             // Only what says more than the writer would (a file Kition Doc wrote keeps nothing).
             let same = crate::xml::parse(format!("<x {}>{ours}</x>", crate::xml::declarations()).as_bytes())
                 .ok()
@@ -961,21 +980,9 @@ impl Reader<'_> {
                 kept_bytes += xml.len();
                 kept.push((crate::package::digest(&ours), xml));
             }
-            sheet.styles.push(st);
         }
         if !kept.is_empty() {
             self.doc.passthrough.insert(STYLES_KEPT.into(), Arc::new(crate::package::kept_records_to_bytes(&kept)));
-        }
-        for (id, indent) in chars.into_iter().filter(|(_, c)| !c.is_empty()) {
-            let size = sheet.resolve_char(id.as_deref(), &kition_doc_doc::props::CharProps::default()).size;
-            match id {
-                None => indent.apply(&mut sheet.default_para, size),
-                Some(id) => {
-                    if let Some(st) = sheet.styles.iter_mut().find(|st| st.id == id) {
-                        indent.apply(&mut st.para, size);
-                    }
-                }
-            }
         }
         self.doc.styles = sheet;
         Ok(())
@@ -1073,17 +1080,20 @@ impl Reader<'_> {
 
     fn read_numbering(&mut self, path: &str) -> Result<(), DocxError> {
         let Some(root) = self.xml(path)? else { return Ok(()) };
+        let normal = self.doc.styles.resolve_char(None, &kition_doc_doc::props::CharProps::default()).size;
         let mut abstracts = Vec::new();
         let mut links: Vec<(u32, String)> = Vec::new();
         for a in root.children("w:abstractNum").take(10_000) {
             let Some(id) = a.attr("w:abstractNumId").and_then(u32_of) else { continue };
             let mut levels: Vec<Level> = (0..9).map(default_level).collect();
+            let mut given: Vec<indents::Indents> = levels.iter().map(|level| indents::Indents::of_level(level.indent, level.hanging)).collect();
             for l in a.children("w:lvl") {
                 let i = l.attr("w:ilvl").and_then(u32_of).unwrap_or(0) as usize;
-                if let Some(slot) = levels.get_mut(i) {
-                    *slot = self.level(l, i);
+                if let (Some(slot), Some(given)) = (levels.get_mut(i), given.get_mut(i)) {
+                    (*slot, *given) = self.level(l, i, normal);
                 }
             }
+            self.indents.levels.insert(id, given);
             if let Some(link) = a.child_val("w:numStyleLink") {
                 links.push((id, link.to_string()));
             }
@@ -1102,7 +1112,8 @@ impl Reader<'_> {
                 }
                 // A whole level definition replaces the abstract list's for this list.
                 if let Some(l) = o.child("w:lvl") {
-                    let mut own = self.level(l, lvl as usize);
+                    let (mut own, given) = self.level(l, lvl as usize, normal);
+                    self.indents.own_levels.insert((id, lvl), given);
                     // One with no start of its own counts from its definition's.
                     let of = abstracts.iter().find(|a: &&AbstractNum| a.id == abs).and_then(|a| a.levels.get(lvl as usize));
                     if let Some(of) = of.filter(|_| l.child("w:start").is_none()) {
@@ -1120,6 +1131,9 @@ impl Reader<'_> {
             let levels = src.filter(|s| *s != aid).and_then(|s| abstracts.iter().find(|a: &&AbstractNum| a.id == s)).map(|a| a.levels.clone());
             if let (Some(levels), Some(a)) = (levels, abstracts.iter_mut().find(|a| a.id == aid)) {
                 a.levels = levels;
+                if let Some(given) = src.and_then(|src| self.indents.levels.get(&src)).cloned() {
+                    self.indents.levels.insert(aid, given);
+                }
             }
         }
         self.doc.numbering.abstracts = abstracts;
@@ -1127,7 +1141,9 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn level(&self, l: &El, i: usize) -> Level {
+    /// The level `l`, and its indents as it gives them. `normal`: the size of the default paragraph
+    /// style's text.
+    fn level(&self, l: &El, i: usize, normal: f32) -> (Level, indents::Indents) {
         let mut lv = default_level(i);
         if let Some(s) = l.child_val("w:start").and_then(u32_of) {
             lv.start = s;
@@ -1139,16 +1155,13 @@ impl Reader<'_> {
         if let Some(j) = l.child_val("w:lvlJc") {
             lv.align = props::align(j);
         }
-        if let Some(ind) = l.child("w:pPr").and_then(|p| p.child("w:ind")) {
-            if let Some(v) = tw(ind, "w:left").or_else(|| tw(ind, "w:start")) {
-                lv.indent = v;
-            }
-            if let Some(h) = tw(ind, "w:hanging") {
-                lv.hanging = h;
-            } else if let Some(f) = tw(ind, "w:firstLine") {
-                lv.hanging = -f;
-            }
-        }
+        // One that gives no indent has none: its paragraphs keep their style's.
+        let ind = l.child("w:pPr").and_then(|p| p.child("w:ind"));
+        let twips = |name: &str| ind.and_then(|ind| tw(ind, name));
+        let first = twips("w:hanging").map(|v| -v).or_else(|| twips("w:firstLine"));
+        let given = indents::Indents::in_chars(ind, [twips("w:left").or_else(|| twips("w:start")), None, first]);
+        let [left, _, first] = given.points(normal, normal);
+        (lv.indent, lv.hanging) = (left, if first == 0.0 { 0.0 } else { -first });
         if let Some(r) = l.child("w:rPr") {
             lv.chr = self.pc.rpr(r);
         }
@@ -1170,7 +1183,7 @@ impl Reader<'_> {
             .filter(|v| v.is_finite())
             .map(|v| v.clamp(-1584.0, 1584.0));
         lv.style = l.child_val("w:pStyle").filter(|s| !s.is_empty()).map(|s| self.pc.style_id(s));
-        lv
+        (lv, given)
     }
 
     fn read_settings(&mut self, path: &str) -> Result<(), DocxError> {

@@ -105,24 +105,28 @@ pub struct EquationLine {
     pub descent: f64,
     /// Whether it has a letter.
     pub letters: bool,
+    /// How far a line of the face of its first character reaches above and below the baseline, in em,
+    /// when that character is a sign of mathematics (not a digit, an operator of the keyboard or a letter).
+    pub sign: Option<(f64, f64)>,
     /// Whether it is only text (no fraction, script, radical or other structure).
     pub plain: bool,
 }
 
 /// Ascent and descent, in points, of a line holding an equation set in `family`. A missing
 /// Cambria Math (the Office default) keeps a line height of its own whatever face stands in for
-/// it. An equation of text only stands 1.127 em of its text size above the baseline and 0.213 em
-/// below with letters, 0.950 and 0.222 em with only digits, operators and other signs. Any other
-/// equation stands 0.147 em of its structures' text size above its box, which is at least 0.83 em
-/// of that size, and at least 0.214 em of it below. Another family takes the line metrics of the face
+/// it. An equation of text only stands 1.136 em of its text size above the baseline and 0.208 em
+/// below with letters, 0.950 and 0.222 em with only digits, operators, upright words and other signs; one
+/// without letters that starts with a sign of mathematics is as tall as a line of that sign's face. Any
+/// other equation stands 0.144 em of its structures' text size above its box, which is at least 0.806 em
+/// of that size, and at least 0.222 em of it below. Another family takes the line metrics of the face
 /// that sets it, and the box.
 pub fn equation_line_metrics(family: &str, eq: EquationLine) -> (f64, f64) {
     if family.eq_ignore_ascii_case("Cambria Math") && crate::word::resolve(family, false, false).substituted {
         if eq.plain {
-            let (a, d) = if eq.letters { (1.127, 0.213) } else { (0.950, 0.222) };
+            let (a, d) = if eq.letters { (1.136, 0.208) } else { eq.sign.unwrap_or((0.950, 0.222)) };
             return (eq.ascent.max(a * eq.size), eq.descent.max(d * eq.size));
         }
-        return (eq.ascent.max(0.83 * eq.base) + 0.147 * eq.base, eq.descent.max(0.214 * eq.base));
+        return (eq.ascent.max(0.806 * eq.base) + 0.144 * eq.base, eq.descent.max(0.222 * eq.base));
     }
     let (face, _) = resolve_math(family);
     let (ascent, descent) = crate::word::line_metrics(&face);
@@ -140,12 +144,12 @@ mod tests {
             eprintln!("skipped: Cambria Math is installed");
             return;
         }
-        let text = EquationLine { size: 1.0, base: 1.0, ascent: 0.0, descent: 0.0, letters: true, plain: true };
+        let text = EquationLine { size: 1.0, base: 1.0, ascent: 0.0, descent: 0.0, letters: true, sign: None, plain: true };
         assert_eq!(equation_line_metrics("Cambria Math", text), (1.127, 0.213));
         assert_eq!(equation_line_metrics("cambria math", text), (1.127, 0.213));
         assert_eq!(equation_line_metrics("Cambria Math", EquationLine { letters: false, ..text }), (0.950, 0.222));
         // A structure: its box, at least as tall as the paragraph's text, with room above.
-        let structure = EquationLine { size: 10.0, base: 20.0, ascent: 12.0, descent: 2.0, letters: true, plain: false };
+        let structure = EquationLine { size: 10.0, base: 20.0, ascent: 12.0, descent: 2.0, letters: true, sign: None, plain: false };
         let (a, d) = equation_line_metrics("Cambria Math", structure);
         assert!((a - (16.6 + 2.94)).abs() < 1e-9 && (d - 4.28).abs() < 1e-9, "{a} {d}");
         let (a, d) = equation_line_metrics("Cambria Math", EquationLine { ascent: 30.0, descent: 9.0, ..structure });

@@ -114,3 +114,48 @@ fn quotation_marks_in_a_missing_chinese_font_keep_its_widths() {
         assert!(advances.len() == 4 && advances.iter().zip(widths).all(|(adv, width)| (adv - width * 20.0).abs() < 0.01), "{family}: {advances:?}");
     }
 }
+
+#[test]
+fn chinese_text_emboldened_for_want_of_a_bold_is_a_unit_of_its_font_wider() {
+    // A family without a bold is emboldened: each character is a thousandth of an em wider, one of DengXian,
+    // whose units are finer, half of that, whatever font stands in for it.
+    for (family, wider) in [("\u{5b8b}\u{4f53}", 0.001), ("\u{9ed1}\u{4f53}", 0.001), ("\u{7b49}\u{7ebf}", 1.0 / 2048.0)] {
+        let advance = |bold: bool| {
+            let mut doc = Document::from_text("\u{6c49}");
+            doc.styles.default_chr.font_ea = Some(family.into());
+            doc.styles.default_chr.size = Some(100.0);
+            doc.styles.default_chr.bold = Some(bold);
+            let laid = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+            let Some(Placed::Lines { para, .. }) = laid.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else { panic!() };
+            para.clusters[0].adv
+        };
+        assert!((advance(true) - advance(false) - wider * 100.0).abs() < 0.002, "{family}: {} {}", advance(true), advance(false));
+    }
+}
+
+#[test]
+fn a_sign_the_chinese_font_lacks_has_a_face_for_signs() {
+    // Each sign from the first of the faces for signs that has it, in a line of that face's own height, also
+    // where the text's region has another face with the sign.
+    let family = "\u{9ed1}\u{4f53}";
+    let prim = kition_doc_fonts::word::resolve_east_asian(family, Some("zh-CN"), '\u{6c49}', false, false).face;
+    let signs: Vec<(char, u32)> = "\u{21d2}\u{2794}\u{25b7}\u{2668}\u{260e}\u{2729}\u{24b6}"
+        .chars()
+        .filter(|c| !prim.covers(*c))
+        .filter_map(|c| kition_doc_fonts::word::symbol_fallback(c, false, false).map(|found| (c, found.face.id())))
+        .collect();
+    if signs.is_empty() {
+        eprintln!("skipped: no face for signs is installed, or the font's own has them all");
+        return;
+    }
+    for (sign, face) in signs {
+        let mut doc = Document::from_text(&format!("\u{6c49}{sign}\u{5b57}"));
+        doc.styles.default_chr.font = Some(family.into());
+        doc.styles.default_chr.font_ea = Some(family.into());
+        let laid = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+        let Some(Placed::Lines { para, .. }) = laid.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else { panic!() };
+        let of = |k: usize| para.styles[para.clusters[k].style as usize].face.id();
+        assert_eq!(of(1), face, "{sign}");
+        assert_eq!((of(0), of(2)), (prim.id(), prim.id()), "{sign}");
+    }
+}

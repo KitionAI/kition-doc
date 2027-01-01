@@ -10,6 +10,7 @@ use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, RevisionKind, Run, 
 
 use super::props::{ChangeAttrs, borders, open_change, ppr_inner, rpr, rpr_inner, tblpr, tcpr, trpr};
 use super::{PartRels, Writer};
+use crate::bands::Bands;
 use crate::marks::{self, FieldMark};
 use crate::package::rt;
 use crate::units::{emu, n, twips};
@@ -1298,10 +1299,7 @@ impl Writer<'_> {
             }
         }
         w.empty("wp:extent", &[("cx", &cx), ("cy", &cy)]);
-        // Word's effect extent also covers a rotated object's overhang (its rotated bounds).
-        let (px, py) = float.spin_pad(iw, ih);
-        let [el, et, er, eb] = float.effect_extent();
-        let [el, et, er, eb] = [el + px, et + py, er + px, eb + py].map(emu);
+        let [el, et, er, eb] = float.extent_on_file(iw, ih).map(emu);
         w.empty("wp:effectExtent", &[("l", &el), ("t", &et), ("r", &er), ("b", &eb)]);
         match float.wrap {
             Wrap::Inline => {}
@@ -1326,7 +1324,7 @@ impl Writer<'_> {
     }
 
     fn table(&mut self, w: &mut W, t: &Table, rels: &mut PartRels, depth: usize) {
-        let rows: Vec<_> = t.rows.iter().filter(|r| !r.cells.is_empty()).collect();
+        let rows: Vec<_> = t.rows.iter().enumerate().filter(|(_, r)| !r.cells.is_empty()).collect();
         if rows.is_empty() {
             return;
         }
@@ -1342,7 +1340,8 @@ impl Writer<'_> {
         w.close("w:tblGrid");
         // The content controls open around the rows (a repeating section and its items).
         let mut open = OpenWrappers::default();
-        for r in rows {
+        let bands = Bands::of(t, t.rows.len(), &self.doc.styles);
+        for (ri, r) in rows {
             open.follow(w, &r.wrap, &mut self.field_marks);
             match self.take_row_id(r) {
                 Some(id) => w.open("w:tr", &[("w14:paraId", &id), ("w14:textId", "77777777")]),
@@ -1353,12 +1352,16 @@ impl Writer<'_> {
             }
             let chg = r.props.fmt_change.as_ref().map(|c| self.change_attrs(c.rev));
             let tracked = self.tracked(&r.wrap, &[WrapperKind::Inserted, WrapperKind::Deleted]);
-            trpr(w, &r.props, &tracked, chg.as_ref());
-            for c in &r.cells {
+            let mut named = W::default();
+            bands.name_row(&mut named, t, ri);
+            trpr(w, &r.props, &named.s, &tracked, chg.as_ref());
+            for (ci, c) in r.cells.iter().enumerate() {
                 w.open("w:tc", &[]);
                 let chg = c.props.fmt_change.as_ref().map(|c| self.change_attrs(c.rev));
                 let tracked = c.blocks.first().map(|b| self.tracked(block_wrap(b), &[WrapperKind::Cell])).unwrap_or_default();
-                tcpr(w, &c.props, &tracked, chg.as_ref());
+                let mut named = W::default();
+                bands.name_cell(&mut named, t, ri, ci);
+                tcpr(w, &c.props, &named.s, &tracked, chg.as_ref());
                 self.blocks(w, &c.blocks, rels, false, depth + 1);
                 w.close("w:tc");
             }

@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-emboldened-width
+feature: doc.layout.font-substitution
+intent: >-
+  Text emboldened because its font has no bold face is a unit of that font wider at each character, also
+  where another font stands in for a Chinese one that is missing.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_font_slots.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: chinese_text_emboldened_for_want_of_a_bold_is_a_unit_of_its_font_wider }
+  - cargo-test: { package: kition-doc-fonts, filter: a_chinese_family_without_a_bold_is_a_unit_wider_in_bold }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 60
+since: "2027-01-01"

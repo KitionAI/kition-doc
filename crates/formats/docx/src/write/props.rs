@@ -352,11 +352,15 @@ pub fn borders(w: &mut W, tag: &str, b: &Borders, inner: Option<&str>, extra: &[
 /// The sides a style indents in characters (`w:leftChars`, `w:rightChars`, `w:firstLineChars` or
 /// `w:hangingChars`, ECMA-376 Part 1 §17.3.1.12) in the markup it is written with. They win over
 /// the twips of a paragraph with that style, so such a paragraph says `0` characters beside its own.
+/// A left indent in characters leaves out the hanging of the first line, and a hanging in characters
+/// takes the place of a left indent: a paragraph that changes one of the two gives the other as well,
+/// as it is without the change (`shown`: the left and the first-line indent in points).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CharIndents {
     pub left: bool,
     pub right: bool,
     pub first: bool,
+    pub shown: Option<[f32; 2]>,
 }
 
 /// `w:pPr` content except the paragraph mark `w:rPr` and `w:sectPr`, which the caller appends.
@@ -481,9 +485,13 @@ pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&Cha
         w.empty("w:spacing", &a);
     }
     if p.indent_left.is_some() || p.indent_right.is_some() || p.indent_first.is_some() {
-        let l = p.indent_left.map(twips);
+        let hangs_otherwise = |was: &[f32; 2]| p.indent_first.is_some_and(|first| first.min(0.0) != was[1].min(0.0));
+        let left = p.indent_left.or_else(|| in_chars.shown.filter(hangs_otherwise).map(|was| was[0]));
+        let hangs = |was: &[f32; 2]| in_chars.first && was[1] < 0.0 && p.indent_left.is_some();
+        let first = p.indent_first.or_else(|| in_chars.shown.filter(hangs).map(|was| was[1]));
+        let l = left.map(twips);
         let r = p.indent_right.map(twips);
-        let f = p.indent_first.map(|v| (v < 0.0, twips(v.abs())));
+        let f = first.map(|v| (v < 0.0, twips(v.abs())));
         let mut a: Vec<(&str, &str)> = Vec::new();
         if let Some(l) = &l {
             a.push(("w:left", l));
@@ -611,14 +619,16 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
 }
 
 /// `w:trPr` (when the row has any), with a tracked change last as for [`tblpr`].
-/// `tracked`: the row's tracked insertion and deletion, as XML, before its tracked formatting.
-pub fn trpr(w: &mut W, r: &RowProps, tracked: &str, change: Option<&ChangeAttrs>) {
+/// `named`: the formats it names, as XML; `tracked`: its tracked insertion and deletion, as XML, before
+/// its tracked formatting.
+pub fn trpr(w: &mut W, r: &RowProps, named: &str, tracked: &str, change: Option<&ChangeAttrs>) {
     let change = change.zip(r.fmt_change.as_ref());
     let plain = r.height.is_none() && !r.header && !r.cant_split && r.columns_before == 0 && r.columns_after == 0;
-    if plain && tracked.is_empty() && change.is_none() {
+    if plain && named.is_empty() && tracked.is_empty() && change.is_none() {
         return;
     }
     w.open("w:trPr", &[]);
+    w.raw(named);
     trpr_inner(w, r);
     w.raw(tracked);
     if let Some((a, ch)) = change {
@@ -649,10 +659,11 @@ fn trpr_inner(w: &mut W, r: &RowProps) {
     }
 }
 
-/// `w:tcPr`, with a tracked change last as for [`tblpr`]; `tracked`: the cell's tracked insertion,
-/// deletion or merge, as XML, before it.
-pub fn tcpr(w: &mut W, c: &CellProps, tracked: &str, change: Option<&ChangeAttrs>) {
+/// `w:tcPr`, with a tracked change last as for [`tblpr`]; `named`: the formats the cell names, as XML;
+/// `tracked`: its tracked insertion, deletion or merge, as XML, before the change.
+pub fn tcpr(w: &mut W, c: &CellProps, named: &str, tracked: &str, change: Option<&ChangeAttrs>) {
     w.open("w:tcPr", &[]);
+    w.raw(named);
     tcpr_inner(w, c);
     w.raw(tracked);
     if let (Some(a), Some(ch)) = (change, &c.fmt_change) {

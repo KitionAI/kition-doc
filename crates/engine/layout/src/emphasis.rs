@@ -5,9 +5,9 @@ use kition_doc_doc::graphic::PathSeg;
 use kition_doc_doc::props::Rgb;
 use kition_doc_doc::text_look::EmphasisMark;
 
-use crate::display::Draw;
+use crate::display::{Draw, Pen};
 
-/// The room a line has for the marks, above its text or below it.
+/// The room a line has for the marks, above its text or below it, a share of its largest text's size.
 const ROOM: f32 = 0.327;
 
 /// A dot's width.
@@ -24,11 +24,11 @@ const COMMA: (f32, f32) = (0.222, 1.1);
 /// How far from its middle a quarter circle's control points are, for a radius of 1.
 const ARC: f32 = 0.552_284_8;
 
-/// The room a line has above and below text of `size` points for its marks.
-pub(crate) fn room(mark: EmphasisMark, size: f32) -> (f32, f32) {
+/// The room a line has above and below its text for the marks, shares of its largest text's size.
+pub(crate) fn room(mark: EmphasisMark) -> (f32, f32) {
     match mark {
-        EmphasisMark::Dot => (0.0, size * ROOM),
-        EmphasisMark::Comma | EmphasisMark::Circle => (size * ROOM, 0.0),
+        EmphasisMark::Dot => (0.0, ROOM),
+        EmphasisMark::Comma | EmphasisMark::Circle => (ROOM, 0.0),
     }
 }
 
@@ -37,7 +37,8 @@ pub(crate) fn draw(mark: EmphasisMark, size: f32, places: &[(f32, f32)], color: 
     if !(size.is_finite() && size > 0.0) {
         return;
     }
-    let filled = |segs| Draw::Path { segs, fill: Some(color), fill_alpha: alpha, gradient: None, stroke: None, stroke_width: 0.0, stroke_alpha: 1.0 };
+    let filled =
+        |segs| Draw::Path { segs, fill: Some(color), fill_alpha: alpha, gradient: None, stroke: None, stroke_width: 0.0, pen: Box::default() };
     for &(x, base) in places.iter().filter(|(x, base)| x.is_finite() && base.is_finite()) {
         out.push(match mark {
             EmphasisMark::Dot => filled(circle(x, base + DOT_BELOW.0 * size + DOT_BELOW.1, size * DOT / 2.0)),
@@ -48,7 +49,7 @@ pub(crate) fn draw(mark: EmphasisMark, size: f32, places: &[(f32, f32)], color: 
                 gradient: None,
                 stroke: Some(color),
                 stroke_width: size * CIRCLE.1,
-                stroke_alpha: alpha,
+                pen: Box::new(Pen { alpha, ..Pen::default() }),
             },
             EmphasisMark::Comma => filled(comma(x, base - COMMA.1 * size, size * COMMA.0)),
         });

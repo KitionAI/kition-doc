@@ -1,16 +1,17 @@
-//! A shape's outline from the preset catalog Kition's kits share (`kition-office-core`), so a preset
-//! is drawn the same in Doc, Sheet and Slide, and every preset a file names is drawn as itself.
+//! A shape's outline: its own paths, or from the preset catalog Kition's kits share
+//! (`kition-office-core`), so a preset is drawn the same in Doc, Sheet and Slide, and every preset a
+//! file names is drawn as itself.
 
 use kition_office_core::kurbo::{self, Affine, BezPath, ParamCurve as _, ParamCurveArclen as _, PathEl, PathSeg, Point, Shape as _, Vec2};
 use kition_office_core::preset::Geometry;
 pub use kition_office_core::preset::{FillMode, SubPath};
 
-use crate::drawing::{Geom, Gradient, LineEnd, LineEndKind, LineEndSize, resolved_rgb, rgb_of};
+use crate::drawing::{CustomPath, Geom, Gradient, LineEnd, LineEndKind, LineEndSize, path_outline, resolved_rgb, rgb_of};
 use crate::props::Rgb;
 
 /// The outline of a shape of geometry `geom` filling the box at (`x`, `y`) sized `w` × `h`, page
-/// points: all its parts ([`shape_parts`]) as one path. `None` for custom paths, which are drawn
-/// from themselves, and for a box that is not finite.
+/// points: all its parts ([`shape_parts`]) as one path. `None` for one with no parts, and for a box
+/// that is not finite.
 pub fn shape_outline(geom: &Geom, x: f64, y: f64, w: f64, h: f64) -> Option<BezPath> {
     let parts = shape_parts(geom, x, y, w, h);
     (!parts.is_empty()).then(|| BezPath::from_iter(parts.iter().flat_map(|p| p.path.elements().iter().copied())))
@@ -18,16 +19,24 @@ pub fn shape_outline(geom: &Geom, x: f64, y: f64, w: f64, h: f64) -> Option<BezP
 
 /// The parts of a shape of geometry `geom` filling the box at (`x`, `y`) sized `w` × `h`, page
 /// points, in the order they are painted: each with how it is filled and whether it is stroked.
-/// None for custom paths, which are drawn from themselves, and for a box that is not finite.
+/// None for a box that is not finite.
 pub fn shape_parts(geom: &Geom, x: f64, y: f64, w: f64, h: f64) -> Vec<SubPath> {
-    let name = match geom {
-        Geom::Preset { preset, .. } if !preset.is_empty() => preset.as_str(),
-        Geom::Preset { .. } => "rect",
-        Geom::Custom { .. } => return Vec::new(),
-    };
     if ![x, y, w, h].iter().all(|v| v.is_finite()) {
         return Vec::new();
     }
+    let name = match geom {
+        Geom::Preset { preset, .. } if !preset.is_empty() => preset.as_str(),
+        Geom::Preset { .. } => "rect",
+        Geom::Custom { paths, .. } => {
+            let part = |p: &CustomPath| SubPath {
+                path: path_outline(p, x as f32, y as f32, w as f32, h as f32),
+                fill: if p.filled { p.fill_mode() } else { FillMode::None },
+                stroke: p.stroked,
+                even_odd: false,
+            };
+            return paths.iter().map(part).filter(|p| !p.path.elements().is_empty()).collect();
+        }
+    };
     let place = Affine::translate(Vec2::new(x, y));
     let parts = preset_geometry(name, &geom.adjust_values(), w, h).map(|g| g.paths).unwrap_or_default();
     parts.into_iter().map(|p| SubPath { path: place * p.path, ..p }).collect()

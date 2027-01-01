@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-currency-sign-holds
+feature: doc.layout.line-break-opportunities
+intent: >-
+  An opening bracket, an opening quotation mark or a currency sign stays on the line of what comes
+  after the spaces behind it.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/kinsoku.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: an_opening_mark_or_a_currency_sign_holds_what_follows_its_spaces }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-word-dash-breaks
+feature: doc.layout.line-break-opportunities
+intent: >-
+  A line may end after a dash inside a word and not before it; a word with a bar, an ellipsis or a
+  non-breaking hyphen stays whole.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/kinsoku.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_word_parts_after_a_dash_and_nowhere_else }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

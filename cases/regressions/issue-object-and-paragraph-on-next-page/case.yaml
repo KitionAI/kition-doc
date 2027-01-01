@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-object-and-paragraph-on-next-page
+feature: doc.layout.float-position
+intent: >-
+  An object that reaches up the page and would leave its own paragraph no room there is on the next
+  page together with the paragraph, and the text before them stays where it is.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_reaching_floats.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: an_object_that_leaves_its_paragraph_no_room_is_on_the_next_page_with_it }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-object-larger-than-its-page
+feature: doc.layout.float-position
+intent: >-
+  A picture many times the size of its page, a watermark's for one, keeps its size when it is laid
+  out and saved; a floating picture takes the room past its frame that its file gives.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_reaching_floats.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: an_object_many_times_the_size_of_its_page_keeps_its_size }
+  - cargo-test: { package: kition-doc-docx, test: fixtures, filter: a_floating_picture_keeps_its_size_and_the_room_its_file_gives }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

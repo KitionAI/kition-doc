@@ -9,6 +9,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod auto_spacing;
+mod camera;
 mod compression;
 pub mod display;
 mod emphasis;
@@ -26,18 +27,19 @@ mod lookahead;
 pub mod math;
 mod note_numbers;
 pub mod para;
+mod pen;
 mod shown;
 mod spacing_units;
 mod table;
 mod two_lines;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
 use kition_doc_doc::numbering::{Counters, Level};
-use kition_doc_doc::para::{Anchor, Float, FloatAlign, InlineObject, Wrap};
+use kition_doc_doc::para::{Anchor, Float, FloatAlign, InlineObject, MAX_OBJECT, Wrap};
 use kition_doc_doc::props::{Border, CharProps, Rgb, TableFloat, TextDirection};
 use kition_doc_doc::section::{BordersFrom, CharGrid, DocumentGrid, SectionProps, SectionStart};
 use kition_doc_doc::{Block, Blocks, Document, Paragraph, Path, StoryRef};
@@ -49,7 +51,7 @@ pub use fonts_needed::want_fonts;
 pub use hit::{TableZone, VisualStep};
 pub use para::{LineEnd, ParaLayout};
 pub use shown::{Overflow, Shown};
-pub use table::{autofit_widths, measure_table_columns};
+pub use table::{autofit_widths, measure_table_columns, object_room};
 
 /// How the document is viewed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -354,7 +356,7 @@ struct Key {
     vertical: bool,
     upright: para::Upright,
     held: para::Held,
-    widen: Option<(usize, u32)>,
+    widths: Vec<(usize, u32)>,
     margins: Option<(u32, u32)>,
 }
 
@@ -502,7 +504,7 @@ impl Ctx<'_> {
             upright: para::Upright::default(),
             kern_marks: false,
             held: para::Held::Page,
-            widen: None,
+            widths: &[],
         };
         let mut pl = para::layout_para(&p, &env);
         // No document paragraph holds the number: its clusters name the text they draw.
@@ -534,19 +536,19 @@ impl Ctx<'_> {
         exclusions: &[para::Exclusion],
         label: Option<(String, Level)>,
     ) -> Arc<ParaLayout> {
-        self.para_widened(p, width, table, exclusions, label, None)
+        self.para_of_widths(p, width, table, exclusions, label, &[])
     }
 
-    /// [`Ctx::para_labelled`], the lines from `widen.0` on `widen.1` wide (a paragraph
-    /// continuing in a column of another width).
-    fn para_widened(
+    /// [`Ctx::para_labelled`], the lines from each of `widths` on as wide as it says (a paragraph that
+    /// goes on in columns of other widths).
+    fn para_of_widths(
         &mut self,
         p: &Paragraph,
         width: f32,
         table: Option<&para::CellText>,
         exclusions: &[para::Exclusion],
         label: Option<(String, Level)>,
-        widen: Option<(usize, f32)>,
+        widths: &[(usize, f32)],
     ) -> Arc<ParaLayout> {
         let page = if has_page_fields(p) { Some(self.fields.page_key()) } else { None };
         // Automatic equation numbers count through the document.
@@ -579,7 +581,7 @@ impl Ctx<'_> {
             vertical: self.vertical,
             upright: self.upright,
             held: self.held,
-            widen: widen.map(|(line, w)| (line, w.to_bits())),
+            widths: widths.iter().map(|(line, w)| (*line, w.to_bits())).collect(),
             margins: margins.map(|(left, right)| (left.to_bits(), right.to_bits())),
         };
         let margins = margins.unwrap_or_default();
@@ -607,7 +609,7 @@ impl Ctx<'_> {
             upright: self.upright,
             kern_marks: self.kern_marks,
             held: self.held,
-            widen,
+            widths,
         };
         let pl = Arc::new(para::layout_para(p, &env));
         self.cache.paras.insert(key, pl.clone());
@@ -815,7 +817,7 @@ fn layout_box(
     }
     let floats_bottom = float_tables.iter().map(|r| r.bottom()).fold(floats_bottom, f32::max);
     ctx.held = around;
-    BoxLayout { items, height: y.max(0.0), floats_bottom }
+    BoxLayout { items, height: y.max(0.0), floats_bottom, areas: excl }
 }
 
 /// A laid-out box: items relative to its top-left, the height of its text flow, and where its
@@ -824,6 +826,8 @@ struct BoxLayout {
     items: Vec<Placed>,
     height: f32,
     floats_bottom: f32,
+    /// What its text keeps clear of around its floating objects and tables.
+    areas: Vec<(Rect, para::Clear)>,
 }
 
 /// Where floating table `tl` goes in a box `width` wide whose next paragraph starts at `y`, and
@@ -1020,6 +1024,16 @@ fn border_extent(b: &Border) -> f32 {
     }
 }
 
+/// How high the line of a wavy border is drawn: four of its widths, six for a double one; 0 for any other.
+pub(crate) fn wave_height(b: &Border) -> f32 {
+    use kition_doc_doc::props::BorderStyle;
+    match b.style {
+        BorderStyle::Wavy => (b.width * 4.0).max(0.5),
+        BorderStyle::WavyDouble => (b.width * 6.0).max(1.0),
+        _ => 0.0,
+    }
+}
+
 /// Paragraph lines plus their shading and borders. `beyond` is the room above its first line and below
 /// its last that belongs to the paragraph (its space before and after): shading covers it where the
 /// paragraph has no borders and runs the whole width of its column, or where the border box goes on into
@@ -1076,11 +1090,14 @@ fn push_para(
         if let Some(t) = above.filter(|_| l0 == 0)
             && t.is_visible()
         {
+            // A wavy line keeps clear of the text with all of its waves.
+            let ty = ty - wave_height(&t) / 2.0;
             items.push(Placed::Rule { x0: from, y0: ty, x1: to, y1: ty, border: t });
         }
         if let Some(t) = b.bottom.clone().filter(|_| l1 >= pl.lines.len() && !room.joined_below)
             && t.is_visible()
         {
+            let by = by + wave_height(&t) / 2.0;
             items.push(Placed::Rule { x0: from, y0: by, x1: to, y1: by, border: t });
         }
         // The sides run on through the space between it and the paragraphs of the row.
@@ -1135,7 +1152,7 @@ struct PageBuilder<'a> {
     paper: Rgb,
     /// Where the floating objects on this page that may not overlap others stand, by anchor
     /// (block, object).
-    apart: Vec<((usize, usize), Rect)>,
+    apart: Apart,
     /// A page (by index) whose columns end higher: the last page of a section being balanced
     /// (see [`balance_last_page`]).
     balance_at: Option<(usize, f32)>,
@@ -1158,6 +1175,9 @@ struct PageBuilder<'a> {
     /// Where the current section's footers start (default, even and first page): the body ends
     /// above a footer that reaches past the bottom margin.
     footer_tops: [f32; 3],
+    /// What the body keeps clear of around the floating objects of the current section's headers and
+    /// footers (default, even and first page).
+    page_areas: [Vec<(Rect, para::Clear)>; 3],
     /// Where the text of even pages starts, under their own header.
     even_top: Option<f32>,
     /// Even pages take the even footer.
@@ -1178,6 +1198,8 @@ struct PageBuilder<'a> {
     /// Floating objects whose wrap areas reach into an earlier column of their page, by anchor
     /// (block, object).
     reach_back: ReachBack,
+    /// The floating objects text goes around, where they were placed, by anchor (block, object).
+    standing: ReachBack,
     /// How far the objects kept in place (see [`PageBuilder::seeds`]) are from where their
     /// anchors put them now, by anchor (block, object): where offsets from the anchor start for
     /// them.
@@ -1500,13 +1522,16 @@ impl PageBuilder<'_> {
         let body_top = self.even_top.filter(|_| !titled && self.even_odd && self.number.is_multiple_of(2)).unwrap_or(body_top);
         let (w, h) = if self.web { (s.page_width, f32::MAX / 4.0) } else { (s.page_width, s.page_height) };
         let body = Rect::new(s.margin_left + s.gutter, body_top, s.text_width(), (s.page_height - s.margin_bottom - body_top).max(36.0));
-        // The body ends above a footer that reaches past the bottom margin, no gap.
-        let footer_top = match (std::mem::take(&mut self.section_start) && s.title_page, self.even_odd && self.number.is_multiple_of(2)) {
-            (true, _) => self.footer_tops[2],
-            (false, true) => self.footer_tops[1],
-            (false, false) => self.footer_tops[0],
+        let kind = match (std::mem::take(&mut self.section_start) && s.title_page, self.even_odd && self.number.is_multiple_of(2)) {
+            (true, _) => 2,
+            (false, true) => 1,
+            (false, false) => 0,
         };
+        // The body ends above a footer that reaches past the bottom margin, no gap.
+        let footer_top = self.footer_tops[kind];
         let body_bottom = if self.web { f32::MAX / 8.0 } else { (s.page_height - s.margin_bottom).min(footer_top).max(body_top + 36.0) };
+        // Lines past the foot of the page belong to the next one: only what reaches the body counts.
+        self.excl.extend(self.page_areas[kind].iter().filter(|(r, _)| r.y < body_bottom && r.y + r.h > body_top).cloned());
         let mut decor = Vec::new();
         if !self.web {
             // Page borders measured from the page's edges surround the header, footer and line
@@ -1669,7 +1694,7 @@ struct PageSnapshot {
     carry: Vec<NoteBox>,
     excl: Vec<(Rect, para::Clear)>,
     float_tables: Vec<Rect>,
-    apart: Vec<((usize, usize), Rect)>,
+    apart: Apart,
     prev: Option<(String, bool, f32)>,
     col: usize,
     y: f32,
@@ -1708,25 +1733,48 @@ impl Ctx<'_> {
 /// A floating object may reach back into an earlier column of its page, or above its paragraph:
 /// the text there wraps around it too. The page is then placed again from its first block, with the
 /// object where it is ([`PageBuilder::seeds`]), up to the next such object, whose place follows
-/// from where that leaves its anchor. Text the object moved to the next page stays there when the
-/// object's own paragraph follows it.
+/// from where that leaves its anchor. The objects placed before it stay where they are too: only
+/// their text moves. Where the object leaves its own paragraph no room on the page, the page stays
+/// as it was and the paragraph starts the next one.
 fn place_blocks(ctx: &mut Ctx, pb: &mut PageBuilder, first: usize, last: usize, body_top: f32) {
     // The places are known for the blocks as they lie now: a section placed again finds its own.
     pb.seeds.retain(|(block, _), _| !(first..=last).contains(block));
     pb.reach_back.retain(|(block, _), _| !(first..=last).contains(block));
+    pb.standing.retain(|(block, _), _| !(first..=last).contains(block));
     let mut watched =
         !pb.web && (first..=last).any(|block| matches!(ctx.doc.body.get(block).map(AsRef::as_ref), Some(Block::Para(p)) if wraps_text(p)));
     // Where the page being filled starts: the block its first text belongs to, before its placement.
     let mut start = watched.then(|| (first, pb.snapshot(), ctx.snapshot()));
     let mut again = 0;
+    let mut tried: Vec<Tried> = Vec::new();
+    // The blocks that start the next page for their objects.
+    let mut next_page: Vec<usize> = Vec::new();
     let mut block = first;
     while block <= last {
         let Some(b) = ctx.doc.body.get(block) else { break };
         let pages = pb.pages.len();
-        let before = watched.then(|| (pb.snapshot(), ctx.snapshot()));
+        let mut before = watched.then(|| (pb.snapshot(), ctx.snapshot()));
+        if next_page.contains(&block) && !pb.stays {
+            pb.col = pb.cols.len().saturating_sub(1);
+            pb.y = pb.foot();
+        }
         match &**b {
             Block::Para(p) => place_para(ctx, pb, p, block, last, body_top),
             Block::Table(t) => place_table(ctx, pb, t, block, last, body_top),
+        }
+        // Objects that leave their paragraph no room on their page are on the next one.
+        if let Some(at) = tried.iter().position(|tried| tried.block == block) {
+            let stays = |page: usize| pb.standing.iter().any(|(key, spot)| key.0 == block && spot.0 == page);
+            let left = tried.get(at).is_some_and(|tried| !stays(tried.page));
+            let trial = tried.drain(at..).next();
+            if let Some(trial) = trial.filter(|_| left) {
+                pb.restore(&trial.before.0);
+                ctx.restore(&trial.before.1);
+                pb.seeds = trial.seeds;
+                next_page = trial.next_page;
+                next_page.push(block);
+                continue;
+            }
         }
         // Its objects that reach back, unless the page was placed with them where they are.
         let found: ReachBack = if watched {
@@ -1738,11 +1786,16 @@ fn place_blocks(ctx: &mut Ctx, pb: &mut PageBuilder, first: usize, last: usize, 
         let here = found.values().next().map(|spot| spot.0);
         if pb.pages.len() > pages
             && here.is_none_or(|page| page >= pages)
-            && let Some((page, walk)) = before
+            && let Some((page, walk)) = before.take()
         {
             start = Some((block, page, walk));
         }
         if let (Some(here), Some((from, page, walk))) = (here, &start) {
+            if let Some(before) = before.take().filter(|_| *from < block) {
+                tried.push(Tried { block, page: here, before, seeds: pb.seeds.clone(), next_page: next_page.clone() });
+            }
+            pb.seeds
+                .extend(pb.standing.iter().filter(|(key, spot)| (*from..block).contains(&key.0) && spot.0 == here).map(|(key, spot)| (*key, *spot)));
             pb.seeds.extend(found);
             pb.restore(page);
             ctx.restore(walk);
@@ -1757,6 +1810,17 @@ fn place_blocks(ctx: &mut Ctx, pb: &mut PageBuilder, first: usize, last: usize, 
         }
         block += 1;
     }
+}
+
+/// A page being placed again for the objects of `block` that reach back on page `page`, and what was
+/// known before that: the state before the block, the objects kept in place and the blocks that
+/// start the next page ([`place_blocks`]).
+struct Tried {
+    block: usize,
+    page: usize,
+    before: (PageSnapshot, WalkSnapshot),
+    seeds: ReachBack,
+    next_page: Vec<usize>,
 }
 
 /// How many times a section's pages are placed again for objects reaching back ([`place_blocks`]).
@@ -2031,7 +2095,7 @@ fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions
         prev: None,
         excl: Vec::new(),
         para_excl: Vec::new(),
-        apart: Vec::new(),
+        apart: Apart::default(),
         balance_at: None,
         marks: doc
             .body
@@ -2050,6 +2114,7 @@ fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions
         mid_page: false,
         after_break: false,
         footer_tops: [f32::MAX; 3],
+        page_areas: Default::default(),
         even_top: None,
         even_odd: doc.settings.even_odd_headers,
         section_start: false,
@@ -2057,6 +2122,7 @@ fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions
         page_vertical_align: kition_doc_doc::props::VAlign::Top,
         seeds: HashMap::new(),
         reach_back: HashMap::new(),
+        standing: HashMap::new(),
         pin_shift: HashMap::new(),
     };
     let mut block = 0usize;
@@ -2072,28 +2138,27 @@ fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions
         ctx.cells = if web { None } else { sect.grid.clone().map(|grid| (grid, normal.size, normal.spacing)) };
         ctx.vertical = frame.is_some();
         // A turned section's headers and footers stay upright, clear of its turned body.
-        let body_top = if web || frame.is_some() { sect.margin_top } else { body_top_for(&mut ctx, sect, sect.headers.default) };
-        let first_top = if web || frame.is_some() || !sect.title_page { body_top } else { body_top_for(&mut ctx, sect, sect.headers.first) };
-        pb.even_top = if web || frame.is_some() || !pb.even_odd {
-            None
-        } else {
-            Some(body_top_for(&mut ctx, sect, sect.headers.even.or(sect.headers.default)))
-        };
+        let headers = shown_set(&sections, si, |s| s.headers);
+        let body_top = if web || frame.is_some() { sect.margin_top } else { body_top_for(&mut ctx, sect, headers.default) };
+        let first_top = if web || frame.is_some() || !sect.title_page { body_top } else { body_top_for(&mut ctx, sect, headers.first) };
+        pb.even_top =
+            if web || frame.is_some() || !pb.even_odd { None } else { Some(body_top_for(&mut ctx, sect, headers.even.or(headers.default))) };
         if frame.is_some() {
             pb.footer_tops = [f32::MAX; 3];
+            pb.page_areas = Default::default();
         } else if !web {
-            // The footers this section's pages show (inherited from earlier sections).
-            let mut footers = sect.footers;
-            for (_, earlier) in sections.get(..si).into_iter().flatten().rev() {
-                footers.default = footers.default.or(earlier.footers.default);
-                footers.first = footers.first.or(earlier.footers.first);
-                footers.even = footers.even.or(earlier.footers.even);
-            }
-            pb.footer_tops = [
-                footer_top_for(&mut ctx, sect, footers.default),
-                footer_top_for(&mut ctx, sect, footers.even.or(footers.default)),
-                footer_top_for(&mut ctx, sect, footers.first),
+            let footers = shown_set(&sections, si, |s| s.footers);
+            let shown = [
+                (headers.default, footers.default),
+                (headers.even.or(headers.default), footers.even.or(footers.default)),
+                (headers.first, footers.first),
             ];
+            pb.footer_tops = shown.map(|(_, footer)| footer_top_for(&mut ctx, sect, footer));
+            for (kind, (header, footer)) in shown.into_iter().enumerate() {
+                let (even, foot) = (kind == 1, pb.footer_tops[kind]);
+                pb.page_areas[kind] = story_areas(&mut ctx, sect, header, sect.header, even);
+                pb.page_areas[kind].extend(story_areas(&mut ctx, sect, footer, foot, even));
+            }
         }
         pb.section_start = true;
         let restart = sect.page_number_start;
@@ -2290,6 +2355,46 @@ fn start_of(sections: &[(usize, &SectionProps)], si: usize) -> SectionStart {
     if sect.start == SectionStart::Continuous && another { SectionStart::NextPage } else { sect.start }
 }
 
+/// The headers or footers (`set`) the pages of section `si` show: its own, and those of earlier sections
+/// where it has none.
+fn shown_set(
+    sections: &[(usize, &SectionProps)],
+    si: usize,
+    set: impl Fn(&SectionProps) -> kition_doc_doc::section::HeaderSet,
+) -> kition_doc_doc::section::HeaderSet {
+    let mut shown = kition_doc_doc::section::HeaderSet::default();
+    for (_, section) in sections.get(..=si).into_iter().flatten().rev() {
+        let own = set(section);
+        shown.default = shown.default.or(own.default);
+        shown.first = shown.first.or(own.first);
+        shown.even = shown.even.or(own.even);
+        if shown.default.is_some() && shown.first.is_some() && shown.even.is_some() {
+            break;
+        }
+    }
+    shown
+}
+
+/// What the body of a page keeps clear of around the floating objects and tables of a header or footer
+/// whose text starts at `top`.
+fn story_areas(ctx: &mut Ctx, sect: &SectionProps, story: Option<u32>, top: f32, even: bool) -> Vec<(Rect, para::Clear)> {
+    let Some((id, part)) = story.and_then(|id| ctx.doc.parts.get(&id).map(|part| (id, part))) else { return Vec::new() };
+    let floats = part.blocks.iter().any(|block| match &**block {
+        Block::Para(p) => p.objects.iter().any(|o| floating(o).is_some()),
+        Block::Table(t) => t.props.float.is_some(),
+    });
+    if !floats {
+        return Vec::new();
+    }
+    let blocks = part.blocks.clone();
+    let origin = (sect.margin_left + sect.gutter, top);
+    let (counters, eq_count) = (ctx.counters.clone(), ctx.eq_count);
+    let frame = PageFrame { sect, origin, even };
+    let laid = off_grid(ctx, |ctx| layout_box(ctx, StoryRef::Part(id), &blocks, &[], sect.text_width(), None, 0, Some(frame)));
+    (ctx.counters, ctx.eq_count) = (counters, eq_count);
+    laid.areas.into_iter().map(|(r, clear)| (Rect::new(r.x + origin.0, r.y + origin.1, r.w, r.h), clear)).collect()
+}
+
 /// Where body text starts: the top margin, or below the header if it's taller.
 fn body_top_for(ctx: &mut Ctx, sect: &SectionProps, header: Option<u32>) -> f32 {
     let Some(id) = header else { return sect.margin_top };
@@ -2343,27 +2448,38 @@ fn measure_box(ctx: &mut Ctx, story: StoryRef, blocks: &Blocks, width: f32, dept
     laid
 }
 
+/// The way the text of an art text shape is bent to fill it.
+fn warped(o: &InlineObject) -> Option<&kition_doc_doc::drawing::Geom> {
+    let InlineObject::Shape { warp: Some(warp), .. } = o else { return None };
+    warp.preset_name().is_some_and(kition_office_core::warp::is_warp).then_some(warp)
+}
+
 /// The size (`w` × `h`) a floating object is placed at: its own, or for a text box that fits its
 /// text: unwrapped (`wrap="none"` with `a:spAutoFit`), its widest line and its
 /// text's height within its margins; wrapped (`a:spAutoFit` alone), its own width and its text's
-/// height.
+/// height. Art text that isn't wrapped fills a shape as wide as its widest line, whatever width the
+/// shape was given.
 fn placed_size(ctx: &mut Ctx, o: &InlineObject, w: f32, h: f32, depth: usize) -> (f32, f32) {
     let InlineObject::Shape { story: Some(id), text: Some(_), .. } = o else { return (w, h) };
     let frame = text_frame(o);
-    let Some(blocks) = ctx.doc.parts.get(id).filter(|p| frame.resize && p.kind == kition_doc_doc::PartKind::TextBox).map(|p| p.blocks.clone()) else {
+    let art = !frame.wrap && warped(o).is_some() && !matches!(o, InlineObject::Shape { vml: Some(_), .. });
+    let Some(blocks) =
+        ctx.doc.parts.get(id).filter(|p| (frame.resize || art) && p.kind == kition_doc_doc::PartKind::TextBox).map(|p| p.blocks.clone())
+    else {
         return (w, h);
     };
     if !ctx.boxes.enter(*id) {
         return (w, h);
     }
     let [il, it, ir, ib] = frame.insets;
-    let size = if frame.fit() {
+    let size = if !frame.wrap {
         // Laid out unwrapped: wide enough for any line.
         let laid = measure_box(ctx, StoryRef::Part(*id), &blocks, MAX_FIT_WIDTH, depth + 1);
+        let along = widest_line(&laid.items) + FIT_SLACK;
         if frame.turn().is_turned() {
-            (laid.height + il + ir, widest_line(&laid.items) + it + ib + FIT_SLACK)
+            (if frame.resize { laid.height + il + ir } else { w }, along + it + ib)
         } else {
-            (widest_line(&laid.items) + il + ir + FIT_SLACK, laid.height + it + ib)
+            (along + il + ir, if frame.resize { laid.height + it + ib } else { h })
         }
     } else if frame.turn().is_turned() {
         let laid = measure_box(ctx, StoryRef::Part(*id), &blocks, (h - it - ib).max(12.0), depth + 1);
@@ -2387,7 +2503,7 @@ fn rel_width(float: &Float, sect: Option<&SectionProps>, w: f32) -> f32 {
         _ => s.text_width(),
     };
     let width = area * rel.share;
-    if width.is_finite() && width > 0.0 { width.clamp(1.0, 4000.0) } else { w }
+    if width.is_finite() && width > 0.0 { width.clamp(1.0, MAX_OBJECT) } else { w }
 }
 
 /// The width of the widest laid-out line in `items`: its indent and its letters, wherever its
@@ -2420,7 +2536,7 @@ fn floating(o: &InlineObject) -> Option<(f32, f32, &Float)> {
 /// `ys` is the anchor paragraph's top above its space before and its first line's top: an
 /// offset from the paragraph is measured from the former, wherever the spacing puts the text.
 fn float_rect(frame: Option<PageFrame>, col: (f32, f32), ys: (f32, f32), w: f32, h: f32, float: &Float) -> Rect {
-    let (w, h) = (w.clamp(1.0, 4000.0), h.clamp(1.0, 4000.0));
+    let (w, h) = (w.clamp(1.0, MAX_OBJECT), h.clamp(1.0, MAX_OBJECT));
     // Each axis: the reference area's start and extent, in page coordinates.
     let even = frame.is_some_and(|f| f.even);
     let page_x = |s: &SectionProps| {
@@ -2453,15 +2569,14 @@ fn float_rect(frame: Option<PageFrame>, col: (f32, f32), ys: (f32, f32), w: f32,
         Some(FloatAlign::Outside) if even => Some(FloatAlign::Start),
         other => other,
     };
-    // An object turned onto its side (from 45 to 135 degrees, either way) is aligned by the frame it
-    // stands in then, its width and height exchanged about its centre; an offset is its own frame's.
-    let side = float.spin().deg.rem_euclid(180.0);
-    let (across, down) = if (45.0..135.0).contains(&side) { ((h - w) / 2.0, (w - h) / 2.0) } else { (0.0, 0.0) };
-    let aligned = |area: (f32, f32), offset: f32, size: f32, grown: f32, align: Option<FloatAlign>| match align {
-        Some(_) => align_in(area, offset, size + grown * 2.0, mirrored(align)) + grown,
+    // An object is aligned with the room it takes past its frame: that of a turned one, and that for
+    // its effects. An offset is its own frame's.
+    let [left, above, right, below] = float.room(w, h);
+    let aligned = |area: (f32, f32), offset: f32, size: f32, (before, after): (f32, f32), align: Option<FloatAlign>| match align {
+        Some(_) => align_in(area, offset, before + size + after, mirrored(align)) + before,
         None => align_in(area, offset, size, None),
     };
-    let mut y = aligned(vy, float.y, h, down, float.v_align);
+    let mut y = aligned(vy, float.y, h, (above, below), float.v_align);
     // An object text wraps around, positioned from its paragraph or line, that would end below
     // the page is moved up to end at the page's bottom edge, when it fits on a page; one text
     // doesn't wrap around stays where it is put, past the page if so.
@@ -2472,7 +2587,7 @@ fn float_rect(frame: Option<PageFrame>, col: (f32, f32), ys: (f32, f32), w: f32,
     {
         y = y.min(f.sect.page_height - f.origin.1 - h);
     }
-    Rect::new(aligned(hx, float.x, w, across, float.h_align), y, w, h)
+    Rect::new(aligned(hx, float.x, w, (left, right), float.h_align), y, w, h)
 }
 
 /// Where an object of `size` starts on one axis of `area` (start, extent): at `offset` from the
@@ -2536,14 +2651,51 @@ fn wrap_areas(r: Rect, float: &Float) -> Vec<(Rect, para::Clear)> {
 /// Height of the slices a wrap polygon is cut into (see [`wrap_areas`]), points.
 const POLYGON_SLICE: f32 = 0.5;
 
-/// `r` moved down below the objects in `apart` (other than `key`'s own) it overlaps.
-fn below_apart(mut r: Rect, apart: &[((usize, usize), Rect)], key: (usize, usize)) -> Rect {
-    for _ in 0..64 {
-        let overlap = |o: &Rect| o.x < r.right() - 0.01 && r.x < o.right() - 0.01 && o.y < r.bottom() - 0.01 && r.y < o.bottom() - 0.01;
-        let Some(bottom) = apart.iter().filter(|(k, o)| *k != key && overlap(o)).map(|(_, o)| o.bottom()).reduce(f32::max) else { break };
-        r.y = bottom;
+/// The floating objects placed on a page, each by its paragraph and place in it.
+#[derive(Clone, Default)]
+struct Apart {
+    /// Those that may not overlap another.
+    kept: BTreeMap<(usize, usize), Rect>,
+    free: BTreeMap<(usize, usize), Rect>,
+}
+
+impl Apart {
+    fn clear(&mut self) {
+        self.kept.clear();
+        self.free.clear();
     }
-    r
+
+    fn put(&mut self, key: (usize, usize), r: Rect, kept: bool) {
+        let (own, other) = if kept { (&mut self.kept, &mut self.free) } else { (&mut self.free, &mut self.kept) };
+        own.insert(key, r);
+        other.remove(&key);
+    }
+
+    /// `r` moved off the objects it may not overlap (other than `key`'s own): every one when it may not
+    /// overlap another itself (`kept`), else those that may not. To the right of them while it ends at or
+    /// before `right`, else below them.
+    fn clear_of(&self, mut r: Rect, kept: bool, key: (usize, usize), right: f32) -> Rect {
+        let on = |r: &Rect, o: &Rect| o.x < r.right() - 0.01 && r.x < o.right() - 0.01 && o.y < r.bottom() - 0.01 && r.y < o.bottom() - 0.01;
+        let others = || self.kept.iter().chain(self.free.iter().filter(|_| kept)).filter(|(k, _)| **k != key).map(|(_, o)| o);
+        if !kept && self.kept.is_empty() {
+            return r;
+        }
+        for _ in 0..64 {
+            let mut beside = r;
+            while let Some(o) = others().find(|o| on(&beside, o)) {
+                beside.x = o.right();
+                if beside.right() > right + 0.01 {
+                    break;
+                }
+            }
+            if !others().any(|o| on(&beside, o)) && (beside.x == r.x || beside.right() <= right + 0.01) {
+                return beside;
+            }
+            let Some(bottom) = others().filter(|o| on(&r, o)).map(|o| o.bottom()).reduce(f32::min) else { break };
+            r.y = bottom;
+        }
+        r
+    }
 }
 
 /// The box around wrap areas, and how text keeps clear of it.
@@ -2721,8 +2873,9 @@ fn anchor_floats(
             // Where it was put first, when it reached back into an earlier column of
             // this page (see `layout`).
             let pinned = pb.seeds.get(&(block, oi)).filter(|s| s.0 + 1 == pb.pages.len()).map(|s| s.1);
-            // One that may not overlap others moves down below those it would.
-            let apart = |r: Rect| if float.keep_apart { below_apart(r, &pb.apart, (block, oi)) } else { r };
+            // One that may not overlap others moves beside or below those it would.
+            let text_right = pb.sect.page_width - pb.sect.margin_right - frame.origin.0;
+            let apart = |r: Rect| pb.apart.clear_of(r, float.keep_apart, (block, oi), text_right);
             let natural = apart(float_rect(Some(frame), (col_x, width), (top, y0), w, h, float));
             let beside = aside.as_ref().map(|(pl, rel)| (para::pushed_aside(pl, rel, oi, width), frame));
             let r = pinned.or_else(|| Some(apart(beside_line(natural, beside?, float)))).unwrap_or(natural);
@@ -2732,10 +2885,7 @@ fn anchor_floats(
                 pb.pin_shift.insert((block, oi), Point::new(r.x - natural.x, r.y - natural.y));
             }
             rects.insert(oi, r);
-            if float.keep_apart {
-                pb.apart.retain(|(key, _)| *key != (block, oi));
-                pb.apart.push(((block, oi), r));
-            }
+            pb.apart.put((block, oi), r, float.keep_apart);
             pb.excl.extend(wrap_areas(r, float));
         }
     }
@@ -2939,12 +3089,13 @@ fn place_objects(
                     VerticalAlign::Center => spare / 2.0,
                     VerticalAlign::Bottom => spare,
                 };
-                let warp = match obj {
-                    InlineObject::Shape { warp: Some(w), .. } if w.preset_name().is_some_and(kition_office_core::warp::is_warp) => {
-                        Some(Placed::Warp { rect: margins, warp: w.clone(), items: fitted.len(), spin: float.spin(), lines: keeps_line_room(obj) })
-                    }
-                    _ => None,
-                };
+                let warp = warped(obj).map(|w| Placed::Warp {
+                    rect: margins,
+                    warp: w.clone(),
+                    items: fitted.len(),
+                    spin: float.spin(),
+                    lines: keeps_line_room(obj),
+                });
                 // Only a box whose last line runs past it gets a clip.
                 let clip = warp.is_none()
                     && fitted.iter().any(|it| match it {
@@ -3062,13 +3213,18 @@ fn note_reach_back(
     (pages, col): (usize, usize),
     (col_x, top): (f32, f32),
 ) {
-    let placed: Vec<(usize, Rect, Option<(Rect, para::Clear)>)> = (p.objects.iter().enumerate())
-        .filter_map(|(oi, o)| {
-            let (_, _, float) = floating(o)?;
-            let rect = *rects.get(&oi)?;
-            Some((oi, rect, wrap_bounds(&wrap_areas(rect, float))))
-        })
-        .collect();
+    pb.standing.retain(|key, _| key.0 != block);
+    let mut placed: Vec<(usize, Rect, Option<(Rect, para::Clear)>)> = Vec::new();
+    for (oi, o) in p.objects.iter().enumerate() {
+        let (Some((_, _, float)), Some(rect)) = (floating(o), rects.get(&oi)) else { continue };
+        let areas = wrap_areas(*rect, float);
+        let bounds = wrap_bounds(&areas);
+        placed.push((oi, *rect, bounds));
+        if pages > 0 && bounds.is_some() {
+            // Text above an outline does not know it: only the object keeps its place.
+            pb.standing.insert((block, oi), (pages - 1, *rect, bounds.filter(|_| areas.len() == 1)));
+        }
+    }
     let back = |area: &Rect| (col > 0 && area.x < col_x - 0.5) || area.y < top - 0.5;
     // One that reaches back keeps the paragraph's other objects where they are too.
     let reaches = pages > 0 && placed.iter().any(|(_, _, area)| area.as_ref().is_some_and(|(area, _)| back(area)));
@@ -3176,13 +3332,27 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         anchor_at = (pb.pages.len(), pb.col);
         note_reach_back(pb, p, block, &float_rects, anchor_at, (anchor_col.0, anchor_y.0));
     }
+    // One line that objects push down to the foot of the page, where the space after it has no room,
+    // keeps the space after the paragraph before clear of them too: it may have none left either.
+    let gap = previous.as_ref().filter(|_| !at_top && !moved && !pb.web).map_or(0.0, |(_, _, space)| (space + before.min(0.0)).max(0.0));
+    let pushed = |line: &para::Line| line.top > 0.01 && pb.y + line.top + line.height + after > pb.foot() + 0.01;
+    if gap > 0.0 && pl.lines.len() == 1 && pl.lines.first().is_some_and(pushed) {
+        let mut rel = std::mem::take(&mut pb.para_excl);
+        rel.iter_mut().for_each(|area| area.above += gap);
+        ctx.margins = Some(pb.margins());
+        pl = ctx.para_labelled(p, ctx.line_width(p, pb.col_w()), None, &rel, label.clone());
+        ctx.margins = None;
+        pb.para_excl = rel;
+    }
     // The room above its first line that its shading covers.
     let mut above = pb.y - top;
     let shaded_after = shaded_after(ctx.doc, p, &pl, neighbors.1, room.bottom + after);
     let mut n = pl.lines.len();
     let mut l0 = 0;
-    // How wide the paragraph was laid out, and the lines still to place.
+    // How wide the paragraph was laid out, its lines from some on as wide as other columns, and the
+    // lines still to place.
     let (mut base_width, mut laid_width) = (anchor_col.1, anchor_col.1);
+    let mut widths = Vec::new();
     while l0 < n {
         // Leading spacing does not occupy an otherwise empty column. An oversized
         // first line must overflow here instead of manufacturing a blank page.
@@ -3289,6 +3459,7 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
                     note_reach_back(pb, p, block, &float_rects, anchor_at, (anchor_col.0, anchor_y.0));
                     n = pl.lines.len();
                     (base_width, laid_width) = (pb.col_w(), pb.col_w());
+                    widths.clear();
                 }
                 continue;
             }
@@ -3400,9 +3571,9 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         // The rest runs as wide as the column it continues in (unequal columns).
         if l0 < n && (pb.col_w() - laid_width).abs() > 0.01 {
             let rel = std::mem::take(&mut pb.para_excl);
-            let widen = Some((l0, ctx.line_width(p, pb.col_w())));
+            widths.push((l0, ctx.line_width(p, pb.col_w())));
             ctx.margins = Some(pb.margins());
-            pl = ctx.para_widened(p, ctx.line_width(p, base_width), None, &rel, label.clone(), widen);
+            pl = ctx.para_of_widths(p, ctx.line_width(p, base_width), None, &rel, label.clone(), &widths);
             ctx.margins = None;
             pb.para_excl = rel;
             laid_width = pb.col_w();
@@ -3735,20 +3906,7 @@ fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(usize, &Secti
         }
         // The document grid holds body text only.
         (ctx.grid_pitch, ctx.char_grid) = (None, None);
-        // Inherit header/footer references from earlier sections ("link to previous").
-        let pick = |get: &dyn Fn(&SectionProps) -> kition_doc_doc::section::HeaderSet| -> Option<u32> {
-            let mut set = get(sect);
-            for k in (0..page.section).rev() {
-                if set.default.is_some() && set.first.is_some() && set.even.is_some() {
-                    break;
-                }
-                if let Some((_, s)) = sections.get(k) {
-                    let o = get(s);
-                    set.default = set.default.or(o.default);
-                    set.first = set.first.or(o.first);
-                    set.even = set.even.or(o.even);
-                }
-            }
+        let pick = |set: kition_doc_doc::section::HeaderSet| -> Option<u32> {
             if sect.title_page && first_of_section.contains(&i) {
                 return set.first;
             }
@@ -3757,8 +3915,8 @@ fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(usize, &Secti
             }
             set.default
         };
-        let hid = pick(&|s: &SectionProps| s.headers);
-        let fid = pick(&|s: &SectionProps| s.footers);
+        let hid = pick(shown_set(sections, page.section, |s| s.headers));
+        let fid = pick(shown_set(sections, page.section, |s| s.footers));
         ctx.fields.page = page.number;
         ctx.fields.page_format = sect.page_number_format;
         ctx.fields.pages = total;
@@ -3826,6 +3984,8 @@ mod tests_bidi;
 #[cfg(test)]
 mod tests_box_margins;
 #[cfg(test)]
+mod tests_camera;
+#[cfg(test)]
 mod tests_cell_borders;
 #[cfg(test)]
 mod tests_cell_spacing;
@@ -3887,5 +4047,7 @@ mod tests_reaching_floats;
 mod tests_see_through_text;
 #[cfg(test)]
 mod tests_shown;
+#[cfg(test)]
+mod tests_tab_breaks;
 #[cfg(test)]
 mod tests_table_columns;

@@ -33,7 +33,7 @@ use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::{Document, Path as DocPath, Rgb, StoryRef};
 use kition_doc_fonts::FaceRef;
 use kition_doc_geom::Rect;
-use kition_doc_layout::display::{DisplayOptions, Draw, Stroke as LineStyle, change_bars, together, with_comment_spans};
+use kition_doc_layout::display::{DisplayOptions, Draw, Pen, Stroke as LineStyle, change_bars, together, with_comment_spans};
 use kition_doc_layout::{DocLayout, LayoutCache, LayoutOptions, Page, Placed, layout};
 use kition_doc_metafile::{Picture, PlacedItem};
 use krilla::action::{Action, LinkAction};
@@ -294,6 +294,30 @@ fn norm(v: f32) -> NormalizedF32 {
     NormalizedF32::new(if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 }).unwrap_or(NormalizedF32::ONE)
 }
 
+/// The stroke of an outline `width` points wide in `ink`, drawn with `pen`.
+fn pen_stroke(pen: &Pen, ink: Rgb, width: f32) -> Stroke {
+    Stroke {
+        paint: match pen.gradient() {
+            Some(g) => gradient_paint(&g.gradient, &g.rect),
+            None => rgb::Color::new(ink.0, ink.1, ink.2).into(),
+        },
+        width,
+        miter_limit: pen.miter_limit as f32,
+        line_cap: match pen.cap {
+            kurbo::Cap::Butt => LineCap::Butt,
+            kurbo::Cap::Round => LineCap::Round,
+            kurbo::Cap::Square => LineCap::Square,
+        },
+        line_join: match pen.join {
+            kurbo::Join::Bevel => LineJoin::Bevel,
+            kurbo::Join::Miter => LineJoin::Miter,
+            kurbo::Join::Round => LineJoin::Round,
+        },
+        opacity: if pen.gradient().is_some() { norm(1.0) } else { norm(pen.alpha) },
+        dash: (!pen.dashes.is_empty()).then(|| StrokeDash { array: pen.dashes.iter().map(|d| *d as f32 * width).collect(), offset: 0.0 }),
+    }
+}
+
 /// A shape's gradient over its box, as the rasteriser paints it: linear along its angle across
 /// the box, or radial from the centre to the corners.
 fn gradient_paint(g: &Gradient, r: &Rect) -> krilla::paint::Paint {
@@ -363,25 +387,25 @@ fn rect_path(r: &Rect) -> Option<Path> {
     pb.finish()
 }
 
-/// `r` grown by `g` points on every side and moved by (`dx`, `dy`).
-fn grown(r: &Rect, g: f32, dx: f32, dy: f32) -> Rect {
-    Rect { x: r.x - g + dx, y: r.y - g + dy, w: r.w + 2.0 * g, h: r.h + 2.0 * g }
+/// `r` grown by `x` points at its left and right and by `y` points above and below.
+fn grown(r: &Rect, x: f32, y: f32) -> Rect {
+    Rect { x: r.x - x, y: r.y - y, w: r.w + 2.0 * x, h: r.h + 2.0 * y }
 }
 
 /// A shape's shadow and glow, behind it: bands of its silhouette (the same approximation of a
 /// blur as the raster renderer, see [`kition_doc_doc::effects::bands`]).
 fn shape_effects(s: &mut Surface, geometry: &Geom, rect: &Rect, fx: &Effects, filled: bool, stroked: bool, sw: f32) {
     let sw = if sw.is_finite() { sw.clamp(0.25, 200.0) } else { 0.75 };
-    let silhouette = |s: &mut Surface, c: Rgb, a: f32, g: f32, dx: f32, dy: f32| {
+    let silhouette = |s: &mut Surface, c: Rgb, a: f32, g: f32, (gx, gy): (f32, f32)| {
         if filled {
-            let grow = g + if stroked { sw / 2.0 } else { 0.0 };
-            if let Some(p) = shape_path(geometry, &grown(rect, grow, dx, dy)) {
+            let rim = if stroked { sw / 2.0 } else { 0.0 };
+            if let Some(p) = shape_path(geometry, &grown(rect, rim + g * gx, rim + g * gy)) {
                 s.set_stroke(None);
                 s.set_fill(Some(fill(c, a)));
                 s.draw_path(&p);
             }
         } else if sw + 2.0 * g > 0.05
-            && let Some(p) = shape_path(geometry, &grown(rect, 0.0, dx, dy))
+            && let Some(p) = shape_path(geometry, rect)
         {
             s.set_fill(None);
             s.set_stroke(Some(Stroke { paint: rgb::Color::new(c.0, c.1, c.2).into(), width: sw + 2.0 * g, opacity: norm(a), ..Default::default() }));
@@ -389,15 +413,19 @@ fn shape_effects(s: &mut Surface, geometry: &Geom, rect: &Rect, fx: &Effects, fi
         }
     };
     if let Some(sh) = &fx.shadow {
-        let (dx, dy) = kition_doc_doc::effects::shadow_offset(sh);
-        let blur = sh.blur as f32;
-        for (g, a) in kition_doc_doc::effects::bands(-blur / 2.0, blur / 2.0, kition_doc_doc::effects::opacity(&sh.color)) {
-            silhouette(s, rgb_of(&sh.color), a, g, dx, dy);
+        let (place, bands, (gx, gy)) = kition_doc_layout::display::shadow_look(sh, *rect, filled);
+        let [a, b, c, d, e, f] = place.as_coeffs().map(|v| v as f32);
+        if [a, b, c, d, e, f].iter().all(|v| ok(*v)) {
+            s.push_transform(&Transform::from_row(a, b, c, d, e, f));
+            for (g, a) in bands {
+                silhouette(s, rgb_of(&sh.color), a, g, (gx as f32, gy as f32));
+            }
+            s.pop();
         }
     }
     if let Some(gl) = &fx.glow {
         for (g, a) in kition_doc_doc::effects::bands(0.0, gl.size as f32, kition_doc_doc::effects::opacity(&gl.color)) {
-            silhouette(s, rgb_of(&gl.color), a, g, 0.0, 0.0);
+            silhouette(s, rgb_of(&gl.color), a, g, (1.0, 1.0));
         }
     }
     s.set_fill(None);
@@ -411,8 +439,7 @@ fn has_room(geometry: &Geom, r: &Rect) -> bool {
     ok(r.x) && ok(r.y) && ok(r.w) && ok(r.h) && (!flat || kition_doc_doc::drawing::is_line(geometry))
 }
 
-/// The parts of a shape in a rectangle (same geometry as the raster renderer: the shared preset
-/// catalog).
+/// The parts of a shape in a rectangle (same geometry as the raster renderer).
 fn shape_parts(geometry: &Geom, r: &Rect) -> Vec<SubPath> {
     if !has_room(geometry, r) {
         return Vec::new();
@@ -420,7 +447,7 @@ fn shape_parts(geometry: &Geom, r: &Rect) -> Vec<SubPath> {
     outline::shape_parts(geometry, f64::from(r.x), f64::from(r.y), f64::from(r.w), f64::from(r.h))
 }
 
-/// Outline of a shape in a rectangle: all its parts, or custom paths' frame.
+/// Outline of a shape in a rectangle: all its parts, or the rectangle where it has none.
 fn shape_path(geometry: &Geom, r: &Rect) -> Option<Path> {
     if !has_room(geometry, r) {
         return None;
@@ -828,7 +855,19 @@ impl Exporter<'_> {
                 if kition_doc_doc::effects::drawn(&fx) {
                     shape_effects(s, geometry, rect, &fx, true, line.is_some(), line_width);
                 }
-                self.picture(s, rect, media, crop, *alpha, adjust, geometry);
+                match fx.soft_edge {
+                    // Soft edges: the picture fades out toward its outline, drawn in bands that each
+                    // keep less of its edge.
+                    Some(rad) => {
+                        for (g, a) in kition_doc_doc::effects::soft_edge_bands((rect.w, rect.h), rad as f32) {
+                            let Some(inside) = shape_path(geometry, &grown(rect, g, g)) else { continue };
+                            s.push_clip_path(&inside, &FillRule::NonZero);
+                            self.picture(s, rect, media, crop, *alpha * a, adjust, geometry);
+                            s.pop();
+                        }
+                    }
+                    None => self.picture(s, rect, media, crop, *alpha, adjust, geometry),
+                }
                 if let Some((c, _)) = line
                     && let Some(p) = shape_path(geometry, rect)
                 {
@@ -843,7 +882,7 @@ impl Exporter<'_> {
                     s.set_stroke(None);
                 }
             }
-            Draw::Path { segs, fill: f, fill_alpha, gradient, stroke, stroke_width, stroke_alpha } => {
+            Draw::Path { segs, fill: f, fill_alpha, gradient, stroke, stroke_width, pen } => {
                 let mut pb = PathBuilder::new();
                 append_path(&mut pb, &kition_doc_layout::display::seg_path(segs));
                 let Some(p) = pb.finish() else { return };
@@ -851,13 +890,9 @@ impl Exporter<'_> {
                     Some(g) => s.set_fill(Some(Fill { paint: gradient_paint(&g.gradient, &g.rect), opacity: norm(1.0), rule: FillRule::NonZero })),
                     None => s.set_fill(f.map(|c| fill(c, *fill_alpha))),
                 }
-                s.set_stroke(stroke.map(|c| Stroke {
-                    paint: rgb::Color::new(c.0, c.1, c.2).into(),
-                    opacity: norm(*stroke_alpha),
-                    // Width 0 (or none) is a hairline.
-                    width: if stroke_width.is_finite() && *stroke_width > 0.0 { stroke_width.clamp(0.25, 200.0) } else { 0.75 },
-                    ..Default::default()
-                }));
+                // Width 0 (or none) is a hairline.
+                let width = if stroke_width.is_finite() && *stroke_width > 0.0 { stroke_width.clamp(0.1, 200.0) } else { 0.75 };
+                s.set_stroke(stroke.map(|c| pen_stroke(pen, c, width)));
                 if f.is_some() || gradient.is_some() || stroke.is_some() {
                     s.draw_path(&p);
                 }
@@ -894,7 +929,7 @@ impl Exporter<'_> {
                 s.draw_path(&p);
                 s.set_stroke(None);
             }
-            Draw::Shape { rect, geometry, fill: f, fill_alpha, stroke, stroke_width, effects, gradient, dash, ends } => {
+            Draw::Shape { rect, geometry, fill: f, fill_alpha, stroke, stroke_width, effects, gradient, pen, ends } => {
                 let parts = shape_parts(geometry, rect);
                 let can_fill = parts.iter().any(|p| p.fill != FillMode::None);
                 let fx = kition_doc_doc::effects::sanitized(effects);
@@ -903,10 +938,9 @@ impl Exporter<'_> {
                 }
                 // Soft edges: the fill fades out toward the outline (which fades with it).
                 if let (Some(rad), Some(c), true) = (fx.soft_edge, f, can_fill) {
-                    let rad = (rad as f32).min(rect.w.min(rect.h) / 2.0).max(0.0);
                     s.set_stroke(None);
-                    for (g, a) in kition_doc_doc::effects::bands(-rad, 0.0, 1.0) {
-                        if let Some(p) = shape_path(geometry, &grown(rect, g, 0.0, 0.0)) {
+                    for (g, a) in kition_doc_doc::effects::soft_edge_bands((rect.w, rect.h), rad as f32) {
+                        if let Some(p) = shape_path(geometry, &grown(rect, g, g)) {
                             s.set_fill(Some(fill(*c, a * *fill_alpha)));
                             s.draw_path(&p);
                         }
@@ -932,14 +966,8 @@ impl Exporter<'_> {
                 s.set_fill(None);
                 let Some(c) = stroke else { return };
                 let width = if stroke_width.is_finite() { stroke_width.clamp(0.25, 200.0) } else { 0.75 };
-                let pen = Stroke {
-                    paint: rgb::Color::new(c.0, c.1, c.2).into(),
-                    width,
-                    // A dashed outline: its preset's dashes and gaps, in multiples of its width.
-                    dash: dash.as_ref().map(|d| StrokeDash { array: d.pattern().iter().map(|v| *v as f32 * width).collect(), offset: 0.0 }),
-                    line_cap: if dash.is_some() { LineCap::Butt } else { LineCap::default() },
-                    ..Default::default()
-                };
+                let alpha = pen.alpha;
+                let pen = pen_stroke(pen, *c, width);
                 for part in parts.iter().filter(|p| p.stroke) {
                     let (line, heads) = with_ends(&part.path, f64::from(width), ends[0], ends[1]);
                     if let Some(p) = bez_to_pdf(&line) {
@@ -948,7 +976,7 @@ impl Exporter<'_> {
                         s.set_stroke(None);
                     }
                     for head in heads.iter().filter_map(bez_to_pdf) {
-                        s.set_fill(Some(fill(*c, 1.0)));
+                        s.set_fill(Some(fill(*c, alpha)));
                         s.draw_path(&head);
                         s.set_fill(None);
                     }
@@ -976,6 +1004,23 @@ impl Exporter<'_> {
                     self.draw(s, it);
                 }
                 s.pop();
+            }
+            Draw::Seen { pieces, items } => {
+                for piece in pieces.iter().filter(|piece| piece.place.iter().all(|v| ok(*v))) {
+                    let [a, b, c, d, e, f] = piece.place;
+                    let clip = piece.clip.as_ref().and_then(rect_path);
+                    s.push_transform(&Transform::from_row(a, b, c, d, e, f));
+                    if let Some(clip) = &clip {
+                        s.push_clip_path(clip, &FillRule::NonZero);
+                    }
+                    for it in items {
+                        self.draw(s, it);
+                    }
+                    if clip.is_some() {
+                        s.pop();
+                    }
+                    s.pop();
+                }
             }
             Draw::Clipped { rect, items } => {
                 let Some(clip) = rect_path(rect) else { return };

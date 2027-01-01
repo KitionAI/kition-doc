@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-turned-inline-room
+feature: doc.layout.paragraph-spacing
+intent: >-
+  A picture or shape turned in the text takes its frame as it lies, or on its side from 45
+  degrees, where its file gives no room past it, and its turned bounds where the file gives the
+  room for them; each is saved as it was read.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_picture_lines.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_turned_object_takes_its_bounds_or_its_frame_upright_or_on_its_side }
+  - cargo-test: { package: kition-doc-docx, test: fixtures, filter: a_turned_picture_takes_the_room_its_file_gives }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

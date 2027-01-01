@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-placed-object-stays
+feature: doc.layout.float-position
+intent: >-
+  An object that text goes around stays where it was placed when an object of a later paragraph
+  reaches up over the text before it: only the text moves. An object that no text goes around moves
+  with its paragraph.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_reaching_floats.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: an_object_placed_already_stays_where_a_later_one_moves_its_text }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

@@ -59,6 +59,12 @@ fn text_spans(draws: &[Draw], m: [f32; 6], spans: &mut Vec<serde_json::Value>) {
                 }
             }
             Draw::Clipped { items, .. } => text_spans(items, m, spans),
+            // The text of a turned picture, as its middle shows it.
+            Draw::Seen { pieces, items } => {
+                if let Some(piece) = pieces.get(pieces.len() / 2) {
+                    text_spans(items, then(m, piece.place), spans);
+                }
+            }
             _ => {}
         }
     }

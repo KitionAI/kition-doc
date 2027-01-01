@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-tab-goes-with-its-word
+feature: doc.layout.line-break-opportunities
+intent: >-
+  A tab goes to the next line with the text that does not fit after it, and its leader with it.
+  Where the text does not fit after the tab there either, the tab has a line of its own and the
+  text goes below it; a word wider than a line is cut after its tab.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_tab_breaks.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: tests_tab_breaks }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

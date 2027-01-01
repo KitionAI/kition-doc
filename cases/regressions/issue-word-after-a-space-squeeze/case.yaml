@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-word-after-a-space-squeeze
+feature: doc.layout.punctuation-compression
+intent: >-
+  A word or a character after a space stays on its line when what all the full-width marks and the gaps
+  beside Latin text give up makes room for it, unless the space itself starts past the edge.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_compression.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_word_after_a_space_takes_back_what_all_marks_and_gaps_give }
+  - cargo-test: { package: kition-doc-layout, filter: text_whose_space_starts_past_the_edge_goes_to_the_next_line }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 60
+since: "2027-01-01"

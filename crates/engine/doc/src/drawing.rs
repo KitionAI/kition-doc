@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 pub use kition_office_core::ink::{InkStroke, InkTool};
 pub use kition_office_core::stored::{
-    Crop, CustomPath, Dash, DashPreset, Effects, Fill, Geom, Glow, Gradient, GradientPath, GradientStop, Line, LineEnd, LineEndKind, LineEndSize,
-    NO_CROP, PatternFill, PictureAdjust, Shadow, quant,
+    Crop, CustomPath, Dash, DashPreset, Effects, Fill, Geom, Glow, Gradient, GradientPath, GradientStop, Line, LineCap, LineEnd, LineEndKind,
+    LineEndSize, NO_CROP, PatternFill, PictureAdjust, Shadow, quant,
 };
 
 use crate::color::{Color, ColorBase, Palette};

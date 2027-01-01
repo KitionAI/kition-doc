@@ -77,6 +77,17 @@ fn a_line_has_room_for_its_marks() {
     }
 }
 
+/// The height of a line of `parts` (the kind of mark and the size of each) on a grid of 20 points.
+fn gridded(parts: &[(&str, f32)]) -> f32 {
+    let mut doc = document(Default::default(), true);
+    let mut paragraph = Paragraph::with_text("a", marked(parts[0].0, parts[0].1));
+    for (kind, size) in &parts[1..] {
+        paragraph.append(Paragraph::with_text("b", marked(kind, *size)));
+    }
+    doc.body = vec![kition_doc_doc::para_block(paragraph)];
+    first_line(&doc).0
+}
+
 #[test]
 fn on_a_line_grid_the_marks_of_text_of_the_usual_size_add_to_its_rows() {
     // 12 point text takes a row of 20 points, its marks 3.9 more.

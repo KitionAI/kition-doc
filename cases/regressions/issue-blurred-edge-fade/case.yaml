@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-blurred-edge-fade
+feature: doc.drawing.picture-shape
+intent: >-
+  Soft edges and blurred shadows fade as a blur does, soft edges inside the outline and shadows on both sides
+  of it, and a shadow is as large as its scale says while its blur stays as wide.
+layer: gate
+source: { kind: synthetic, from: crates/engine/doc/src/effects.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-doc, filter: soft_edges_and_blurred_shadows_fade_as_blurred_ones_do }
+  - cargo-test: { package: kition-doc-layout, filter: a_shadow_is_scaled_from_its_side_and_its_blur_is_not }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

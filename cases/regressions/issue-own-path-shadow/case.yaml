@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-own-path-shadow
+feature: doc.render.custom-path-paints
+intent: >-
+  A shape with a path of its own casts the shadow of that path, and is filled as without one.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/render/render/src/lib.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-render, filter: a_shape_with_its_own_path_casts_its_shadow }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

@@ -106,6 +106,41 @@ fn a_picture_in_the_text_keeps_its_size_however_little_room_it_has() {
     assert_eq!(frames(&doc), [(90.0, 30.0)]);
 }
 
+/// The room a 90 × 30 pt object turned by `degrees` takes, with `effect` points on each side, and the
+/// middle of its frame in that room.
+fn turned(degrees: f32, effect: [f32; 4]) -> ([f32; 2], [f32; 2]) {
+    let mut object = picture(30.0);
+    let float = object.float_mut().unwrap();
+    float.set_spin(kition_doc_geom::Spin::new(degrees, false, false));
+    float.effect = effect;
+    let mut doc = Document::from_text("");
+    doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().insert_object(0, object.clone(), &Default::default()).unwrap();
+    let laid = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+    let Some(Placed::Lines { para, .. }) = laid.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else { panic!() };
+    let c = para.clusters.iter().find(|c| matches!(c.kind, para::ClKind::Object(_))).unwrap();
+    let rect = display::inline_rect(Some(&object), 0.0, c.obj_h, c.adv, c.obj_h);
+    assert!(near(rect.w, 90.0) && near(rect.h, 30.0), "{rect:?}");
+    ([c.adv, c.obj_h], [rect.x + rect.w / 2.0, rect.y + rect.h / 2.0])
+}
+
+#[test]
+fn a_turned_object_takes_its_bounds_or_its_frame_upright_or_on_its_side() {
+    let same = |a: [f32; 2], b: [f32; 2]| near(a[0], b[0]) && near(a[1], b[1]);
+    // Turned here, it takes its bounds, and is in the middle of them.
+    let (c, s) = (30f32.to_radians().cos(), 30f32.to_radians().sin());
+    let (room, middle) = turned(30.0, [0.0; 4]);
+    assert!(same(room, [90.0 * c + 30.0 * s, 90.0 * s + 30.0 * c]) && same(middle, room.map(|v| v / 2.0)), "{room:?} {middle:?}");
+    // With less room than that, its frame as it lies or on its side, whichever it is turned nearer to.
+    for (degrees, room) in [(30.0, [90.0, 30.0]), (44.9, [90.0, 30.0]), (45.0, [30.0, 90.0]), (100.0, [30.0, 90.0]), (135.0, [90.0, 30.0])] {
+        for turn in [degrees, 360.0 - degrees] {
+            let found = turned(turn, [-500.0; 4]);
+            assert!(same(found.0, room) && same(found.1, room.map(|v| v / 2.0)), "{turn}: {found:?}");
+        }
+    }
+    // Room for effects is beside that.
+    assert!(same(turned(0.0, [1.0, 2.0, 3.0, 4.0]).0, [94.0, 36.0]));
+}
+
 /// How far below the baseline of letters of size 40 the letters of size 10 and the bottom of the
 /// picture beside them stand, with the paragraph's characters lined up by `alignment`.
 fn stands(alignment: Option<&str>) -> (f32, f32) {

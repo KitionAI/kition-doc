@@ -561,11 +561,6 @@ impl Reader<'_> {
             let (props, mark) = self.pc.ppr(ppr);
             para.props = props;
             para.mark = mark;
-            let chars = super::props::IndentChars::of(ppr);
-            if !chars.is_empty() {
-                let size = self.doc.styles.resolve_char(para.props.style.as_deref(), &para.mark).size;
-                chars.apply(&mut para.props, size);
-            }
             // A tracked paragraph mark (ECMA-376 §17.13.5.16 / §17.13.5.15): `w:ins` / `w:del`
             // in the mark's `w:rPr`.
             if let Some(rpr) = ppr.child("w:rPr") {
@@ -607,6 +602,12 @@ impl Reader<'_> {
         para.objects = pb.objects;
         para.normalize();
         crate::doc_field::in_paragraph(&mut para, &mut self.next_wrapper);
+        let ppr = e.child("w:pPr");
+        let own = ppr.map(|ppr| super::indents::Indents::of(ppr, &para.props)).unwrap_or_default();
+        self.indents.apply(&self.doc, &mut para, own);
+        if ppr.is_some_and(|ppr| ppr.child("w:sectPr").is_some()) {
+            self.indents.next_section();
+        }
         para
     }
 
@@ -1376,11 +1377,15 @@ impl Reader<'_> {
         // Word's effect extent also covers a rotated object's overhang; the model keeps that
         // apart (it follows from the angle), so take it back out.
         if let Some(f) = obj.float_mut() {
-            let (px, py) = f.spin_overhang(w, h);
-            for (e, p) in f.effect.iter_mut().zip([px, py, px, py]) {
+            let ((px, py), (bx, by), (qx, qy)) = (f.spin_overhang(w, h), f.spin_pad(w, h), f.quarter_pad(w, h));
+            // A room smaller than the turned object's reach past its frame counts from the frame, upright or
+            // on its side.
+            let framed = f.effect.iter().zip([bx, by, bx, by]).any(|(e, reach)| *e < reach - 0.05);
+            let less = [qx - bx, qy - by, qx - bx, qy - by];
+            for ((e, p), less) in f.effect.iter_mut().zip([px, py, px, py]).zip(less) {
+                let room = if framed { e.max(0.0) + less } else { (*e - p).max(0.0) };
                 // Less than an EMU, the file's unit, is what rounding left of an overhang.
-                let room = *e - p;
-                *e = if room >= 1.0 / 12_700.0 { room.min(1584.0) } else { 0.0 };
+                *e = if room.abs() >= 1.0 / 12_700.0 { room.clamp(-1584.0, 1584.0) } else { 0.0 };
             }
         }
         Some(obj)
@@ -1493,8 +1498,7 @@ impl Reader<'_> {
             l.width = Some(l.width.unwrap_or(0.75).clamp(0.0, 100.0));
             l
         });
-        let effects =
-            sppr.and_then(|s| s.child("a:effectLst")).map(|l| kition_doc_doc::effects::sanitized(&super::dml::effects(l))).unwrap_or_default();
+        let effects = sppr.map(|s| kition_doc_doc::effects::sanitized(&super::dml::shape_effects(s))).unwrap_or_default();
         let adjust = super::dml::picture_adjust(blip);
         Some(InlineObject::Image { stroke, effects, geometry, media, w, h, alt, float, crop, ole: None, adjust, uid: 0 })
     }
@@ -1660,28 +1664,10 @@ impl Reader<'_> {
         };
         let kind = if custom.is_none() && is_tb { DrawingKind::TextBox } else { DrawingKind::Shape };
         let geometry = custom.or(preset).unwrap_or_else(kition_doc_doc::drawing::rect);
-        // What the shape does not say itself comes from its style's theme references (`wps:style`):
-        // a shape Word inserts gives its fill, outline and text colour only there.
+        // What the shape does not say itself comes from the theme's formats its style names (`wps:style`): a
+        // shape Word inserts gives its fill, outline and text colour only there.
         let style = wsp.child("wps:style");
-        let style_ref = |name: &str| style.and_then(|s| s.child(name)).filter(|r| r.attr("idx").and_then(int).unwrap_or(0) > 0);
-        let fill = match sppr.and_then(|s| s.els().find(|f| super::dml::is_fill(f))) {
-            Some(f) => super::dml::fill(f).unwrap_or(Fill::None),
-            None => style_ref("a:fillRef").and_then(super::dml::color).map_or(Fill::None, Fill::Solid),
-        };
-        let line_ref = style_ref("a:lnRef");
-        // The theme's line widths (Office's: 0.5, 1 and 1.5 points) for a referenced outline.
-        let ref_width = line_ref.and_then(|r| r.attr("idx").and_then(int)).map(|idx| match idx {
-            1 => 0.5,
-            2 => 1.0,
-            _ => 1.5,
-        });
-        let mut stroke = sppr.and_then(|s| s.child("a:ln")).map(super::dml::line).unwrap_or_default();
-        if stroke.fill.is_none() {
-            stroke.fill = Some(line_ref.and_then(super::dml::color).map_or(Fill::None, Fill::Solid));
-        }
-        stroke.width = stroke.width.or(ref_width).map(|w| w.clamp(0.0, 100.0));
-        let effects =
-            sppr.and_then(|s| s.child("a:effectLst")).map(|l| kition_doc_doc::effects::sanitized(&super::dml::effects(l))).unwrap_or_default();
+        let super::theme_formats::Look { fill, stroke, effects } = self.formats.look(sppr, style);
         let theme = &self.doc.theme_colors();
         let text_color = style.and_then(|s| s.child("a:fontRef")).and_then(|r| super::drawing_color::color(r, theme));
         let story = txbx.and_then(|t| {
@@ -1937,7 +1923,7 @@ impl Reader<'_> {
             self.limit("a table", MAX_ROWS, "rows");
             return None;
         }
-        self.drop_unnamed_bands(&mut table, rows.iter().map(|(tr, _)| *tr));
+        crate::bands::drop_unnamed(&mut table, &self.doc.styles, rows.iter().map(|(tr, _)| *tr));
         for (tr, wrap) in rows {
             self.row_start(tr, wrap, &mut table.rows);
             let mut tcs = Vec::new();
@@ -1992,27 +1978,6 @@ impl Reader<'_> {
             table.grid = g.children("w:gridCol").map(|c| crate::units::tw(c, "w:w").unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT)).collect();
         }
         Some(table)
-    }
-
-    /// A table whose rows or cells name the conditional formats they have, none of them a band, shows
-    /// no bands, whatever its look allows. One that names none is left as its look has it.
-    #[inline(never)]
-    fn drop_unnamed_bands<'a>(&self, table: &mut Table, rows: impl ExactSizeIterator<Item = &'a El>) {
-        let look = table.props.look;
-        if !(look.banded_rows || look.banded_columns) || rows.len() < 2 {
-            return;
-        }
-        let Some(style) = table.props.style.as_deref().and_then(|id| self.doc.styles.table_style(id)).map(|s| s.parts) else { return };
-        let plain = CharProps::default();
-        let has_rows = style.band_fill.is_some() || style.band_borders.is_some() || style.band_chr != plain;
-        let has_columns = style.col_band_fill.is_some() || style.col_band_borders.is_some() || style.col_band_chr != plain;
-        if !(has_rows || has_columns) {
-            return;
-        }
-        if let Some((rows, columns)) = super::props::named_bands(rows) {
-            table.props.look.banded_rows &= rows || !has_rows;
-            table.props.look.banded_columns &= columns || !has_columns;
-        }
     }
 
     /// The margins of `table`'s cells: a cell that sets only some of its own has these on the other sides.

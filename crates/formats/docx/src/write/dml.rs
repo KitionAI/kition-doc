@@ -227,9 +227,25 @@ fn shadow(w: &mut W, tag: &str, s: &Shadow, outer: bool) {
     w.close(tag);
 }
 
+/// A shape's effects ([`effect_list`]) and its 3-D settings as they were read.
+pub(crate) fn effects(w: &mut W, e: &Effects) {
+    effect_list(w, e);
+    if let Some(raw) = e.raw3d.as_deref().filter(|raw| is_three_d(raw)) {
+        w.raw(raw);
+    }
+}
+
+/// Whether `raw` is the XML of 3-D settings: an `a:scene3d` and an `a:sp3d`, either or both.
+fn is_three_d(raw: &str) -> bool {
+    use kition_office_core::xml::{Xml as _, parse};
+    let Ok(doc) = parse(&format!("<r>{raw}</r>")) else { return false };
+    let names: Vec<&str> = doc.root.qels().map(|e| e.qname()).collect();
+    matches!(names[..], ["a:scene3d"] | ["a:sp3d"] | ["a:scene3d", "a:sp3d"])
+}
+
 /// A shape's `a:effectLst` (ECMA-376 Part 1 §20.1.8.26), children in schema order; nothing when
 /// it has no effect.
-pub(crate) fn effects(w: &mut W, e: &Effects) {
+fn effect_list(w: &mut W, e: &Effects) {
     let fx = kition_doc_doc::effects::sanitized(e);
     if fx.shadow.is_none() && fx.inner_shadow.is_none() && fx.glow.is_none() && fx.soft_edge.is_none() && fx.reflection.is_none() {
         return;

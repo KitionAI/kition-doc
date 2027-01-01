@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-line-pushed-to-the-foot
+feature: doc.layout.float-position
+intent: >-
+  A line that an object pushes to the foot of a page, without room for the space after it, keeps the
+  space after the paragraph before above it, and goes to the next page when that has no room.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_reaching_floats.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_line_pushed_to_the_foot_of_a_page_keeps_the_space_before_it_or_moves_on }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

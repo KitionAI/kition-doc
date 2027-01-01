@@ -146,7 +146,8 @@ pub struct Float {
     pub dist_bottom: f32,
     /// Room around the object for effects such as shadows (left, top, right, bottom, points),
     /// inline or floating: lines and surrounding text keep clear of it. Rotation's own overhang
-    /// is not in here: it follows from [`Float::rot`] (see [`Float::spin_pad`]).
+    /// is not in here: it follows from [`Float::rot`] (see [`Float::spin_pad`]). Negative where a
+    /// turned object in the text takes less room than its bounds ([`Float::room`]).
     pub effect: [f32; 4],
     /// Rotation clockwise about the object's centre, degrees (DrawingML `a:xfrm/@rot`), stored as
     /// `rotation`. Offsets and the size stay those of the unrotated frame; see [`Float::spin`].
@@ -375,6 +376,10 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+/// The widest and the tallest a picture, shape or chart is laid out, points: 440 inches. A watermark
+/// picture may be many times the size of its page.
+pub const MAX_OBJECT: f32 = 31_680.0;
+
 impl Float {
     /// Set the wrapping. An object that starts to float is measured down the page from the line
     /// it stands on, where it is shown: a column gives no vertical origin, and a file has none.
@@ -388,8 +393,10 @@ impl Float {
     pub fn spin(&self) -> kition_doc_geom::Spin {
         kition_doc_geom::Spin::new(self.rot, self.flip_h, self.flip_v)
     }
-    /// Set the rotation and flips (the angle normalised).
+    /// Set the rotation and flips (the angle normalised). An object turned anew takes the room of its
+    /// bounds.
     pub fn set_spin(&mut self, s: kition_doc_geom::Spin) {
+        self.effect = self.effect.map(|e| e.max(0.0));
         self.rot = kition_doc_geom::normalize_degrees(s.deg);
         self.flip_h = s.flip_h;
         self.flip_v = s.flip_v;
@@ -398,7 +405,7 @@ impl Float {
     /// rotated object takes beyond its frame (zero unrotated; negative where the turned object
     /// is narrower than its frame, as a wide picture turned 90° is).
     pub fn spin_pad(&self, w: f32, h: f32) -> (f32, f32) {
-        let (w, h) = (kition_doc_geom::finite(w).clamp(0.0, 4000.0), kition_doc_geom::finite(h).clamp(0.0, 4000.0));
+        let (w, h) = (kition_doc_geom::finite(w).clamp(0.0, MAX_OBJECT), kition_doc_geom::finite(h).clamp(0.0, MAX_OBJECT));
         let (bw, bh) = self.spin().extent(w, h);
         ((bw - w) / 2.0, (bh - h) / 2.0)
     }
@@ -408,6 +415,38 @@ impl Float {
     pub fn spin_overhang(&self, w: f32, h: f32) -> (f32, f32) {
         let (px, py) = self.spin_pad(w, h);
         (px.max(0.0), py.max(0.0))
+    }
+    /// How far past its `w` × `h` frame an object in the text takes room (left, top, right, bottom;
+    /// negative where it takes less): its turned bounds and the room for its effects, and at least its
+    /// frame upright or on its side, whichever it is turned nearer to ([`Self::quarter_pad`]).
+    pub fn room(&self, w: f32, h: f32) -> [f32; 4] {
+        let ((px, py), (qx, qy)) = (self.spin_pad(w, h), self.quarter_pad(w, h));
+        let mut out = [(px, qx), (py, qy), (px, qx), (py, qy)];
+        for (side, e) in out.iter_mut().zip(self.effect) {
+            let e = if e.is_finite() { e.clamp(-1584.0, 1584.0) } else { 0.0 };
+            side.0 = if e < 0.0 { (side.0 + e).max(side.1) } else { side.0 + e };
+        }
+        out.map(|(side, _)| side)
+    }
+    /// How far a `w` × `h` frame reaches past itself on each side (x, y) lying on its side: for one turned
+    /// 45° or more from upright either way, and less than 135°. Nothing for one turned less.
+    pub fn quarter_pad(&self, w: f32, h: f32) -> (f32, f32) {
+        let turned = self.spin().deg;
+        let side = (45.0..135.0).contains(&turned.min(360.0 - turned));
+        let d = if side { (kition_doc_geom::finite(h) - kition_doc_geom::finite(w)) / 2.0 } else { 0.0 };
+        (d, -d)
+    }
+    /// The effect extents a `.docx` has for the object (left, top, right, bottom): a turned one's reach
+    /// past its frame and the room for its effects, and for one that takes less room than that, its room
+    /// past its frame as it lies, upright or on its side.
+    pub fn extent_on_file(&self, w: f32, h: f32) -> [f32; 4] {
+        if self.effect.iter().any(|e| *e < 0.0) {
+            let (qx, qy) = self.quarter_pad(w, h);
+            let [l, t, r, b] = self.room(w, h);
+            return [l - qx, t - qy, r - qx, b - qy];
+        }
+        let ((px, py), [l, t, r, b]) = (self.spin_pad(w, h), self.effect_extent());
+        [l + px, t + py, r + px, b + py]
     }
     /// The effect extents, finite and clamped (left, top, right, bottom).
     pub fn effect_extent(&self) -> [f32; 4] {
@@ -790,7 +829,7 @@ impl InlineObject {
             .iter()
             .filter_map(|c| {
                 let (cw, chh, _) = c.obj.frame()?;
-                let r = [x + fin(c.x) * sx, y + fin(c.y) * sy, (fin(cw) * sx).clamp(0.0, 4000.0), (fin(chh) * sy).clamp(0.0, 4000.0)];
+                let r = [x + fin(c.x) * sx, y + fin(c.y) * sy, (fin(cw) * sx).clamp(0.0, MAX_OBJECT), (fin(chh) * sy).clamp(0.0, MAX_OBJECT)];
                 (!matches!(c.obj, InlineObject::Group { .. })).then_some((r, &c.obj))
             })
             .collect()

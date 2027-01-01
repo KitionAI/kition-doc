@@ -16,7 +16,7 @@ use kition_doc_geom::Rect;
 use kition_office_core::stored::{Effects, RectAlign, Reflection, Shadow};
 use kurbo::{Affine, BezPath, Point, Shape as _};
 
-use crate::display::{Draw, PathGradient, SYNTHETIC_BOLD, filled, glyph_outlines, path_segs};
+use crate::display::{Draw, PathGradient, Pen, SYNTHETIC_BOLD, filled, glyph_outlines, path_segs};
 
 /// How closely the edge of a stroked letter follows it, points.
 const TOLERANCE: f64 = 0.05;
@@ -158,7 +158,7 @@ impl Letters<'_> {
             gradient: paint.gradient.clone().map(|gradient| Arc::new(PathGradient { gradient, rect: self.area })),
             stroke: stroke.map(|s| s.0),
             stroke_width: stroke.map_or(0.0, |s| s.1),
-            stroke_alpha: self.alpha,
+            pen: Box::new(Pen { alpha: self.alpha, ..Pen::default() }),
         }
     }
 
@@ -212,7 +212,7 @@ impl Letters<'_> {
                 gradient: Some(Arc::new(PathGradient { gradient, rect: span })),
                 stroke: None,
                 stroke_width: 0.0,
-                stroke_alpha: 1.0,
+                pen: Box::default(),
             });
         };
         fade(path, &color, paint.alpha);
@@ -361,8 +361,9 @@ pub(crate) fn effect_room(look: &TextLook, size: f32, ascent: f32, descent: f32)
     (room(top - above), room(below - bottom))
 }
 
-/// Where a shadow falls: scaled and skewed from its side or corner of the letters' box, and cast.
-fn shadow_place(s: &Shadow, area: Rect) -> Affine {
+/// Where a shadow falls: scaled and skewed from its side or corner of the box `area` of what casts it, and
+/// cast.
+pub(crate) fn shadow_place(s: &Shadow, area: Rect) -> Affine {
     let (dx, dy) = kition_doc_doc::effects::shadow_offset(s);
     let align = s.align.unwrap_or_else(|| kition_doc_doc::effects::default_align(s));
     Affine::translate((f64::from(dx), f64::from(dy))) * about(anchor(rect(area), align), s.sx, s.sy, s.kx, s.ky)

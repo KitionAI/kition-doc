@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-table-over-its-room
+feature: doc.layout.table-position
+intent: >-
+  A table set wider than its room is as wide as its columns need; one set no wider than its room
+  stays in it.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_table_columns.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_table_set_wider_than_its_room_is_as_wide_as_its_columns_need }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

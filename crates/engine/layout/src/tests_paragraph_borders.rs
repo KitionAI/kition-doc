@@ -126,3 +126,37 @@ fn a_paragraphs_box_closes_its_corners() {
     let [alone] = rules(Borders { top: rule(1.0, 1.0), ..Default::default() })[..] else { panic!() };
     assert!((alone[2] - top[2]).abs() < 0.01 && (alone[0] - top[0] - 7.0).abs() < 0.01, "{alone:?} {top:?}");
 }
+
+#[test]
+fn a_wavy_border_is_a_fine_line_several_widths_high() {
+    use crate::display::{Draw, page_display};
+    use kition_doc_doc::graphic::PathSeg;
+    // Up and down at 45 degrees, four border widths high, or two such lines of three widths each, below the
+    // text by the border's space.
+    for (style, waves, height) in [(BorderStyle::Wavy, 1, 4.0), (BorderStyle::WavyDouble, 2, 6.0)] {
+        for width in [0.75, 2.25] {
+            let mut doc = document(1);
+            let bottom = Some(Border { style, width, color: None, space: 3.0, color_kept: None });
+            border(&mut doc, 0, &Borders { bottom, ..Default::default() });
+            let result = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+            let Some(Placed::Lines { y, para, .. }) = result.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else {
+                panic!()
+            };
+            let text = y + para.lines[0].top + para.lines[0].height;
+            let draws = page_display(&doc, &result.pages[0], &Default::default());
+            let path = draws.iter().find_map(|draw| if let Draw::Path { segs, stroke_width, .. } = draw { Some((segs, stroke_width)) } else { None });
+            let (segs, pen) = path.expect("the wave");
+            assert!(*pen < 0.2, "{pen}");
+            assert_eq!(segs.iter().filter(|seg| matches!(seg, PathSeg::Move(..))).count(), waves);
+            let points: Vec<(f32, f32)> =
+                segs.iter().filter_map(|seg| if let PathSeg::Move(x, y) | PathSeg::Line(x, y) = seg { Some((*x, *y)) } else { None }).collect();
+            let (top, foot) = points.iter().fold((f32::MAX, f32::MIN), |(a, b), (_, y)| (a.min(*y), b.max(*y)));
+            assert!((foot - top - height * width).abs() < 0.01, "{style:?} {width}: {top} {foot}");
+            assert!((top - text - 3.0).abs() < width, "{style:?} {width}: the line starts {} under the text", top - text);
+            for pair in points.windows(2) {
+                let (across, down) = (pair[1].0 - pair[0].0, (pair[1].1 - pair[0].1).abs());
+                assert!(across < 0.0 || (across - down).abs() < 0.01, "{pair:?}");
+            }
+        }
+    }
+}

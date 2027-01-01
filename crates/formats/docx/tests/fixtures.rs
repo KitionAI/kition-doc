@@ -759,6 +759,58 @@ fn a_table_that_names_its_formats_and_no_band_has_no_bands() {
 }
 
 #[test]
+fn bands_turned_on_stay_on_in_a_file_that_named_none() {
+    use kition_doc_docx::{Named, read, read_named, write_over};
+    use kition_office_core::original::File;
+    let band = |kind: &str| {
+        format!(r#"<w:tblStylePr w:type="{kind}"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="DDEEFF"/></w:tcPr></w:tblStylePr>"#)
+    };
+    let styles = format!(
+        r#"<w:styles {W_NS}><w:style w:type="table" w:styleId="Bands"><w:name w:val="Bands"/>{}{}</w:style></w:styles>"#,
+        band("band1Horz"),
+        band("band1Vert")
+    );
+    // The first row names its format; no row or cell names a band.
+    let row = |named: &str, text: &str| {
+        let cell = format!("<w:tc><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>").repeat(3);
+        format!("<w:tr><w:trPr>{named}</w:trPr>{cell}</w:tr>")
+    };
+    let body = format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="Bands"/><w:tblLook w:val="0420" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>{}{}{}{}</w:tbl>"#,
+        row(r#"<w:cnfStyle w:val="100000000000"/>"#, "Head"),
+        row("", "One"),
+        row("", "Two"),
+        row("", "Three")
+    );
+    let types = r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>"#;
+    let file = docx(&body, &[("rId1", "styles", "styles.xml")], &[("word/styles.xml", &styles), ("[Content_Types].xml", types)]);
+    let (base, _, names) = read_named(&file).unwrap();
+    let look = |d: &Document| d.body.iter().find_map(|b| b.as_table().map(|t| (t.props.look.banded_rows, t.props.look.banded_columns))).unwrap();
+    assert_eq!(look(&base), (false, false));
+    let saved = |rows: bool, columns: bool| {
+        let mut now = base.clone();
+        let t = now.body.iter_mut().find_map(|b| if let Block::Table(t) = std::sync::Arc::make_mut(b) { Some(t) } else { None }).unwrap();
+        (t.props.look.banded_rows, t.props.look.banded_columns) = (rows, columns);
+        let file = File { format: "docx".into(), bytes: file.clone().into(), known: () };
+        let named = |doc| Named { doc, names: &names };
+        write_over(named(&now), named(&base), &file, Default::default(), false).unwrap().0
+    };
+    for bands in [(true, false), (false, true), (true, true), (false, false)] {
+        assert_eq!(look(&read(&saved(bands.0, bands.1)).unwrap()), bands);
+    }
+    // Below the header row the bands alternate; the first row keeps the format it named.
+    let mut xml = String::new();
+    let file = saved(true, true);
+    let mut package = zip::ZipArchive::new(std::io::Cursor::new(file)).unwrap();
+    std::io::Read::read_to_string(&mut package.by_name("word/document.xml").unwrap(), &mut xml).unwrap();
+    let named: Vec<&str> = xml.split("<w:cnfStyle ").skip(1).map(|rest| &rest[..rest.find('>').unwrap()]).collect();
+    let count = |name: &str| named.iter().filter(|n| n.contains(name)).count();
+    assert_eq!(named.len(), 4 + 4 * 3, "{xml}");
+    assert_eq!((count("w:oddHBand"), count("w:evenHBand"), count("w:oddVBand"), count("w:evenVBand")), (2, 1, 8, 4), "{xml}");
+    assert!(named[0].contains("100000000000"), "{xml}");
+}
+
+#[test]
 fn a_horizontal_offset_from_a_paragraph_or_line_counts_from_the_page() {
     // Neither is an area a horizontal position has: such a file's offset is from the page's edge.
     let anchor = |from: &str| {
@@ -1433,6 +1485,71 @@ fn a_narrower_rotated_picture_written_without_an_overhang_keeps_no_effects_room(
     let (_, _, float) = o.frame().unwrap();
     assert_eq!(float.spin(), kition_doc_geom::Spin::new(270.0, false, false));
     assert_eq!(float.effect, [0.0; 4], "a 72 × 36 pt picture turned 90° reaches past its frame only above and below");
+}
+
+/// A turned picture in the text takes its frame as it lies, or on its side, where its file gives no room
+/// past it, and its bounds where the file gives the room for them; each is saved as it was read.
+#[test]
+fn a_turned_picture_takes_the_room_its_file_gives() {
+    let types =
+        r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/></Types>"#;
+    let parts = [("[Content_Types].xml", types), ("word/media/image1.png", "\u{89}PNG stand-in")];
+    let doc_rels = [("rId8", "image", "media/image1.png")];
+    let room = |degrees: i32, extent: [i32; 4]| {
+        let [l, t, r, b] = extent;
+        let dml = format!(
+            r##"<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="1016000" cy="508000"/><wp:effectExtent l="{l}" t="{t}" r="{r}" b="{b}"/><wp:docPr id="7" name="Picture 7"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name=""/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId8"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm rot="{}"><a:off x="0" y="0"/><a:ext cx="1016000" cy="508000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"##,
+            degrees * 60_000
+        );
+        let taken = |d: &Document| {
+            let [l, t, r, b] = paras(d)[0].objects[0].frame().unwrap().2.room(80.0, 40.0);
+            [80.0 + l + r, 40.0 + t + b].map(|v| (v * 10.0).round() / 10.0)
+        };
+        let d = kition_doc_docx::read(&docx(&dml, &doc_rels, &parts)).unwrap();
+        let again = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
+        assert_eq!(taken(&d), taken(&again), "{degrees} {extent:?}");
+        taken(&d)
+    };
+    assert_eq!(room(30, [0; 4]), [80.0, 40.0]);
+    assert_eq!(room(60, [0; 4]), [40.0, 80.0]);
+    assert_eq!(room(300, [0; 4]), [40.0, 80.0]);
+    assert_eq!(room(90, [0; 4]), [40.0, 80.0]);
+    // 80 × 40 pt turned 30°: 4.6 pt wider and 17.3 pt taller on each side.
+    assert_eq!(room(30, [58_804, 219_987, 58_804, 219_987]), [89.3, 74.6]);
+    // Less than that is beside its frame as it lies, upright or on its side; on its side from 45 degrees either way.
+    assert_eq!(room(30, [12_700, 0, 12_700, 0]), [82.0, 40.0]);
+    assert_eq!(room(315, [12_700, 0, 12_700, 0]), [42.0, 80.0]);
+    assert_eq!(room(225, [0; 4]), [80.0, 40.0]);
+}
+
+/// A floating picture turned on the page takes no more than its frame, upright or on its side, where its
+/// file gives no room past it, and one many times the size of its page keeps its size when it is saved.
+#[test]
+fn a_floating_picture_keeps_its_size_and_the_room_its_file_gives() {
+    let types =
+        r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/></Types>"#;
+    let parts = [("[Content_Types].xml", types), ("word/media/image1.png", "\u{89}PNG stand-in")];
+    let doc_rels = [("rId8", "image", "media/image1.png")];
+    let taken = |[w, h]: [i64; 2], degrees: i32, [l, t, r, b]: [i32; 4]| {
+        let (cx, cy) = (w * 12_700, h * 12_700);
+        let dml = format!(
+            r##"<w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="margin"><wp:align>center</wp:align></wp:positionH><wp:positionV relativeFrom="margin"><wp:align>center</wp:align></wp:positionV><wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="{l}" t="{t}" r="{r}" b="{b}"/><wp:wrapNone/><wp:docPr id="7" name="Picture 7"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name=""/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId8"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm rot="{}"><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>"##,
+            degrees * 60_000
+        );
+        let size = |d: &Document| {
+            let (w, h, float) = paras(d)[0].objects[0].frame().unwrap();
+            let [l, t, r, b] = float.room(w, h);
+            ([w, h], [l, t, r, b].map(|v| (v * 10.0).round() / 10.0))
+        };
+        let d = kition_doc_docx::read(&docx(&dml, &doc_rels, &parts)).unwrap();
+        let again = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
+        assert_eq!(size(&d), size(&again), "{w} x {h}, {degrees}");
+        size(&d)
+    };
+    assert_eq!(taken([80, 40], 30, [0; 4]).1, [0.0; 4]);
+    assert_eq!(taken([80, 40], 300, [0; 4]).1, [-20.0, 20.0, -20.0, 20.0]);
+    assert_eq!(taken([80, 40], 0, [12_700, 25_400, 38_100, 50_800]).1, [1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(taken([9200, 20_400], 0, [0; 4]).0, [9200.0, 20_400.0]);
 }
 
 /// Tracked formatting changes (ECMA-376 §17.13.5) survive open and save — run,
@@ -2187,6 +2304,77 @@ fn a_shape_takes_what_it_does_not_say_from_its_style() {
     assert_eq!(text, Some(kition_doc_doc::props::Rgb::parse("FF0000").unwrap().into()));
 }
 
+/// The fill, outline and effect a shape's style names by number are the theme's, in the colours the style
+/// gives with them; what the shape says itself wins.
+#[test]
+fn a_shape_is_painted_in_the_formats_of_its_theme() {
+    use kition_doc_doc::Color;
+    use kition_doc_doc::color::SchemeSlot;
+    use kition_office_core::stored::LineJoin;
+    let gradient = |from: &str| {
+        format!(
+            r#"<a:gradFill><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr">{from}</a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"/></a:gs></a:gsLst><a:lin ang="2700000" scaled="0"/></a:gradFill>"#
+        )
+    };
+    let plain = r#"<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>"#;
+    let theme = format!(
+        r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="T"><a:themeElements><a:fmtScheme name="T"><a:fillStyleLst>{plain}{}{plain}</a:fillStyleLst><a:lnStyleLst><a:ln w="6350" cap="flat" cmpd="sng" algn="ctr">{plain}<a:prstDash val="solid"/><a:miter lim="800000"/></a:ln><a:ln w="25400">{}</a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst><a:outerShdw blurRad="101600" dist="50800" dir="5400000" algn="ctr" rotWithShape="0"><a:schemeClr val="phClr"><a:alpha val="60000"/></a:schemeClr></a:outerShdw></a:effectLst></a:effectStyle></a:effectStyleLst></a:fmtScheme></a:themeElements></a:theme>"#,
+        gradient(r#"<a:lumOff val="17500"/>"#),
+        gradient(r#"<a:hueOff val="-4200000"/>"#)
+    );
+    let shape = |own: &str, line: u8, fill: &str, effect: u8| {
+        format!(
+            r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="635000"/><wp:docPr id="1" name="Rectangle 1"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr/><wps:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{own}</wps:spPr><wps:style><a:lnRef idx="{line}"><a:schemeClr val="accent2"/></a:lnRef>{fill}<a:effectRef idx="{effect}"><a:scrgbClr r="0" g="0" b="0"/></a:effectRef></wps:style><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+        )
+    };
+    let see_through = r#"<a:fillRef idx="1"><a:schemeClr val="accent1"><a:alpha val="50000"/></a:schemeClr></a:fillRef>"#;
+    let body = [
+        shape("", 1, see_through, 1),
+        shape(r#"<a:ln w="76200"/>"#, 2, r#"<a:fillRef idx="2"><a:schemeClr val="accent1"/></a:fillRef>"#, 0),
+        shape(r#"<a:noFill/><a:ln><a:noFill/></a:ln><a:effectLst/>"#, 2, see_through, 1),
+        // Numbers the theme has no format for.
+        shape("", 3, r#"<a:fillRef idx="7"><a:schemeClr val="accent1"/></a:fillRef>"#, 3),
+    ]
+    .concat();
+    let d = kition_doc_docx::read(&docx(&body, &[("rId9", "theme", "theme/theme1.xml")], &[("word/theme/theme1.xml", &theme)])).unwrap();
+    let looks = |d: &Document| -> Vec<_> {
+        let object = |p: &&Paragraph| match &p.objects[0] {
+            InlineObject::Shape { fill, stroke, effects, .. } => (fill.clone(), stroke.clone(), effects.clone()),
+            other => panic!("{other:?}"),
+        };
+        paras(d).iter().take(4).map(object).collect()
+    };
+    let seen = looks(&d);
+    let (accent1, accent2) = (Color::theme(SchemeSlot::Accent1), Color::theme(SchemeSlot::Accent2));
+
+    let (fill, line, effects) = &seen[0];
+    assert_eq!(*fill, Fill::Solid(accent1.clone().with_alpha(0.5)));
+    assert_eq!(
+        (line.fill.clone(), line.width, line.join, line.miter_limit),
+        (Some(Fill::Solid(accent2.clone())), Some(0.5), Some(LineJoin::Miter), Some(8.0))
+    );
+    assert_eq!((&line.dash, line.cap, line.compound), (&None, None, None), "what a line is anyway is not kept");
+    let shadow = effects.shadow.as_ref().expect("a shadow");
+    // In the colour of the fill, as see-through as the fill and the format make it.
+    assert_eq!((&shadow.color, shadow.distance, shadow.blur, shadow.angle), (&accent1.clone().with_alpha(0.3), 4.0, 8.0, 90.0));
+
+    let (fill, line, effects) = &seen[1];
+    let Fill::Gradient(g) = fill else { panic!("{fill:?}") };
+    assert_eq!((g.stops.len(), g.angle, g.stops[1].color.clone()), (2, 45.0, accent1.clone()));
+    assert_eq!(g.stops[0].color.mods.len(), 1, "{g:?}");
+    assert!(matches!(&line.fill, Some(Fill::Gradient(g)) if g.stops[1].color == accent2), "{line:?}");
+    assert_eq!((line.width, &effects.shadow), (Some(6.0), &None), "its own width, and no effect");
+
+    let (fill, line, effects) = &seen[2];
+    assert_eq!((fill, &line.fill, &effects.shadow), (&Fill::None, &Some(Fill::None), &None));
+
+    let (fill, line, effects) = &seen[3];
+    assert_eq!((fill, &line.fill, line.width), (&Fill::Solid(accent1), &Some(Fill::Solid(accent2)), Some(1.5)));
+    assert_eq!(effects.shadow, None);
+
+    assert_eq!(looks(&kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap()), seen, "kept in the file");
+}
+
 /// A shape's text frame (`wps:bodyPr` anchor and margins) is read, drawn and written back.
 #[test]
 fn a_shape_keeps_its_text_frame() {
@@ -2402,6 +2590,55 @@ fn a_picture_keeps_its_line_and_effects() {
     assert!(got[1].0.is_empty() && kition_doc_doc::effects::is_none(&got[1].1), "{:?}", got[1]);
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(edges(&back), got);
+}
+
+#[test]
+fn a_picture_and_a_shape_keep_their_three_d_settings() {
+    let scene = r#"<a:scene3d><a:camera prst="perspectiveLeft"><a:rot lat="0" lon="1200000" rev="0"/></a:camera><a:lightRig rig="threePt" dir="t"/></a:scene3d>"#;
+    let solid = r#"<a:sp3d extrusionH="76200"><a:bevelT w="38100" h="38100"/></a:sp3d>"#;
+    let graphic = |uri: &str, inside: &str| {
+        format!(
+            r#"<w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="635000"/><wp:docPr id="3" name="P"/><a:graphic><a:graphicData uri="{uri}">{inside}</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
+        )
+    };
+    let sppr = |tag: &str, three_d: &str| format!(r#"<{tag}><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{three_d}</{tag}>"#);
+    let pic = |three_d: &str| {
+        let sppr = sppr("pic:spPr", three_d);
+        graphic(
+            "http://schemas.openxmlformats.org/drawingml/2006/picture",
+            &format!(r#"<pic:pic><pic:blipFill><a:blip r:embed="rIdImg"/></pic:blipFill>{sppr}</pic:pic>"#),
+        )
+    };
+    let shape = graphic(
+        "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
+        &format!("<wps:wsp>{}</wps:wsp>", sppr("wps:spPr", &format!("{scene}{solid}"))),
+    );
+    let body = format!("<w:p>{}{}{}{shape}</w:p>", pic(&format!("{scene}{solid}")), pic(scene), pic(""));
+    let doc = format!(r#"<w:document {W_NS}><w:body>{body}</w:body></w:document>"#);
+    let bytes = zip(&[
+        ("_rels/.rels", ROOT_RELS.as_bytes()),
+        ("word/document.xml", doc.as_bytes()),
+        ("word/_rels/document.xml.rels", rels(&[("rIdImg", "image", "media/pic.png")]).as_bytes()),
+        ("word/media/pic.png", b"\x89PNG\r\n\x1a\nnot really a png"),
+    ]);
+    let kept = |d: &Document| -> Vec<Option<String>> {
+        let raw = |o: &InlineObject| match o {
+            InlineObject::Image { effects, .. } | InlineObject::Shape { effects, .. } => Some(effects.raw3d.clone()),
+            _ => None,
+        };
+        paras(d)[0].objects.iter().filter_map(raw).collect()
+    };
+    let mut d = kition_doc_docx::read(&bytes).unwrap();
+    let want = vec![Some(format!("{scene}{solid}")), Some(scene.to_string()), None, Some(format!("{scene}{solid}"))];
+    assert_eq!(kept(&d), want);
+    assert_eq!(kept(&kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap()), want);
+    // Settings that are not 3-D ones are not written into the file.
+    let Some(Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) else { panic!() };
+    for (k, bad) in ["<a:ln/>", "</pic:spPr>", "text", "<a:sp3d/><a:scene3d/>"].into_iter().enumerate() {
+        let Some(InlineObject::Image { effects, .. } | InlineObject::Shape { effects, .. }) = p.objects.get_mut(k) else { panic!() };
+        effects.raw3d = Some(bad.into());
+    }
+    assert_eq!(kept(&kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap()), vec![None; 4]);
 }
 
 #[test]

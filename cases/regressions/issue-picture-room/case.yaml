@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-picture-room
+feature: doc.insert.objects
+intent: >-
+  A picture put in a column or a table cell, or read from a web page's table, is at most as wide
+  as that column or cell is, in the proportions it has.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/picture_room.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: picture_room }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

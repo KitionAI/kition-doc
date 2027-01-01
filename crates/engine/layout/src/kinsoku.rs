@@ -2,14 +2,14 @@
 //! on top of the Unicode line-break opportunities (UAX #14).
 //!
 //! - Kinsoku on (the default): no line starts with closing East Asian punctuation (、。，）」…)
-//!   and none ends with opening punctuation (（「【…). UAX #14 already forbids most of these
+//!   and none ends with opening punctuation (（「【…) or a currency sign, spaces after it or not. UAX #14 already forbids most of these
 //!   breaks; the lists make sure of it for the standard Japanese/Chinese sets.
 //! - Kinsoku off: a line may break between any two East Asian characters, punctuation included.
 //! - Word wrap off: Latin words may break at any character.
 //!
-//! Only East Asian characters are in the lists, the rules about half-width marks after a space are
-//! for paragraphs with East Asian characters, and the extra breaks need letters on both sides, so
-//! text with no East Asian characters breaks exactly as before unless word wrap is off.
+//! The rules about half-width marks a line may not start with are for paragraphs with East Asian
+//! characters, and the extra breaks need letters on both sides, so text with no East Asian characters
+//! breaks as UAX #14 says, but after the marks a line may not end with, unless word wrap is off.
 
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -20,6 +20,9 @@ const NO_START: &str = "、。，．・：；？！゛゜ヽヾゝゞ々〻〉�
 
 /// East Asian characters a line may not end with: opening brackets and quotes, currency signs.
 const NO_END: &str = "〈《「『【〔〖〘〚〝（［｛｟｢＄￡￥";
+
+/// Half-width marks a line may not end with: opening brackets and quotes, currency signs.
+const NO_END_HALF_WIDTH: &str = "([{“‘$£¥₩";
 
 /// Half-width marks and symbols a line of East Asian text may not start with, whatever comes
 /// before them (UAX #14 keeps the closing marks and `/` from it; `/` may start one after a space).
@@ -53,13 +56,37 @@ pub fn is_east_asian(c: char) -> bool {
         | 0x20000..=0x3FFFF) // supplementary ideographs
 }
 
+/// Where a line of `text` may end (byte offsets: the next starts there) by the Unicode rules, except
+/// that words of Latin text stay whole: "and/or", a web address, "a?b", "a-b", "a|b". They part after a
+/// dash, and not before it. The last is the end of the text.
+pub fn opportunities(text: &str) -> Vec<usize> {
+    let inside = |i: usize| {
+        let (Some(before), Some(after)) = (text.get(..i).and_then(|t| t.chars().next_back()), text.get(i..).and_then(|t| t.chars().next())) else {
+            return false;
+        };
+        let latin = |c: char| c.is_alphanumeric() && !is_east_asian(c);
+        match before {
+            '/' | '?' | '!' | '-' => after.is_alphanumeric(),
+            '|' | '}' | '…' | '\u{2010}' => latin(after),
+            _ => after == '—' && latin(before),
+        }
+    };
+    unicode_linebreak::linebreaks(text).map(|(i, _)| i).filter(|i| !inside(*i)).collect()
+}
+
 /// Adjust the break opportunities `opps` (byte offsets into `text`: a line may start there) for
 /// the paragraph's kinsoku and word-wrap settings. The result is sorted and has no duplicates.
 pub fn apply(text: &str, opps: &mut Vec<usize>, kinsoku: bool, word_wrap: bool) {
     let next_char = |i: usize| text.get(i..).and_then(|t| t.chars().next());
     let prev_char = |i: usize| text.get(..i).and_then(|t| t.chars().next_back());
     if kinsoku {
-        opps.retain(|&i| !next_char(i).is_some_and(|c| NO_START.contains(c)) && !prev_char(i).is_some_and(|c| NO_END.contains(c)));
+        // What may not end a line holds on to what comes after the spaces behind it too.
+        let held = |i: usize| {
+            text.get(..i)
+                .and_then(|t| t.trim_end_matches(' ').chars().next_back())
+                .is_some_and(|c| NO_END.contains(c) || NO_END_HALF_WIDTH.contains(c))
+        };
+        opps.retain(|&i| !next_char(i).is_some_and(|c| NO_START.contains(c)) && !held(i));
         if text.chars().any(is_east_asian) {
             opps.retain(|&i| !next_char(i).is_some_and(|c| NO_START_HALF_WIDTH.contains(c)));
             // A middle dot keeps the names it joins on one line.
@@ -118,7 +145,7 @@ pub fn apply(text: &str, opps: &mut Vec<usize>, kinsoku: bool, word_wrap: bool) 
 
 #[cfg(test)]
 mod tests {
-    use super::apply;
+    use super::{apply, opportunities};
 
     /// Where a line may start, as the text from there to the next opportunity.
     fn breaks(text: &str, kinsoku: bool, word_wrap: bool) -> Vec<String> {
@@ -183,5 +210,32 @@ mod tests {
         // Unicode rules.
         assert_eq!(breaks("\u{4e00} don’t say“so”now", true, true), ["d", "s"]);
         assert_eq!(breaks("say“so”now", true, true), Vec::<String>::new());
+    }
+
+    /// The pieces of `text` a line may end after.
+    fn pieces(text: &str) -> Vec<&str> {
+        let mut found = opportunities(text);
+        apply(text, &mut found, true, true);
+        let mut from = 0;
+        found.iter().map(|&i| text.get(std::mem::replace(&mut from, i)..i).unwrap_or_default()).collect()
+    }
+
+    #[test]
+    fn a_word_parts_after_a_dash_and_nowhere_else() {
+        assert_eq!(pieces("a–b c—d"), ["a–", "b ", "c—", "d"]);
+        for whole in ["and/or", "x.aspx?sid=75", "hello!world", "a|b", "{a}b", "a…b", "a\u{2010}b", "a\u{2011}b", "a+b", "a=b", "a@b.com"] {
+            assert_eq!(pieces(whole), [whole]);
+        }
+    }
+
+    #[test]
+    fn an_opening_mark_or_a_currency_sign_holds_what_follows_its_spaces() {
+        for mark in ["$", "£", "¥", "₩", "US$", "(", "[", "{", "“", "‘", "＄", "￥", "￡", "〈"] {
+            let held = format!("{mark}   1,234 ");
+            assert_eq!(pieces(&format!("a {held}b")), ["a ", &held, "b"], "{mark}");
+        }
+        for mark in ["€", "¢", "%", "#", "@", "&", "+", "a"] {
+            assert_eq!(pieces(&format!("{mark}   1,234")), [&format!("{mark}   "), "1,234"], "{mark}");
+        }
     }
 }

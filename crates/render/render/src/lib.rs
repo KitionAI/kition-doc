@@ -10,7 +10,7 @@ use kition_doc_doc::outline::{self, FillMode, shaded, shaded_gradient};
 use kition_doc_doc::props::Rgb;
 use kition_doc_fonts::FontDb;
 use kition_doc_layout::Page;
-use kition_doc_layout::display::{DisplayOptions, Draw, Stroke, page_display};
+use kition_doc_layout::display::{DisplayOptions, Draw, PathGradient, Pen, Stroke, page_display};
 use kition_doc_metafile::{Item, Picture, PlacedItem, Seg};
 use vello_cpu::kurbo::{self, Affine, BezPath, Shape};
 use vello_cpu::peniko;
@@ -108,6 +108,21 @@ impl Rendered {
         let un = |c: u8| ((c as u32 * 255 + a / 2) / a).min(255) as u8;
         [un(p[0]), un(p[1]), un(p[2]), p[3]]
     }
+}
+
+/// The gradient of a path, over the shape it is part of.
+fn path_gradient_paint(g: &PathGradient, opts: &RenderOptions) -> peniko::Gradient {
+    let r = &g.rect;
+    gradient_paint(&g.gradient, kurbo::Rect::new(r.x as f64, r.y as f64, r.right() as f64, r.bottom() as f64), opts)
+}
+
+/// Sets the stroke and the paint of an outline `width` points wide in `ink`, drawn with `pen`.
+fn set_pen(ctx: &mut RenderContext, pen: &Pen, ink: Rgb, width: f64, opts: &RenderOptions) {
+    match pen.gradient() {
+        Some(g) => ctx.set_paint(path_gradient_paint(g, opts)),
+        None => ctx.set_paint(color(opts.ink(ink), pen.alpha)),
+    }
+    ctx.set_stroke(pen.stroke(width));
 }
 
 /// A shape's gradient over its box `r`: linear along its angle (from the box's first corner it
@@ -696,8 +711,9 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             let r = kurbo::Rect::new(rect.x as f64, rect.y as f64, rect.right() as f64, rect.bottom() as f64);
             let fx = kition_doc_doc::effects::sanitized(effects);
             let line_width = line.map_or(0.0, |l| l.1);
-            let reach = fx.shadow.as_ref().map_or(0.0, |s| s.blur + s.distance) + fx.glow.as_ref().map_or(0.0, |g| g.size) + f64::from(line_width);
-            if !r.inflate(reach, reach).overlaps(*visible) {
+            let reach = fx.shadow.as_ref().map_or(0.0, |s| s.blur) + fx.glow.as_ref().map_or(0.0, |g| g.size) + f64::from(line_width);
+            let shadow = fx.shadow.as_ref().map_or(r, |s| kition_doc_layout::display::shadow_look(s, *rect, true).0.transform_rect_bbox(r));
+            if !r.union(shadow).inflate(reach, reach).overlaps(*visible) {
                 return;
             }
             // Its shadow and glow behind it (from its silhouette), the picture, then its line.
@@ -732,8 +748,7 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                 // Soft edges: the picture fades out toward its outline, drawn in bands that each
                 // keep less of its edge.
                 Some(rad) if rad > 0.0 => {
-                    let rad = rad.min(r.width().min(r.height()) / 2.0);
-                    for (g, a) in kition_doc_doc::effects::bands(-(rad as f32), 0.0, 1.0) {
+                    for (g, a) in kition_doc_doc::effects::soft_edge_bands((rect.w, rect.h), rad as f32) {
                         let rr = r.inflate(f64::from(g), f64::from(g));
                         if rr.width() > 0.0 && rr.height() > 0.0 {
                             ctx.set_transform(view);
@@ -752,7 +767,7 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                 ctx.stroke_path(&shape_path(geometry, r));
             }
         }
-        Draw::Path { segs, fill, fill_alpha, gradient, stroke, stroke_width, stroke_alpha } => {
+        Draw::Path { segs, fill, fill_alpha, gradient, stroke, stroke_width, pen } => {
             let path = kition_doc_layout::display::seg_path(segs);
             if path.elements().is_empty() {
                 return;
@@ -760,9 +775,7 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             ctx.set_transform(view);
             match (gradient.as_deref().filter(|g| g.gradient.stops.len() >= 2), fill) {
                 (Some(g), _) => {
-                    let r = &g.rect;
-                    let r = kurbo::Rect::new(r.x as f64, r.y as f64, r.right() as f64, r.bottom() as f64);
-                    ctx.set_paint(gradient_paint(&g.gradient, r, opts));
+                    ctx.set_paint(path_gradient_paint(g, opts));
                     ctx.fill_path(&path);
                 }
                 (None, Some(f)) => {
@@ -773,9 +786,8 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             }
             if let Some(s) = stroke {
                 // Width 0 (or none) is a hairline.
-                let w = if stroke_width.is_finite() && *stroke_width > 0.0 { stroke_width.clamp(0.25, 200.0) } else { 0.75 };
-                ctx.set_paint(color(opts.ink(*s), *stroke_alpha));
-                ctx.set_stroke(kurbo::Stroke::new(w as f64));
+                let w = if stroke_width.is_finite() && *stroke_width > 0.0 { stroke_width.clamp(0.1, 200.0) } else { 0.75 };
+                set_pen(ctx, pen, *s, f64::from(w), opts);
                 ctx.stroke_path(&path);
             }
         }
@@ -790,7 +802,7 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             ctx.set_stroke(kurbo::Stroke::new(w as f64).with_caps(kurbo::Cap::Round).with_join(kurbo::Join::Round));
             ctx.stroke_path(&path);
         }
-        Draw::Shape { rect, geometry, fill, fill_alpha, stroke, stroke_width, effects, gradient, dash, ends } => {
+        Draw::Shape { rect, geometry, fill, fill_alpha, stroke, stroke_width, effects, gradient, pen, ends } => {
             let r = kurbo::Rect::new(rect.x as f64, rect.y as f64, rect.right() as f64, rect.bottom() as f64);
             let parts = outline::shape_parts(geometry, r.x0, r.y0, r.width(), r.height());
             ctx.set_transform(view);
@@ -801,8 +813,7 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             }
             // Soft edges: the fill fades out toward the outline (which fades with it).
             if let (Some(rad), Some(f), true) = (fx.soft_edge, fill, can_fill) {
-                let rad = (rad as f32).min(rect.w.min(rect.h) / 2.0).max(0.0);
-                for (g, a) in kition_doc_doc::effects::bands(-rad, 0.0, 1.0) {
+                for (g, a) in kition_doc_doc::effects::soft_edge_bands((rect.w, rect.h), rad as f32) {
                     let rr = r.inflate(g as f64, g as f64);
                     if rr.width() > 0.0 && rr.height() > 0.0 {
                         ctx.set_paint(color(opts.ink(*f), a * *fill_alpha));
@@ -823,14 +834,8 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             }
             ctx.set_fill_rule(peniko::Fill::NonZero);
             if let Some(s) = stroke {
-                ctx.set_paint(color(opts.ink(*s), 1.0));
                 let w = stroke_width.max(0.25) as f64;
-                let mut st = kurbo::Stroke::new(w);
-                // A dashed outline: its dashes and gaps, in multiples of its width.
-                if let Some(d) = dash {
-                    st = st.with_caps(kurbo::Cap::Butt).with_dashes(0.0, d.pattern().iter().map(|v| v * w));
-                }
-                ctx.set_stroke(st);
+                set_pen(ctx, pen, *s, w, opts);
                 for part in parts.iter().filter(|p| p.stroke) {
                     let (line, heads) = outline::with_ends(&part.path, w, ends[0], ends[1]);
                     ctx.stroke_path(&line);
@@ -852,6 +857,24 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             let local = m.inverse().transform_rect_bbox(*visible);
             for it in items {
                 draw(ctx, doc, it, view * m, &local, opts);
+            }
+        }
+        Draw::Seen { pieces, items } => {
+            for piece in pieces {
+                let m = Affine::new(piece.place.map(f64::from));
+                let clip = piece.clip.map(|r| kurbo::Rect::new(r.x as f64, r.y as f64, r.right() as f64, r.bottom() as f64));
+                let mut local = m.inverse().transform_rect_bbox(*visible);
+                if let Some(clip) = clip {
+                    local = local.intersect(clip);
+                    ctx.set_transform(view * m);
+                    ctx.push_clip_layer(&clip.to_path(0.1));
+                }
+                for it in items {
+                    draw(ctx, doc, it, view * m, &local, opts);
+                }
+                if clip.is_some() {
+                    ctx.pop_layer();
+                }
             }
         }
         Draw::Clipped { rect, items } => {
@@ -944,31 +967,34 @@ fn shape_effects(
 ) {
     let sw = if stroke_width.is_finite() { stroke_width.clamp(0.25, 200.0) as f64 } else { 0.75 };
     // The silhouette grown by `g` points and moved by `d`, in the current paint.
-    let silhouette = |ctx: &mut RenderContext, g: f32, d: kurbo::Vec2| {
+    let silhouette = |ctx: &mut RenderContext, g: f32, (gx, gy): (f64, f64)| {
         let g = g as f64;
         if filled {
-            let grow = g + if stroked { sw / 2.0 } else { 0.0 };
-            let rr = r.inflate(grow, grow) + d;
+            let rim = if stroked { sw / 2.0 } else { 0.0 };
+            let rr = r.inflate(rim + g * gx, rim + g * gy);
             if rr.width() > 0.0 && rr.height() > 0.0 {
                 ctx.fill_path(&shape_path(geometry, rr));
             }
         } else if sw + 2.0 * g > 0.05 {
             ctx.set_stroke(kurbo::Stroke::new(sw + 2.0 * g));
-            ctx.stroke_path(&shape_path(geometry, r + d));
+            ctx.stroke_path(&shape_path(geometry, r));
         }
     };
     if let Some(sh) = &fx.shadow {
-        let (dx, dy) = kition_doc_doc::effects::shadow_offset(sh);
-        let blur = sh.blur as f32;
-        for (g, a) in kition_doc_doc::effects::bands(-blur / 2.0, blur / 2.0, kition_doc_doc::effects::opacity(&sh.color)) {
+        let rect = kition_doc_geom::Rect { x: r.x0 as f32, y: r.y0 as f32, w: r.width() as f32, h: r.height() as f32 };
+        let (place, bands, grow) = kition_doc_layout::display::shadow_look(sh, rect, filled);
+        let view = *ctx.transform();
+        ctx.set_transform(view * place);
+        for (g, a) in bands {
             ctx.set_paint(color(opts.ink(rgb_of(&sh.color)), a));
-            silhouette(ctx, g, kurbo::Vec2::new(dx as f64, dy as f64));
+            silhouette(ctx, g, grow);
         }
+        ctx.set_transform(view);
     }
     if let Some(gl) = &fx.glow {
         for (g, a) in kition_doc_doc::effects::bands(0.0, gl.size as f32, kition_doc_doc::effects::opacity(&gl.color)) {
             ctx.set_paint(color(opts.ink(rgb_of(&gl.color)), a));
-            silhouette(ctx, g, kurbo::Vec2::ZERO);
+            silhouette(ctx, g, (1.0, 1.0));
         }
     }
 }
@@ -995,9 +1021,7 @@ fn ink_path(pts: &[(f32, f32)]) -> Option<BezPath> {
     Some(p)
 }
 
-/// Outline of a shape in a rectangle: from the preset catalog Kition's kits share
-/// ([`kition_doc_doc::outline`]), but for custom paths (their frame: they are drawn from
-/// themselves).
+/// Outline of a shape in a rectangle ([`kition_doc_doc::outline`]), or the rectangle where it has none.
 pub fn shape_path(geometry: &Geom, r: kurbo::Rect) -> BezPath {
     if let Some(p) = kition_doc_doc::outline::shape_outline(geometry, r.x0, r.y0, r.width(), r.height()) {
         return p;
@@ -1108,6 +1132,47 @@ mod tests {
         }
     }
 
+    /// An open line 20 pt wide, from (30, 30) to (90, 30) of its box: where it ends, and its colours
+    /// along it, drawn as its outline says.
+    #[test]
+    fn a_line_ends_and_is_painted_as_its_outline_says() {
+        use kition_doc_doc::drawing::{CustomPath, Dash, DashPreset, DrawingKind, Fill, Geom, Gradient, GradientStop, Line, LineCap, solid_line};
+        use kition_doc_doc::para::{Float, InlineObject, Wrap};
+        let row = |stroke: Line| {
+            let mut d = Document::from_text("");
+            let path = CustomPath { width: 120.0, height: 60.0, d: "M 30 30 L 90 30".into(), filled: false, stroked: true, ..Default::default() };
+            let mut line = InlineObject::new_shape(DrawingKind::Shape, Geom::Custom { paths: vec![path], source: None }, 120.0, 60.0);
+            if let InlineObject::Shape { fill, stroke: s, float, .. } = &mut line {
+                *fill = Fill::None;
+                *s = stroke;
+                *float = Float { wrap: Wrap::InFrontOfText, ..Default::default() };
+            }
+            d.para_mut(kition_doc_doc::StoryRef::Body, &kition_doc_doc::Path::top(0)).unwrap().insert_object(0, line, &Default::default()).unwrap();
+            let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+            let img = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+            (0..120).map(|x| img.pixel(72 + x, 72 + 30)).collect::<Vec<_>>()
+        };
+        let black = || solid_line(Rgb::BLACK.into(), 20.0);
+        let inked = |row: &[[u8; 4]]| {
+            let at: Vec<usize> = (0..row.len()).filter(|x| row[*x][1] < 128).collect();
+            (at[0], at[at.len() - 1] + 1, at.len())
+        };
+        // Flat where it does not say; square and round ends reach half its width further.
+        assert_eq!(inked(&row(black())), (30, 90, 60));
+        for cap in [LineCap::Square, LineCap::Round] {
+            assert_eq!(inked(&row(Line { cap: Some(cap), ..black() })), (20, 100, 80), "{cap:?}");
+        }
+        // Dots as long as it is wide, and gaps as long as them.
+        assert_eq!(inked(&row(Line { dash: Some(Dash::Preset(DashPreset::ShortDot)), ..black() })), (30, 90, 40));
+        let stop = |pos: f64, rgb: Rgb| GradientStop { pos, color: rgb.into() };
+        let gradient = Gradient::linear(vec![stop(0.0, Rgb(255, 0, 0)), stop(1.0, Rgb(0, 0, 255))], 0.0);
+        let painted = row(Line { fill: Some(Fill::Gradient(gradient)), ..black() });
+        // Across the shape's box, not along the line.
+        assert!(painted[31][0].abs_diff(189) <= 4 && painted[89][2].abs_diff(190) <= 4, "{:?} {:?}", painted[31], painted[89]);
+        let faint = row(solid_line(kition_doc_doc::Color::from(Rgb::BLACK).with_alpha(0.4), 20.0));
+        assert!(faint[60][0].abs_diff(153) <= 1, "{:?}", faint[60]);
+    }
+
     /// An emoji is the same picture in text with an outline, with a gradient and with no fill.
     #[test]
     fn an_emoji_keeps_its_colours_whatever_the_text_is_painted_with() {
@@ -1175,6 +1240,37 @@ mod tests {
         assert_eq!(ink(TextDirection::Horizontal), 0, "horizontal text stays in its line");
         assert!(ink(TextDirection::Down) > 30, "down");
         assert!(ink(TextDirection::Up) > 30, "up");
+    }
+
+    /// A shape with a path of its own casts the shadow of that path, and is drawn as without one.
+    #[test]
+    fn a_shape_with_its_own_path_casts_its_shadow() {
+        use kition_doc_doc::drawing::{CustomPath, DrawingKind, Effects, Fill, Geom, Line, Shadow};
+        use kition_doc_doc::para::{Float, InlineObject, Wrap};
+        let draw = |fx: Effects| {
+            let mut d = Document::from_text("");
+            // The half of a 100 pt square below its diagonal, without a line.
+            let path =
+                CustomPath { width: 100.0, height: 100.0, d: "M 0 0 L 100 100 L 0 100 Z".into(), filled: true, stroked: true, ..Default::default() };
+            let mut shape = InlineObject::new_shape(DrawingKind::Shape, Geom::Custom { paths: vec![path], source: None }, 100.0, 100.0);
+            if let InlineObject::Shape { fill, stroke, effects, float, .. } = &mut shape {
+                *fill = Fill::Solid(Rgb(0, 0, 255).into());
+                *stroke = Line { fill: Some(Fill::None), ..Default::default() };
+                *effects = fx;
+                *float = Float { wrap: Wrap::InFrontOfText, ..Default::default() };
+            }
+            d.para_mut(kition_doc_doc::StoryRef::Body, &kition_doc_doc::Path::top(0)).unwrap().insert_object(0, shape, &Default::default()).unwrap();
+            let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+            let img = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+            // In the shape, beside its diagonal, and right of its foot.
+            [(20, 80), (80, 40), (110, 95)].map(|(x, y)| img.pixel(72 + x, 72 + y))
+        };
+        let shadow = Shadow { distance: 20.0, angle: 0.0, blur: 0.0, ..Shadow::new(Rgb::BLACK.into()) };
+        let blue = |px: [u8; 4]| px[2] > 200 && px[0] < 60;
+        let [inside, beside, right] = draw(Effects::default());
+        assert!(blue(inside) && beside[0] > 250 && right[0] > 250, "{inside:?} {beside:?} {right:?}");
+        let [inside, beside, right] = draw(Effects { shadow: Some(shadow), ..Default::default() });
+        assert!(blue(inside) && beside[0] > 250 && right[0] < 60 && right[2] < 60, "{inside:?} {beside:?} {right:?}");
     }
 
     /// Shape Effects: an outer shadow paints dark pixels beside the shape on the side it is

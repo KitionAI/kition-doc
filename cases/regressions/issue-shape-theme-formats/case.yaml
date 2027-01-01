@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-shape-theme-formats
+feature: doc.drawing.picture-shape
+intent: >-
+  A shape's fill, outline and effect that its style names by number are the theme's formats in the
+  colours the style gives: the gradients, the width and corners of the line, and a shadow in the
+  colour of the fill, as see-through as the two make it. What the shape says itself wins.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/formats/docx/tests/fixtures.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, filter: a_shape_is_painted_in_the_formats_of_its_theme }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-columns-of-many-widths
+feature: doc.layout.column-balance
+intent: >-
+  A paragraph that goes on through columns of three widths has all its text, each line starting
+  where the one before it ended.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/column_balance.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_paragraph_through_columns_of_other_widths_keeps_all_its_text }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

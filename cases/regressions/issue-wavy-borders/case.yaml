@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-wavy-borders
+feature: doc.layout.paragraph-spacing
+intent: >-
+  A wavy paragraph border is a fine line up and down at 45 degrees, four border widths high, or two of them
+  three widths high each, clear of the text.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_paragraph_borders.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_wavy_border_is_a_fine_line_several_widths_high }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 60
+since: "2027-01-01"

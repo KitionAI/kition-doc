@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-body-around-header-objects
+feature: doc.layout.float-position
+intent: >-
+  The body's text goes around the floating objects of its page's header and footer as it goes around
+  its own; an object below the body moves no line of the next page.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_reaching_floats.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: the_body_goes_around_the_objects_of_headers_and_footers }
+  - cargo-test: { package: kition-doc-layout, filter: an_object_below_the_body_moves_no_line_of_the_next_page }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

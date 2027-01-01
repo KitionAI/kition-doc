@@ -194,9 +194,87 @@ pub fn bands(from: f32, to: f32, opacity: f32) -> Vec<(f32, f32)> {
         .collect()
 }
 
+/// The bands ([`bands`]) of the soft edges, `radius` points wide, of a shape `size` (its width and
+/// height): half of it is left 0.83 of the radius inside its outline.
+pub fn soft_edge_bands(size: (f32, f32), radius: f32) -> Vec<(f32, f32)> {
+    blurred(size, 0.83 * radius, 0.283 * radius, 1.0)
+}
+
+/// The bands ([`bands`]) of the shadow, blurred by `blur` points, of a filled shape `size`.
+pub fn shadow_bands(size: (f32, f32), blur: f32, opacity: f32) -> Vec<(f32, f32)> {
+    blurred(size, 0.0, 0.275 * blur, opacity)
+}
+
+/// The bands of a silhouette `size`, `inset` points smaller on every side and blurred with a deviation
+/// of `sigma` points. One as small as its blur is fainter in its middle too.
+fn blurred((w, h): (f32, f32), inset: f32, sigma: f32, opacity: f32) -> Vec<(f32, f32)> {
+    if ![w, h, inset, sigma, opacity].iter().all(|v| v.is_finite()) || w <= 0.0 || h <= 0.0 {
+        return Vec::new();
+    }
+    let half = f64::from(w.min(h)) / 2.0;
+    // Something of the middle stays.
+    let (inset, sigma) = (f64::from(inset).clamp(0.0, 0.9 * half), f64::from(sigma).clamp(0.0, 1000.0));
+    let opacity = f64::from(opacity.clamp(0.0, 1.0));
+    if opacity <= 0.0 {
+        return Vec::new();
+    }
+    if sigma < 0.07 {
+        return vec![(-inset as f32, opacity as f32)];
+    }
+    // How much of it is left `x` points inside an outline that is `2 * half` away from the other one.
+    let left = |x: f64, half: f64| below((x - inset) / sigma) - below((x - 2.0 * half + inset) / sigma);
+    let middle = left(half, half);
+    let opacity = opacity * middle * left(f64::from(w.max(h)) / 2.0, f64::from(w.max(h)) / 2.0);
+    let n = ((3.5 * sigma / 1.5).ceil() as usize).clamp(4, 16);
+    (1..=n)
+        .map(|m| {
+            let (target, mut from, mut to) = ((m as f64 - 0.5) / n as f64 * middle, inset - 4.0 * sigma, half);
+            for _ in 0..30 {
+                let x = (from + to) / 2.0;
+                if left(x, half) < target { from = x } else { to = x }
+            }
+            let before = 1.0 - opacity * (m as f64 - 1.0) / n as f64;
+            let after = 1.0 - opacity * m as f64 / n as f64;
+            (-((from + to) / 2.0) as f32, if before > 0.0 { (1.0 - after / before).clamp(0.0, 1.0) as f32 } else { 1.0 })
+        })
+        .collect()
+}
+
+/// The share of a normal distribution below `x` deviations (Abramowitz and Stegun 7.1.26).
+fn below(x: f64) -> f64 {
+    let z = x.abs() / std::f64::consts::SQRT_2;
+    let t = 1.0 / (1.0 + 0.327_591_1 * z);
+    let tail = t * (0.254_829_592 + t * (-0.284_496_736 + t * (1.421_413_741 + t * (-1.453_152_027 + t * 1.061_405_429)))) * (-z * z).exp() / 2.0;
+    if x < 0.0 { tail } else { 1.0 - tail }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How much of a silhouette of `bands` covers a point `inside` points from its outline.
+    fn covered(bands: &[(f32, f32)], inside: f32) -> f32 {
+        1.0 - bands.iter().filter(|(grow, _)| inside >= -grow).map(|(_, alpha)| 1.0 - alpha).product::<f32>()
+    }
+
+    #[test]
+    fn soft_edges_and_blurred_shadows_fade_as_blurred_ones_do() {
+        // A soft edge of 25 points: what is left at 0.25, 0.5, 0.75, 1, 1.25 and 1.5 times that inside.
+        let soft = soft_edge_bands((180.0, 100.0), 25.0);
+        for (at, left) in [(0.0, 0.0), (0.25, 0.02), (0.5, 0.11), (0.75, 0.38), (1.0, 0.74), (1.25, 0.93), (1.5, 0.99)] {
+            assert!((covered(&soft, 25.0 * at) - left).abs() < 0.05, "{at}: {}", covered(&soft, 25.0 * at));
+        }
+        // One half as wide as the shape is high leaves half of its middle.
+        assert!((covered(&soft_edge_bands((180.0, 100.0), 50.0), 50.0) - 0.47).abs() < 0.03);
+        // A shadow blurred by 20 points: half of it at the outline, and a tenth 7 points out.
+        let shadow = shadow_bands((180.0, 100.0), 20.0, 1.0);
+        for (at, left) in [(-9.4, 0.05), (-7.2, 0.1), (-3.7, 0.25), (0.0, 0.5), (3.7, 0.75), (7.2, 0.9), (30.0, 1.0)] {
+            assert!((covered(&shadow, at) - left).abs() < 0.06, "{at}: {}", covered(&shadow, at));
+        }
+        assert!((covered(&shadow_bands((180.0, 100.0), 20.0, 0.4), 50.0) - 0.4).abs() < 0.01);
+        assert_eq!(shadow_bands((180.0, 100.0), 0.0, 0.4), vec![(0.0, 0.4)]);
+        assert!(shadow_bands((180.0, 0.0), 20.0, 0.4).is_empty() && soft_edge_bands((f32::NAN, 1.0), 2.0).is_empty());
+    }
 
     #[test]
     fn bands_ramp_to_the_requested_opacity() {

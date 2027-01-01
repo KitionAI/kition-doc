@@ -3985,6 +3985,29 @@ fn inline_chart_is_a_figure_with_its_alt_text() {
     assert_eq!(figure, Some(("Sales by quarter".to_string(), 1)));
 }
 
+/// A part of a diagram with a shadow is drawn as a shape of its outline, which casts it; one without is
+/// the path it is.
+#[test]
+fn a_diagram_part_with_a_shadow_is_drawn_as_a_shape_that_casts_it() {
+    use kition_doc_doc::drawing::{Effects, Fill, Geom, Line, Shadow};
+    use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg};
+    use kition_doc_doc::props::Rgb;
+    let segs = || vec![PathSeg::Move(10.0, 10.0), PathSeg::Line(60.0, 10.0), PathSeg::Line(60.0, 40.0), PathSeg::Close];
+    let part = |effects: Effects| GraphicItem::Path { segs: segs(), fill: Fill::Solid(Rgb::BLACK.into()), stroke: Line::default(), effects };
+    let shadow = Shadow { distance: 4.0, ..Shadow::new(Rgb(1, 2, 3).into()) };
+    let items = vec![part(Effects { shadow: Some(shadow.clone()), ..Default::default() }), part(Effects::default())];
+    let graphic = Graphic { kind: GraphicKind::Diagram, items, ..Default::default() };
+    let obj = InlineObject::Graphic { w: 216.0, h: 144.0, alt: String::new(), float: Default::default(), graphic: Arc::new(graphic) };
+    let mut d = Document::from_text("");
+    d.insert_object(&Pos::body(0, 0), obj, &Default::default()).unwrap();
+    let draws = flat(display::page_display(&d, &lay(&d).pages[0], &Default::default()));
+    let [display::Draw::Shape { rect, geometry, fill, effects, .. }, display::Draw::Path { .. }] = draws.as_slice() else { panic!("{draws:?}") };
+    let margin = (d.last_section.margin_left, d.last_section.margin_top);
+    assert_eq!([rect.x - margin.0, rect.y - margin.1, rect.w, rect.h], [10.0, 10.0, 50.0, 30.0]);
+    assert!(matches!(&**geometry, Geom::Custom { paths, .. } if paths[0].d == "M 0 0 L 50 0 L 50 30 Z"), "{geometry:?}");
+    assert_eq!((*fill, effects.shadow.as_ref()), (Some(Rgb::BLACK), Some(&shadow)));
+}
+
 #[test]
 fn chart_text_takes_letters_its_font_lacks_from_a_fallback_face() {
     use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
@@ -4142,6 +4165,7 @@ fn autofit_sizes_columns_by_their_content() {
     // A grid column narrower than its longest word grows; the others give up the difference.
     let mut t = Table::new(1, 3, 468.0);
     t.grid = vec![400.0, 20.0, 48.0];
+    cells_ask_for_the_grid(&mut t);
     t.rows[0].cells[1].blocks = vec![text("Unbreakable")];
     let mut d = Document::from_text("After");
     d.insert_block(StoryRef::Body, &Path::top(0), kition_doc_doc::Block::Table(t)).unwrap();

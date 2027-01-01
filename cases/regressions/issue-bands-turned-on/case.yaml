@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-bands-turned-on
+feature: doc.tables.edit
+intent: >-
+  Bands turned on for a table of a file whose rows name other formats of its style are still on
+  when the saved file is opened again: its rows and cells are written with the bands they are in.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/formats/docx/tests/fixtures.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, test: fixtures, filter: bands_turned_on_stay_on_in_a_file_that_named_none }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

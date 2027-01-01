@@ -385,6 +385,8 @@ struct Builder<'a> {
     in_note: bool,
     /// Check boxes so far.
     boxes: u32,
+    /// The width a picture has room for: of the text, or of the table cell it is in.
+    room: f32,
 }
 
 impl<'a> Builder<'a> {
@@ -479,6 +481,8 @@ impl<'a> Builder<'a> {
                 Inline::Image(img) => {
                     let key = self.doc.add_media(img.data.to_vec(), &img.ext);
                     let (w, h) = (finite_or(img.w, 72.0).clamp(1.0, 1584.0), finite_or(img.h, 72.0).clamp(1.0, 1584.0));
+                    let fit = (self.room / w).min(1.0);
+                    let (w, h) = (w * fit, h * fit);
                     let obj = InlineObject::Image {
                         stroke: Default::default(),
                         effects: Default::default(),
@@ -643,7 +647,10 @@ impl<'a> Builder<'a> {
                 let span = (c.colspan.clamp(1, 63) as usize).min(cols.saturating_sub(g).max(1));
                 let w: f32 = tb.grid.get(g..(g + span).min(tb.grid.len())).map(|s| s.iter().sum()).unwrap_or(72.0);
                 g += span;
+                let [_, left, _, right] = kition_doc_doc::table::CELL_MARGINS;
+                let outside = std::mem::replace(&mut self.room, (w - left - right).max(18.0));
                 let mut blocks = self.blocks(&c.blocks, depth + 1);
+                self.room = outside;
                 if blocks.is_empty() || matches!(blocks.last().map(|b| &**b), Some(Block::Table(_))) {
                     blocks.push(para_block(Paragraph::new()));
                 }
@@ -700,7 +707,8 @@ pub fn to_doc(flow: &Flow) -> Document {
         doc.styles.upsert(code_style());
     }
     let notes = flow.notes.iter().map(|(label, note)| (label.as_str(), note.as_slice())).collect();
-    let mut builder = Builder { doc: &mut doc, notes, marked: HashSet::new(), copies: MAX_NOTE_COPIES, in_note: false, boxes: 0 };
+    let room = doc.last_section.text_width();
+    let mut builder = Builder { doc: &mut doc, notes, marked: HashSet::new(), copies: MAX_NOTE_COPIES, in_note: false, boxes: 0, room };
     let body = builder.blocks(&flow.blocks, 0);
     doc.body = body;
     let m = &flow.meta;

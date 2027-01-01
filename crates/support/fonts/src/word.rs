@@ -633,15 +633,26 @@ pub fn measured_line_metrics(family: &str) -> Option<(f64, f64)> {
         }
         "fangsong" => (0.863, 0.25),
         f if f.contains("仿宋") => (0.863, 0.25),
-        // 等线 (DengXian) in a face 1.36 em tall, 0.983 em of it above the baseline.
-        "dengxian" | "等线" | "dengxian light" | "等线 light" => return Some((0.983, 0.377)),
+        // 等线 (DengXian) in a face 1.354 em tall, 0.983 em of it above the baseline.
+        "dengxian" | "等线" | "dengxian light" | "等线 light" => return Some((0.983, 0.371)),
+        // 新宋体 (NSimSun) and 楷体_GB2312, by its Chinese name, in faces of their own.
+        "新宋体" | "nsimsun" => return Some((1.064, 0.403)),
+        "楷体_gb2312" => return Some((0.945, 0.346)),
         // The face of Cambria Math's text, 1.172 em tall.
         "cambria math" => return Some((0.950, 0.222)),
         // MS Mincho and Meiryo are drawn in a lighter face than the one standing in for them.
         "ＭＳ 明朝" | "ms mincho" | "meiryo" => return Some((1.183, 0.420)),
-        // The Song, Hei and Kai faces stand 0.969 em above the baseline and 0.329 em below.
-        f if !f.starts_with("华文") && regional_list(f).is_some_and(|l| [SONG, HEI, KAI].iter().any(|s| std::ptr::eq(*s, l))) => {
-            return Some((0.969, 0.329));
+        // The Song and Hei faces stand 0.975 em above the baseline and 0.325 em below, the Kai
+        // face 0.981 and 0.319: each 1.3 em tall.
+        f if !f.starts_with("华文") => {
+            let is = |list: &[&str]| regional_list(f).is_some_and(|l| std::ptr::eq(l, list));
+            return if is(SONG) || is(HEI) {
+                Some((0.975, 0.325))
+            } else if is(KAI) {
+                Some((0.981, 0.319))
+            } else {
+                None
+            };
         }
         _ => return None,
     };
@@ -690,6 +701,15 @@ pub fn measured_advance(family: &str, c: char) -> Option<f32> {
         return None;
     }
     crate::advances::width(kind(&family.to_lowercase())?, c)
+}
+
+/// How much wider each character of a Chinese family that may be missing is in bold, in em: such a
+/// family is emboldened, which makes its glyphs a unit of the font wider. `None` for other families.
+pub fn bold_widening(family: &str) -> Option<f32> {
+    Some(match kind(&family.to_lowercase())? {
+        Kind::DengXian => 1.0 / 2048.0,
+        _ => 0.001,
+    })
 }
 
 /// How far the lines of a font's own design reach above and below the baseline, in font units: its
@@ -755,6 +775,13 @@ pub fn alignment_edges(face: &crate::FontFace, family: &str, (ascent, descent): 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chinese_family_without_a_bold_is_a_unit_wider_in_bold() {
+        assert_eq!((bold_widening("宋体"), bold_widening("SimHei"), bold_widening("微软雅黑")), (Some(0.001), Some(0.001), Some(0.001)));
+        assert_eq!(bold_widening("等线"), Some(1.0 / 2048.0));
+        assert_eq!((bold_widening("Arial"), bold_widening("PingFang SC")), (None, None));
+    }
 
     #[test]
     fn missing_latin_families_fall_back_to_pingfang_except_calibri_and_aptos() {

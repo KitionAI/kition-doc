@@ -109,3 +109,40 @@ fn a_text_path_keeps_the_room_of_its_lines_unless_it_is_trimmed() {
         assert_eq!(above < 0.1 && below < 0.1, !kept, "{xml}: {above} and {below}");
     }
 }
+
+#[test]
+fn art_text_that_does_not_wrap_fills_a_shape_as_wide_as_its_line() {
+    use kition_doc_doc::graphic::TextFrame;
+    use kition_doc_doc::para::{Anchor, Float, Wrap};
+    // Shapes 144 and 30 points wide and 90 tall, 20 points from the column's edge.
+    let place = |words: &str, width: f32, bent: bool, frame: TextFrame| {
+        let mut doc = Document::new();
+        let size = CharProps { size: Some(40.0), ..Default::default() };
+        let story = doc.add_part(kition_doc_doc::PartKind::TextBox, vec![kition_doc_doc::para_block(Paragraph::with_text(words, size))]);
+        let mut art = InlineObject::new_shape(DrawingKind::TextBox, kition_doc_doc::drawing::rect(), width, 90.0);
+        if let InlineObject::Shape { story: own, warp, text, float, .. } = &mut art {
+            (*own, *warp, *text) = (Some(story), bent.then(|| Geom::preset("textInflate")), Some(frame));
+            *float = Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 20.0, ..Default::default() };
+        }
+        let mut paragraph = Paragraph::with_text("", Default::default());
+        paragraph.insert_object(0, art, &Default::default()).unwrap();
+        doc.body = vec![kition_doc_doc::para_block(paragraph)];
+        let laid = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+        let left = doc.last_section.margin_left;
+        laid.pages[0]
+            .items
+            .iter()
+            .find_map(|item| if let Placed::Object { rect, .. } = item { Some((rect.x - left, rect.w, rect.h)) } else { None })
+            .unwrap()
+    };
+    let unwrapped = TextFrame { wrap: false, ..Default::default() };
+    let (x, wide, tall) = place("A LONG LINE OF ART", 144.0, true, unwrapped.clone());
+    assert!(x == 20.0 && wide > 300.0 && tall == 90.0, "{x} {wide} {tall}");
+    // As wide whatever width its shape was given, and narrower than one given too much.
+    assert_eq!(place("A LONG LINE OF ART", 30.0, true, unwrapped.clone()), (x, wide, tall));
+    let (_, narrow, _) = place("A", 144.0, true, unwrapped.clone());
+    assert!((15.0..60.0).contains(&narrow), "{narrow}");
+    // Wrapped art text keeps the shape's width, and so does text that isn't bent.
+    assert_eq!(place("A LONG LINE OF ART", 144.0, true, TextFrame::default()).1, 144.0);
+    assert_eq!(place("A LONG LINE OF ART", 144.0, false, unwrapped).1, 144.0);
+}

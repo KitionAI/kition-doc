@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-unwrapped-art-text
+feature: doc.drawing.vml-art-text
+intent: >-
+  Art text bent to fill its shape, whose lines do not wrap, fills a shape as wide as its widest line,
+  whatever width the shape was given.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_see_through_text.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: art_text_that_does_not_wrap_fills_a_shape_as_wide_as_its_line }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

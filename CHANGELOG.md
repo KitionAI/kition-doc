@@ -22,18 +22,37 @@
   every picture and Quick Part whose bytes are not at hand when a changed file is read again or copied from.
 - Word documents are laid out closer to how their authors see them:
   - The columns of a table that is not fixed are as wide as its cells ask for and its longest words need. A row's text starts
-    below the thicker of the borders around it, rows kept together and rows of a set height stay whole, and a cell grows to
-    hold the objects its text goes around.
+    below the thicker of the borders around it, rows kept together stay whole, a row with less room left than the height set
+    for it moves to the next page, and a cell grows to hold the objects its text goes around. Columns under a title that
+    keeps to one line have room for it, and a currency sign stays with its amount.
   - Full-width punctuation closes up before a mark hangs past the end of a line, for opening marks and for the rest of a
-    word too. Closing marks hang in body text, headers and notes, and stay inside table cells and text boxes.
+    word too. Closing marks hang in body text, headers and notes, and stay inside table cells and text boxes. A word after
+    a space takes the room all marks and gaps of its line can give.
+  - A line may end after a dash inside a word, an opening mark or a currency sign stays with what follows it, and an indent
+    in characters is in characters of the paragraph's own size.
   - Text keeps clear of floating objects with the spaces of its paragraph, follows their outlines, and objects above their
-    paragraph are placed one after another. A paragraph kept together is beside an object as a whole.
+    paragraph are placed one after another. A paragraph kept together is beside an object as a whole. An object stays where
+    it was placed when one of a later paragraph reaches up to it, goes to the next page with its paragraph, and stands
+    beside or below one it may not overlap. Body text goes around the objects of its page's header and footer, and starts
+    below a tall header its section takes over.
   - Lines of pictures, equations and letters with a shadow or a glow are as high as what they hold, and text of different
-    sizes lines up by its tops, middles or bottoms where the paragraph says so.
-  - Emphasis marks are drawn: a dot, a comma or a circle by each character.
+    sizes lines up by its tops, middles or bottoms where the paragraph says so. Lines of Chinese text are as high as their
+    typeface asks for, and each sign it lacks comes from a face for signs.
+  - Equations take the room they take with Cambria Math where that font is missing.
+  - Emphasis marks are drawn: a dot, a comma or a circle by each character. Wavy borders are drawn as waves, a dot leader
+    reaches the number after it, and a paragraph goes on through columns of different widths.
+  - Pictures with a 3-D rotation are drawn turned, in perspective too, and keep their 3-D settings when saved. Soft edges
+    and blurred shadows fade evenly, and a shadow is as large as its scale says.
   - Two lines in one have their brackets, art text and watermarks keep the room around their letters, and watermarks over
-    each other are both seen.
+    each other are both seen. Bent art text that does not wrap is as wide as its widest line.
+  - The outline of a shape has the ends, corners, dashes, gradient and opacity the file gives it, in a shape with a path of
+    its own too. A picture or shape turned in the text takes the room its file gives it, and one larger than its page keeps
+    its size.
+  - Shapes and the parts of smart graphics have the gradients, outlines and shadows their theme and style name.
+  - A tab goes to the next line with the text that does not fit after it.
   - The tints, shades and hues of theme and style colours are mixed by the amount of light.
+- A picture put in a column or a table cell, or read from a web page's table, is at most as wide as that column or cell.
+- Bands turned on for a table of a Word file that names other formats for its rows stay on when the file is opened again.
 - Envelopes, Labels, merged letters (Finish & Merge) and a new blank page made of an open document are one step of whoever
   made them, in a document the host saves: Undo brings the letter back, and the steps before it can still be undone. They
   used to clear the history, and Undo did nothing. An envelope of a document with a password is saved with that password.

@@ -345,7 +345,9 @@ pub(crate) trait EqText {
 /// Lays out an `EQ` field's nodes.
 pub(crate) fn layout(eq: &Eq, t: &mut dyn EqText) -> MathLayout {
     let b = seq(&eq.nodes, t);
-    MathLayout { width: b.w.max(0.0), ascent: b.a.max(0.0), descent: b.d.max(0.0), items: b.items, slots: Vec::new() }
+    let sizes = b.items.iter().map(|item| if let MItem::Glyphs { size, .. } = item { *size } else { 0.0 });
+    let em = sizes.fold(0.0, f32::max);
+    MathLayout { width: b.w.max(0.0), ascent: b.a.max(0.0), descent: b.d.max(0.0), em, items: b.items, slots: Vec::new() }
 }
 
 fn seq(nodes: &[Node], t: &mut dyn EqText) -> EqBox {

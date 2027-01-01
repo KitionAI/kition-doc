@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-sign-faces
+feature: doc.layout.font-substitution
+intent: >-
+  Each sign a Chinese font lacks is drawn in the first of the faces for signs that has it and its line is as
+  tall as that face's, also where another face of the text's region has the sign.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_font_slots.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_sign_the_chinese_font_lacks_has_a_face_for_signs }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 60
+since: "2027-01-01"

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-title-keeps-columns
+feature: doc.layout.table-position
+intent: >-
+  The columns under a cell that sets a width and keeps to one line are together no narrower than
+  it when the table is narrowed.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_table_columns.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_cell_over_several_columns_kept_to_one_line_keeps_them_as_wide_together }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

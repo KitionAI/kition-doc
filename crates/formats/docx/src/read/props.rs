@@ -283,51 +283,6 @@ impl PropCtx {
     }
 }
 
-/// A paragraph's indents in characters (`w:leftChars`, `w:rightChars`, `w:firstLineChars`,
-/// `w:hangingChars`, in hundredths), for the sides that have no indent in twips: a character is
-/// the paragraph's font size. Where the twips are there too they are what the writer laid the
-/// characters out to, and stay.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct IndentChars {
-    pub left: Option<f32>,
-    pub right: Option<f32>,
-    /// The first line's (negative: hanging).
-    pub first: Option<f32>,
-}
-
-impl IndentChars {
-    /// The character indents of a `w:pPr`.
-    pub fn of(ppr: &El) -> IndentChars {
-        let Some(ind) = ppr.child("w:ind") else { return IndentChars::default() };
-        let chars = |name: &str| ind.attr(name).and_then(int).filter(|v| *v != 0).map(|v| v.clamp(-100_000, 100_000) as f32 / 100.0);
-        let twips = |names: &[&str]| names.iter().any(|name| ind.attr(name).is_some());
-        IndentChars {
-            left: chars("w:leftChars").or_else(|| chars("w:startChars")).filter(|_| !twips(&["w:left", "w:start"])),
-            right: chars("w:rightChars").or_else(|| chars("w:endChars")).filter(|_| !twips(&["w:right", "w:end"])),
-            first: chars("w:hangingChars").map(|v| -v).or_else(|| chars("w:firstLineChars")).filter(|_| !twips(&["w:hanging", "w:firstLine"])),
-        }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        *self == IndentChars::default()
-    }
-
-    /// `p`'s indents set from these, at `size` points a character.
-    pub fn apply(&self, p: &mut ParaProps, size: f32) {
-        let size = if size.is_finite() && size > 0.0 { size } else { return };
-        let points = |chars: f32| (chars * size).clamp(-crate::units::MAX_LEN_PT, crate::units::MAX_LEN_PT);
-        if let Some(v) = self.left {
-            p.indent_left = Some(points(v));
-        }
-        if let Some(v) = self.right {
-            p.indent_right = Some(points(v));
-        }
-        if let Some(v) = self.first {
-            p.indent_first = Some(points(v));
-        }
-    }
-}
-
 /// A table's or a list level's `w:jc` / `w:lvlJc`.
 pub fn align(v: &str) -> Align {
     match v {
@@ -531,25 +486,6 @@ pub fn look(e: &El) -> TableLook {
         l.banded_columns = !v;
     }
     l
-}
-
-/// The bands the conditional formats stored with a table's rows and cells name (`w:cnfStyle` of
-/// `w:trPr` and `w:tcPr`): whether any row or cell is in a row band, and in a column band. `None`
-/// when no row or cell names a format at all.
-pub fn named_bands<'a>(rows: impl Iterator<Item = &'a El>) -> Option<(bool, bool)> {
-    let mut found = None;
-    for row in rows {
-        let cells = row.children("w:tc").filter_map(|cell| cell.child("w:tcPr"));
-        for named in row.child("w:trPr").into_iter().chain(cells).filter_map(|props| props.child("w:cnfStyle")) {
-            // One digit for each format, the bands' after those of the first and last row and column.
-            let digit = |at: usize| named.attr("w:val").and_then(|v| v.as_bytes().get(at)) == Some(&b'1');
-            let on = |name: &str, at: usize| named.attr(name).map_or(digit(at), |v| matches!(v, "1" | "true" | "on"));
-            let (rows, columns) = found.get_or_insert((false, false));
-            *columns |= on("w:oddVBand", 4) || on("w:evenVBand", 5);
-            *rows |= on("w:oddHBand", 6) || on("w:evenHBand", 7);
-        }
-    }
-    found
 }
 
 pub fn trpr(e: &El) -> RowProps {

@@ -105,9 +105,9 @@ fn punctuation_compression_toggle_invalidates_paragraph_layout_cache() {
 
 #[test]
 fn punctuation_compression_squeezes_each_mark_by_a_fifth_of_its_size() {
-    // (The name is the one cases/regressions/issue-punctuation-squeeze runs.) Calibrated on
-    // this text: a line's full-width marks give up half the largest
-    // one's size in all. Two marks at 20 pt absorb 10 pt of overflow but not 11 pt.
+    // (The name is the one cases/regressions/issue-punctuation-squeeze runs.) For a character a
+    // line may start with, the marks before it give up half a character in all: two at 20 pt absorb
+    // 10 pt of overflow but not 11 pt. The rest of a word or a closing mark may take all they have.
     let text = "A\u{ff1a}B\u{ff0c}C";
     let natural = width(&paragraph(text, 468.0, None, Align::Left));
     assert_eq!(paragraph(text, natural - 9.9, Some("compressPunctuation"), Align::Left).lines.len(), 1);
@@ -227,4 +227,48 @@ fn compression_takes_back_part_of_each_gap_between_chinese_and_digits() {
     let natural = width(&spaced(text, 468.0, None));
     assert_eq!(spaced(text, natural - 9.9, Some("compressPunctuation")).lines.len(), 1);
     assert_eq!(spaced(text, natural - 10.5, Some("compressPunctuation")).lines.len(), 2);
+}
+
+/// Where the first `word` of `text` ends and the space before it starts, on a line with room for all.
+fn natural(text: &str, word: &str) -> (f32, f32) {
+    let para = spaced(text, 468.0, None);
+    assert_eq!(para.lines.len(), 1);
+    let (start, line) = (text.find(word).unwrap(), &para.lines[0]);
+    let x = |k: usize| line.cl_left(k).unwrap();
+    let last = para.clusters.iter().position(|c| c.end == start + word.len()).unwrap();
+    let space = para.clusters.iter().position(|c| c.end == start).unwrap();
+    (x(last) + para.clusters[last].adv, x(space))
+}
+
+/// Whether the first line of `text` still has `word` with `width` for it.
+fn on_first_line(text: &str, word: &str, width: f32) -> bool {
+    spaced(text, width, Some("compressPunctuation")).lines[0].stop >= text.find(word).unwrap() + word.len()
+}
+
+#[test]
+fn a_word_after_a_space_takes_back_what_all_marks_and_gaps_give() {
+    // Two marks give up 10 pt each at 20 pt and four gaps beside digits 2.4 pt each, for a word after a
+    // space, its last letter too.
+    let text = "\u{6c49}4\u{6c49}5\u{6c49}\u{ff1a}\u{6c49}\u{5b57}\u{ff0c}\u{6c49}\u{5b57}\u{6c49} wifi\u{5b57}";
+    let (end, _) = natural(text, "wifi");
+    assert!(on_first_line(text, "wifi", end - 29.5) && !on_first_line(text, "wifi", end - 29.8));
+    // A Chinese character after a space too, more than half of itself.
+    let text = "\u{6c49}\u{ff1a}\u{6c49}\u{5b57}\u{ff0c}\u{6c49} \u{5b50}\u{5b57}";
+    let (end, _) = natural(text, "\u{5b50}");
+    assert!(on_first_line(text, "\u{5b50}", end - 19.9) && !on_first_line(text, "\u{5b50}", end - 20.2));
+    // Without marks the gaps do it alone.
+    let text = "\u{6c49}4\u{6c49}5\u{6c49}\u{6c49}\u{6c49}\u{5b57} wifi\u{5b57}";
+    let (end, _) = natural(text, "wifi");
+    assert!(on_first_line(text, "wifi", end - 9.5) && !on_first_line(text, "wifi", end - 9.8));
+}
+
+#[test]
+fn text_whose_space_starts_past_the_edge_goes_to_the_next_line() {
+    // Three marks could give 30 pt, more than the space and the letter take, but not for text that
+    // already reached the edge.
+    let text = "\u{6c49}\u{ff1a}\u{6c49}\u{5b57}\u{ff0c}\u{6c49}\u{5b57}\u{6c49}\u{ff0c}\u{6c49} i\u{5b57}";
+    let (end, space) = natural(text, "i");
+    assert!(end - space < 25.0, "{end} {space}");
+    assert!(on_first_line(text, "i", space + 0.1));
+    assert!(!on_first_line(text, "i", space - 0.1));
 }

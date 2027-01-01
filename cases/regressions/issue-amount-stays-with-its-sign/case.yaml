@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-amount-stays-with-its-sign
+feature: doc.layout.table-position
+intent: >-
+  In the width a column needs, a currency sign, the spaces after it and the amount are one word, as
+  they are on a line.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_table_columns.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_currency_sign_and_its_amount_are_one_word_of_a_column }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

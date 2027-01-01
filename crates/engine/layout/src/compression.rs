@@ -201,6 +201,15 @@ impl Marks {
         self.text_before(clusters, c0, k).is_some_and(|before| before.kind == ClKind::Space)
     }
 
+    /// The first of the spaces before cluster `k` on the line from `c0` on.
+    pub(super) fn space_start(&self, clusters: &[Cluster], c0: usize, k: usize) -> Option<usize> {
+        (c0..k)
+            .rev()
+            .take_while(|k| clusters.get(*k).is_some_and(|cluster| matches!(cluster.kind, ClKind::Space | ClKind::Marker)))
+            .filter(|k| clusters.get(*k).is_some_and(|cluster| cluster.kind == ClKind::Space))
+            .last()
+    }
+
     /// The cluster before `k` on the line from `c0` on that is no marker.
     fn text_before<'a>(&self, clusters: &'a [Cluster], c0: usize, k: usize) -> Option<&'a Cluster> {
         clusters.get((*self.previous.get(k)?).filter(|before| *before >= c0)?)

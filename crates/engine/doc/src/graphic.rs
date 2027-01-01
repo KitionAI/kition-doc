@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::drawing::{Fill, Geom, Line};
+use crate::drawing::{Effects, Fill, Geom, Line};
 use crate::props::Rgb;
 
 /// A chart or a smart graphic, as items ready to draw.
@@ -93,7 +93,7 @@ impl GraphicKind {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum GraphicItem {
     /// A shape of `geometry` filling `rect` ([x, y, width, height], stored as its `frame`), with
-    /// the shared fill and line (no fill and no line when left out).
+    /// the shared fill, line and effects (none when left out).
     Shape {
         #[serde(rename = "frame", with = "crate::stored::rect_frame")]
         rect: [f32; 4],
@@ -102,6 +102,9 @@ pub enum GraphicItem {
         fill: Fill,
         #[serde(default, skip_serializing_if = "Line::is_empty")]
         stroke: Line,
+        /// The shadow behind it and the other effects.
+        #[serde(default, skip_serializing_if = "crate::effects::is_none")]
+        effects: Effects,
     },
     /// A path: polygons, pie slices, line series.
     Path {
@@ -112,6 +115,9 @@ pub enum GraphicItem {
         fill: Fill,
         #[serde(default, skip_serializing_if = "Line::is_empty")]
         stroke: Line,
+        /// The shadow behind it and the other effects.
+        #[serde(default, skip_serializing_if = "crate::effects::is_none")]
+        effects: Effects,
     },
     /// One line of text in `rect`, aligned horizontally by `align`, centred vertically.
     Text {
@@ -150,11 +156,11 @@ impl GraphicItem {
     /// A shape of preset `preset` in `rect`, filled with `fill` and outlined in `stroke` (`width`
     /// points), as charts and diagrams draw them.
     pub fn shape(rect: [f32; 4], preset: &str, fill: Option<Rgb>, stroke: Option<Rgb>, width: f32) -> GraphicItem {
-        GraphicItem::Shape { rect, geometry: Geom::preset(preset), fill: paint(fill), stroke: pen(stroke, width) }
+        GraphicItem::Shape { rect, geometry: Geom::preset(preset), fill: paint(fill), stroke: pen(stroke, width), effects: Effects::default() }
     }
     /// A path filled with `fill` and outlined in `stroke` (`width` points).
     pub fn path(segs: Vec<PathSeg>, fill: Option<Rgb>, stroke: Option<Rgb>, width: f32) -> GraphicItem {
-        GraphicItem::Path { segs, fill: paint(fill), stroke: pen(stroke, width) }
+        GraphicItem::Path { segs, fill: paint(fill), stroke: pen(stroke, width), effects: Effects::default() }
     }
 }
 

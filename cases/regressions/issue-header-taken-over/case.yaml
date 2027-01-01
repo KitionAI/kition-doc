@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-header-taken-over
+feature: doc.layout.float-position
+intent: >-
+  A section with no header of its own starts its text below the header it takes over, when that is
+  taller than the margin.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_reaching_floats.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_section_starts_below_the_header_it_takes_over }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

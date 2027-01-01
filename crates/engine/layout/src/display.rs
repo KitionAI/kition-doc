@@ -6,7 +6,7 @@ use kition_doc_doc::drawing::{DrawingKind, Effects, Fill, Geom, InkStroke, Line}
 use kition_doc_doc::effects::opacity;
 use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign};
 use kition_doc_doc::outline::{shaded, shaded_gradient, with_ends};
-use kition_doc_doc::para::InlineObject;
+use kition_doc_doc::para::{InlineObject, MAX_OBJECT};
 use kition_doc_doc::props::{Border, BorderStyle, Rgb, TabLeader, TextDirection, Underline};
 use kition_doc_doc::section::SectionStart;
 use kition_doc_doc::text_look::EmphasisMark;
@@ -17,6 +17,7 @@ use kition_doc_geom::{Rect, Spin};
 use crate::letters::Letters;
 use crate::math::MItem;
 use crate::para::{ClKind, LineEnd, ParaLayout};
+pub use crate::pen::Pen;
 use crate::{Page, Placed};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +63,15 @@ pub const SYNTHETIC_BOLD: f64 = 0.05;
 pub struct PathGradient {
     pub gradient: kition_doc_doc::drawing::Gradient,
     pub rect: Rect,
+}
+
+/// A piece of what a camera shows ([`Draw::Seen`]).
+#[derive(Clone, Debug)]
+pub struct Seen {
+    /// The part of the items in it, in their own coordinates (`None`: all of them).
+    pub clip: Option<Rect>,
+    /// Where that is seen: the affine map from the items' coordinates to the page's.
+    pub place: [f32; 6],
 }
 
 #[derive(Clone, Debug)]
@@ -128,8 +138,8 @@ pub enum Draw {
         /// A gradient fill over the outline, its colours resolved (`fill` its first colour, for
         /// what draws one).
         gradient: Option<std::sync::Arc<kition_doc_doc::drawing::Gradient>>,
-        /// The outline's dash (`None`: solid).
-        dash: Option<kition_doc_doc::drawing::Dash>,
+        /// How the outline is drawn.
+        pen: Box<Pen>,
         /// The arrowheads at the start and the end of a line.
         ends: [Option<kition_doc_doc::drawing::LineEnd>; 2],
     },
@@ -151,7 +161,8 @@ pub enum Draw {
         gradient: Option<std::sync::Arc<PathGradient>>,
         stroke: Option<Rgb>,
         stroke_width: f32,
-        stroke_alpha: f32,
+        /// How the stroke is drawn.
+        pen: Box<Pen>,
     },
     /// An inline chart or diagram's draws, as one figure with its alt text (for tagged PDF).
     Figure {
@@ -180,6 +191,11 @@ pub enum Draw {
     /// edge where a line runs past it.
     Clipped {
         rect: Rect,
+        items: Vec<Draw>,
+    },
+    /// `items` as the camera of a 3-D rotation shows them: drawn once for each of the `pieces`.
+    Seen {
+        pieces: Vec<Seen>,
         items: Vec<Draw>,
     },
     /// A rotated or flipped picture, shape or chart: `items` drawn turned by `spin` about page
@@ -525,13 +541,25 @@ fn border_stroke(s: BorderStyle) -> Stroke {
         BorderStyle::Dotted => Stroke::Dotted,
         BorderStyle::Dashed | BorderStyle::DotDash => Stroke::Dashed,
         BorderStyle::Double | BorderStyle::Triple => Stroke::Double,
-        BorderStyle::Wavy | BorderStyle::WavyDouble => Stroke::Wave,
+        BorderStyle::Wavy => Stroke::Wave,
+        BorderStyle::WavyDouble => Stroke::DoubleWave,
         _ => Stroke::Solid,
     }
 }
 
 /// A border line from `(x0, y0)` to `(x1, y1)` (paragraph rules and character borders).
 fn rule(pal: &Palette, x0: f32, y0: f32, x1: f32, y1: f32, b: &Border, alpha: f32) -> Draw {
+    if let Some(segs) = ((y0 - y1).abs() < 0.01).then(|| zigzag(x0.min(x1), x0.max(x1), y0, b)).flatten() {
+        return Draw::Path {
+            segs,
+            fill: None,
+            fill_alpha: alpha,
+            gradient: None,
+            stroke: Some(pal.opt(b.color.as_ref()).unwrap_or(Rgb::BLACK)),
+            stroke_width: HAIRLINE,
+            pen: Box::new(crate::pen::Pen { alpha, join: kurbo::Join::Miter, ..Default::default() }),
+        };
+    }
     Draw::Line {
         x0,
         y0,
@@ -542,6 +570,38 @@ fn rule(pal: &Palette, x0: f32, y0: f32, x1: f32, y1: f32, b: &Border, alpha: f3
         stroke: border_stroke(b.style),
         alpha,
     }
+}
+
+/// The width of a fine line, whatever the border's own: a dot of a printer with 600 of them an inch.
+const HAIRLINE: f32 = 0.12;
+
+/// The lines of a wavy border across the page, from `x0` to `x1` about `y`: a fine line at 45° up and
+/// down, four border widths high, or two of them below each other, three widths each. `None` for any
+/// other border.
+fn zigzag(x0: f32, x1: f32, y: f32, b: &Border) -> Option<Vec<PathSeg>> {
+    let lines = match b.style {
+        BorderStyle::Wavy => 1,
+        BorderStyle::WavyDouble => 2,
+        _ => return None,
+    };
+    let height = crate::wave_height(b) / lines as f32;
+    let steps = ((x1 - x0) / height).clamp(0.0, 20_000.0) as usize;
+    let mut segs = Vec::with_capacity((steps + 2) * lines);
+    for line in 0..lines {
+        let top = y + height * (line as f32 - lines as f32 / 2.0);
+        let bottom = top + height;
+        segs.push(PathSeg::Move(x0, (top + bottom) / 2.0));
+        // Half a stroke down, then whole ones.
+        for step in 0..=steps {
+            let (x, to) = (x0 + height * (step as f32 + 0.5), if step % 2 == 0 { bottom } else { top });
+            if x > x1 {
+                segs.push(PathSeg::Line(x1, if step % 2 == 0 { to - (x - x1) } else { to + (x - x1) }));
+                break;
+            }
+            segs.push(PathSeg::Line(x, to));
+        }
+    }
+    Some(segs)
 }
 
 /// Closed box around one line segment of a character-border group, widened by `space`.
@@ -762,7 +822,7 @@ fn warp_draws(flat: &[Draw], rect: Rect, preset: &str, adjust: &[(String, f64)],
 
 /// A path filled in one colour.
 pub(crate) fn filled(segs: Vec<PathSeg>, color: Rgb, alpha: f32) -> Draw {
-    Draw::Path { segs, fill: Some(color), fill_alpha: alpha, gradient: None, stroke: None, stroke_width: 0.0, stroke_alpha: 1.0 }
+    Draw::Path { segs, fill: Some(color), fill_alpha: alpha, gradient: None, stroke: None, stroke_width: 0.0, pen: Box::default() }
 }
 
 /// [`PathSeg`]s as a path.
@@ -830,6 +890,7 @@ fn inked(draws: Vec<Draw>) -> Vec<Draw> {
             Draw::Turned { x, y, turn, items } => Some(Draw::Turned { x, y, turn, items: inked(items) }),
             Draw::Rotated { cx, cy, spin, items } => Some(Draw::Rotated { cx, cy, spin, items: inked(items) }),
             Draw::Clipped { rect, items } => Some(Draw::Clipped { rect, items: inked(items) }),
+            Draw::Seen { pieces, items } => Some(Draw::Seen { pieces, items: inked(items) }),
             Draw::Figure { alt, kind, draws } => Some(Draw::Figure { alt, kind, draws: inked(draws) }),
             d => Some(d),
         })
@@ -1412,7 +1473,7 @@ fn lines(
             // ending at or before the text after the tab.
             let (mut gx, end) = (x + a + adv * 0.5, x + b);
             let mut glyphs = Vec::new();
-            while gx + adv <= end + 0.01 && glyphs.len() < 2000 {
+            while gx + adv <= end + 0.05 && glyphs.len() < 2000 {
                 glyphs.push((gid, gx, base));
                 gx += adv;
             }
@@ -1701,26 +1762,44 @@ fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32, prompts: b
     let inside = |r: &[f32; 4]| Rect::new(rect.x + r[0] * sx, rect.y + r[1] * sy, r[2] * sx, r[3] * sy);
     let mut out = Vec::with_capacity(g.items.len());
     let pal = doc.palette();
+    // A chart's lines end round where they do not say how.
+    let pen = |line: &Line, rect: Rect| {
+        let pen = Pen::of(line, rect, &pal);
+        if g.kind == GraphicKind::Chart && line.cap.is_none() { Pen { cap: kurbo::Cap::Round, ..pen } } else { pen }
+    };
     for it in &g.items {
         match it {
-            GraphicItem::Shape { rect: r, geometry, fill, stroke } => out.push(Draw::Shape {
+            GraphicItem::Shape { rect: r, geometry, fill, stroke, effects } => out.push(Draw::Shape {
                 rect: inside(r),
                 geometry: Box::new(geometry.clone()),
                 fill: kition_doc_doc::drawing::fill_rgb(fill, &pal),
                 fill_alpha: kition_doc_doc::drawing::fill_alpha(fill),
                 stroke: kition_doc_doc::drawing::line_rgb(stroke, &pal),
                 stroke_width: kition_doc_doc::drawing::line_width(stroke) * k,
-                effects: Box::default(),
+                effects: Box::new(kition_doc_doc::effects::resolved(effects, &pal)),
                 gradient: kition_doc_doc::drawing::fill_gradient(fill, &pal).map(std::sync::Arc::new),
-                dash: None,
+                pen: Box::new(pen(stroke, inside(r))),
                 ends: [stroke.head, stroke.tail],
             }),
-            GraphicItem::Path { segs, fill, stroke } => {
+            GraphicItem::Path { segs, fill, stroke, effects } if kition_doc_doc::effects::drawn(effects) => {
+                let Some(area) = path_box(segs) else { continue };
+                let own = GraphicItem::Shape {
+                    rect: [area.x, area.y, area.w, area.h],
+                    geometry: Geom::Custom { paths: vec![custom_path(segs, area, *fill != Fill::None)], source: None },
+                    fill: fill.clone(),
+                    stroke: stroke.clone(),
+                    effects: effects.clone(),
+                };
+                out.extend(graphic_draws(doc, &Graphic { items: vec![own], source: None, chart: None, ..*g }, rect, alpha, prompts));
+            }
+            GraphicItem::Path { segs, fill, stroke, .. } => {
                 let segs = page_segs(segs, |x, y| (rect.x + x * sx, rect.y + y * sy));
                 // A gradient runs across what it fills: a bar, a slice, an area.
+                let area = path_box(&segs);
                 let gradient = kition_doc_doc::drawing::fill_gradient(fill, &pal)
-                    .zip(path_box(&segs))
+                    .zip(area)
                     .map(|(gradient, rect)| std::sync::Arc::new(PathGradient { gradient, rect }));
+                let pen = Box::new(pen(stroke, area.unwrap_or(rect)));
                 out.push(Draw::Path {
                     segs,
                     fill: kition_doc_doc::drawing::fill_rgb(fill, &pal),
@@ -1728,7 +1807,7 @@ fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32, prompts: b
                     gradient,
                     stroke: kition_doc_doc::drawing::line_rgb(stroke, &pal),
                     stroke_width: kition_doc_doc::drawing::line_width(stroke) * k,
-                    stroke_alpha: 1.0,
+                    pen,
                 })
             }
             // An empty placeholder's prompt shows on screen only, never in print.
@@ -1747,6 +1826,19 @@ fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32, prompts: b
         }
     }
     out
+}
+
+/// `segs`, in the box `area`, as the outline of a shape.
+fn custom_path(segs: &[PathSeg], area: Rect, filled: bool) -> kition_doc_doc::drawing::CustomPath {
+    let at = |x: f32, y: f32| format!("{} {}", x - area.x, y - area.y);
+    let step = |seg: &PathSeg| match *seg {
+        PathSeg::Move(x, y) => format!("M {}", at(x, y)),
+        PathSeg::Line(x, y) => format!("L {}", at(x, y)),
+        PathSeg::Cubic(a, b, c, d, x, y) => format!("C {} {} {}", at(a, b), at(c, d), at(x, y)),
+        PathSeg::Close => "Z".to_owned(),
+    };
+    let d = segs.iter().map(step).collect::<Vec<_>>().join(" ");
+    kition_doc_doc::drawing::CustomPath { width: area.w.into(), height: area.h.into(), d, filled, stroked: true, shade: None }
 }
 
 /// Scale from the size `built` points a graphic's items were made for to `len` points; 1 when
@@ -1830,8 +1922,8 @@ struct Look<'a> {
     ink: &'a [InkStroke],
 }
 
-/// The draws of a shape at `rect`: a preset outline, custom paths, or an ink stroke (left out
-/// under Review › Hide Ink); its colours resolved through `pal`.
+/// The draws of a shape at `rect`: its outline, custom paths without effects as paths, or an ink stroke
+/// (left out under Review › Hide Ink); its colours resolved through `pal`.
 fn shape_draws(pal: &kition_doc_doc::Palette, rect: Rect, look: &Look, opts: &DisplayOptions, out: &mut Vec<Draw>) {
     use kition_doc_doc::drawing as dr;
     if look.kind == DrawingKind::Ink {
@@ -1849,9 +1941,12 @@ fn shape_draws(pal: &kition_doc_doc::Palette, rect: Rect, look: &Look, opts: &Di
     let fill = dr::fill_rgb(look.fill, pal);
     let stroke = dr::line_rgb(look.stroke, pal);
     let width = dr::line_width(look.stroke);
-    if let Geom::Custom { paths, .. } = look.geometry {
+    if let Geom::Custom { paths, .. } = look.geometry
+        && !kition_doc_doc::effects::drawn(look.effects)
+    {
         let width = if width.is_finite() { width.clamp(0.0, 200.0) } else { 0.75 };
         let gradient = dr::fill_gradient(look.fill, pal).map(|gradient| std::sync::Arc::new(PathGradient { gradient, rect }));
+        let pen = Box::new(Pen::of(look.stroke, rect, pal));
         for p in paths {
             let path = dr::path_outline(p, rect.x, rect.y, rect.w, rect.h);
             let mode = p.fill_mode();
@@ -1875,7 +1970,7 @@ fn shape_draws(pal: &kition_doc_doc::Palette, rect: Rect, look: &Look, opts: &Di
                 gradient,
                 stroke,
                 stroke_width: width,
-                stroke_alpha: dr::line_alpha(look.stroke),
+                pen: pen.clone(),
             };
             let ends = |c| (c, with_ends(&path, f64::from(width.max(0.25)), look.stroke.head, look.stroke.tail));
             match stroke.map(ends).filter(|(_, (_, heads))| !heads.is_empty()) {
@@ -1899,7 +1994,7 @@ fn shape_draws(pal: &kition_doc_doc::Palette, rect: Rect, look: &Look, opts: &Di
         stroke_width: width,
         effects: Box::new(kition_doc_doc::effects::resolved(look.effects, pal)),
         gradient: dr::fill_gradient(look.fill, pal).map(std::sync::Arc::new),
-        dash: dr::line_dash(look.stroke),
+        pen: Box::new(Pen::of(look.stroke, rect, pal)),
         ends: [look.stroke.head, look.stroke.tail],
     });
 }
@@ -1921,6 +2016,7 @@ fn picture_draw(
 ) -> Vec<Draw> {
     use kition_doc_doc::drawing as dr;
     let pal = doc.palette();
+    let turned = effects.raw3d.as_deref();
     let effects = dr::picture_effects(effects, doc.media.get(media).map(|m| m.as_slice()));
     let alpha = alpha * dr::picture_alpha(adjust);
     let image = Draw::Image {
@@ -1935,7 +2031,22 @@ fn picture_draw(
     };
     let mut out = vec![image];
     out.extend(metafile_text_draws(doc, rect, crop, media, alpha));
-    out
+    crate::camera::seen(out, rect, turned)
+}
+
+/// How the shadow `s` of a shape or a picture at `rect` is drawn: the map from its silhouette to where that
+/// falls, the bands of its blur, and how much a band grows the silhouette across and down for each of
+/// its points (the blur is not scaled with the shadow). Without a fill only the outline casts it.
+pub fn shadow_look(s: &kition_office_core::stored::Shadow, rect: Rect, filled: bool) -> (kurbo::Affine, Vec<(f32, f32)>, (f64, f64)) {
+    use kition_doc_doc::effects as fx;
+    let (blur, opacity) = (s.blur as f32, fx::opacity(&s.color));
+    let (across, down) = (s.sx.abs().clamp(0.01, 100.0), s.sy.abs().clamp(0.01, 100.0));
+    let bands = if filled {
+        fx::shadow_bands((rect.w * across as f32, rect.h * down as f32), blur, opacity)
+    } else {
+        fx::bands(-blur / 2.0, blur / 2.0, opacity)
+    };
+    (crate::letters::shadow_place(s, rect), bands, (1.0 / across, 1.0 / down))
 }
 
 pub fn seg_path(segs: &[PathSeg]) -> BezPath {
@@ -2237,18 +2348,15 @@ pub fn ink_in(o: &InlineObject, rect: Rect) -> Vec<InkStroke> {
 
 /// Where inline object `obj` is drawn, given its cluster's box (`adv` × `obj_h` standing on the
 /// baseline at `cx`): inside the room kept for its effects.
-/// A rotated one's unrotated frame, centred in that room.
+/// A rotated one's unrotated frame, where that stands in the room it takes.
 pub(crate) fn inline_rect(obj: Option<&InlineObject>, cx: f32, base: f32, adv: f32, obj_h: f32) -> Rect {
     let frame = obj.and_then(InlineObject::frame);
     let [l, t, r, b] = frame.map_or([0.0; 4], |(_, _, float)| float.effect_extent());
     let room = Rect::new(cx + l, base - obj_h + t, (adv - l - r).max(0.0), (obj_h - t - b).max(0.0));
     let Some((w, h, float)) = frame.filter(|(_, _, f)| f.rot != 0.0) else { return room };
-    // The room is the rotated bounds of the (possibly scaled-down) frame: undo the rotation.
-    let (w, h) = (kition_doc_geom::finite(w).clamp(1.0, 4000.0), kition_doc_geom::finite(h).clamp(1.0, 4000.0));
-    let (bw, _) = float.spin().extent(w, h);
-    let k = if bw > 0.0 { room.w / bw } else { 1.0 };
-    let (fw, fh) = (w * k, h * k);
-    Rect::new(room.x + (room.w - fw) / 2.0, room.y + (room.h - fh) / 2.0, fw, fh)
+    let (w, h) = (kition_doc_geom::finite(w).clamp(1.0, MAX_OBJECT), kition_doc_geom::finite(h).clamp(1.0, MAX_OBJECT));
+    let [left, top, ..] = float.room(w, h);
+    Rect::new(cx + left, base - obj_h + top, w, h)
 }
 
 /// Characters that stand upright in vertical (top-to-bottom) text, a table

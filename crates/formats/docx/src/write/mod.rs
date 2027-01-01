@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kition_doc_doc::numbering::{Level, LevelSuffix};
 use kition_doc_doc::para::{InlineObject, MAX_GROUP_CHILDREN};
+use kition_doc_doc::props::ParaProps;
 use kition_doc_doc::styles::{Style, StyleKind};
 use kition_doc_doc::table::Table;
 use kition_doc_doc::{Block, Blocks, Document, MAX_TABLE_DEPTH, PartKind};
@@ -139,8 +140,15 @@ pub(crate) struct Writer<'d> {
 
 impl Writer<'_> {
     /// The sides the style of `p` indents in characters.
-    fn char_indents(&self, p: &kition_doc_doc::props::ParaProps) -> props::CharIndents {
-        self.char_indents.get(p.style.as_deref().unwrap_or("Normal")).copied().unwrap_or_default()
+    fn char_indents(&self, p: &ParaProps) -> props::CharIndents {
+        let mut sides = self.char_indents.get(p.style.as_deref().unwrap_or("Normal")).copied().unwrap_or_default();
+        if (sides.left || sides.first) && (p.indent_left.is_some() || p.indent_first.is_some()) {
+            let bare = ParaProps { style: p.style.clone(), numbering: p.numbering, ..ParaProps::default() };
+            let was = self.doc.styles.resolve_para(&bare);
+            let level = was.numbering.and_then(|list| self.doc.numbering.level(list.num, list.level));
+            sides.shown = Some(level.map_or([was.indent_left, was.indent_first], |level| [level.indent, -level.hanging]));
+        }
+        sides
     }
 }
 
@@ -1281,7 +1289,7 @@ impl KeptStyles {
     pub(crate) fn of_both(base: &Document, now: &Document) -> [Self; 2] {
         let [mut was, mut is] = [base, now].map(Self::of);
         let find = |doc: &Document, id: &str| doc.styles.styles.iter().find(|style| style.id == id).map(|style| style.para.clone());
-        let indents = |para: &kition_doc_doc::props::ParaProps| [para.indent_left, para.indent_right, para.indent_first];
+        let indents = |para: &ParaProps| [para.indent_left, para.indent_right, para.indent_first];
         let changed: Vec<String> = was.markup.keys().filter(|id| !is.markup.contains_key(*id)).cloned().collect();
         for id in changed {
             let Some(there) = find(now, &id) else { continue };
@@ -1352,7 +1360,7 @@ fn char_indents(doc: &Document, kept: &KeptStyles) -> HashMap<String, props::Cha
         }
         let [left, right, first] = sides.map(|side| side == Some(true));
         if left || right || first {
-            out.insert((*id).to_string(), props::CharIndents { left, right, first });
+            out.insert((*id).to_string(), props::CharIndents { left, right, first, shown: None });
         }
     }
     out
@@ -1384,7 +1392,11 @@ fn styles_xml(doc: &Document, kept: &HashMap<String, El>, char_indents: &HashMap
         match kept.get(&st.id) {
             Some(e) => w.raw(&e.to_xml()),
             None => {
-                let base = st.based_on.as_deref().and_then(|id| char_indents.get(id)).copied().unwrap_or_default();
+                let mut base = st.based_on.as_deref().and_then(|id| char_indents.get(id)).copied().unwrap_or_default();
+                if base.left || base.first {
+                    let was = s.resolve_para(&ParaProps { style: st.based_on.clone(), ..ParaProps::default() });
+                    base.shown = Some([was.indent_left, was.indent_first]);
+                }
                 w.raw(&style_markup_on(st, doc.palette(), base));
             }
         }

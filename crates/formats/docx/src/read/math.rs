@@ -20,7 +20,8 @@ pub fn read_omath(e: &El, jc: MathJc) -> Math {
 }
 
 /// The marks equation `e` has as a whole, as a `w:rPr`: the colour of its brackets, roots and lines
-/// (`m:ctrlPr`; its text's in an equation of text alone), and the lines and shading all its text has.
+/// (`m:ctrlPr`; its text's in an equation of text alone), their size when all its text says its own, and
+/// the lines and shading all its text has.
 pub fn whole_marks(e: &El) -> El {
     fn collect<'a>(e: &'a El, text: &mut Vec<Option<&'a El>>, structures: &mut Vec<Option<&'a El>>, depth: usize) {
         for k in e.els() {
@@ -42,6 +43,9 @@ pub fn whole_marks(e: &El) -> El {
     };
     let mut marks: Vec<El> = common(if structures.is_empty() { &text } else { &structures }, "w:color").into_iter().collect();
     marks.extend(["w:strike", "w:dstrike", "w:highlight", "w:u", "w:shd"].into_iter().filter_map(|name| common(&text, name)));
+    if text.iter().all(|pr| pr.is_some_and(|pr| pr.child("w:sz").is_some())) {
+        marks.extend(common(&structures, "w:sz"));
+    }
     crate::marks::element("w:rPr", &[], marks)
 }
 

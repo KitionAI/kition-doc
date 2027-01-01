@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-outline-pen
+feature: doc.drawing.picture-shape
+intent: >-
+  The outline of a shape ends flat where it does not say how, and square or round where it does,
+  with its own corners, dashes, gradient and opacity, whether the shape is a preset or has a path
+  of its own.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/render/render/src/lib.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-render, filter: a_line_ends_and_is_painted_as_its_outline_says }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

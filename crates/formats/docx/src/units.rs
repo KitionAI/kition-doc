@@ -2,8 +2,9 @@
 
 use crate::xml::El;
 
-/// Largest absolute length we accept, points (beyond any real page: 200 inches).
-pub const MAX_LEN_PT: f32 = 14_400.0;
+/// Largest absolute length we accept, points: that of the largest object laid out, far beyond any
+/// real page.
+pub const MAX_LEN_PT: f32 = kition_doc_doc::para::MAX_OBJECT;
 
 /// Parse a number, accepting decimals and ISO 29500 universal measures (`1in`, `2.5cm`, `12pt`,
 /// `3mm`, `1pc`, `1pi`). `per_pt` is how many file units make a point when there's no unit

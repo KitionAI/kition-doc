@@ -2,29 +2,77 @@
 //! drawn by the reader the Office kits share ([`kition_office_core::smartart`]) and kept as Doc's
 //! [`GraphicItem`]s. This side finds the diagram's parts in the package and maps the items.
 
+use kition_doc_doc::Palette;
+use kition_doc_doc::drawing::{Effects, Fill, Geom, Line, resolved_rgb};
 use kition_doc_doc::graphic::{GraphicItem, PathSeg, TextAlign};
 use kition_doc_doc::props::Rgb;
-use kition_office_core::smartart::{self, Item, Seg};
+use kition_office_core::preset::FillMode;
+use kition_office_core::smartart::{self, Item, Seg, ShapeItem};
 
 use super::Reader;
+use super::theme_formats::{Look, ThemeFormats};
 use crate::package::{Rel, Rels, rel_is, rt};
 use crate::xml::El;
 
-/// The items of a smart graphic's drawing, scaled so its extent fills the `w` × `h` (points) frame.
-/// `data` is the diagram's data model, for the prompts of empty placeholder nodes; `layout` its
-/// layout definition, by which a frame of another size than the drawing's is laid out again.
-/// `image` maps a relationship id of the drawing part to a `Document::media` key.
+/// The items of a smart graphic's drawing, scaled so its extent fills the `w` × `h` (points) frame,
+/// painted as their shapes and the theme's `formats` say, in the colours of `palette`. `data` is the
+/// diagram's data model, for the prompts of empty placeholder nodes; `layout` its layout definition,
+/// by which a frame of another size than the drawing's is laid out again. `image` maps a relationship
+/// id of the drawing part to a `Document::media` key.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn diagram_items(
     drawing: &El,
     data: Option<&El>,
     layout: Option<&El>,
-    theme: &[Rgb],
+    palette: &Palette,
+    formats: &ThemeFormats,
     w: f32,
     h: f32,
     image: &mut dyn FnMut(&str) -> Option<String>,
 ) -> Vec<GraphicItem> {
-    let theme: Vec<kition_kdm::color::Rgb> = theme.iter().map(|c| (*c).into()).collect();
-    smartart::items_laid_out(drawing, data, layout, &theme, w, h, image).into_iter().map(item).collect()
+    let theme: Vec<kition_kdm::color::Rgb> = palette.scheme().iter().map(|c| (*c).into()).collect();
+    let mut looks = Looks { palette, formats, last: None };
+    smartart::shape_items(drawing, data, layout, &theme, w, h, image).into_iter().map(|drawn| item(drawn, &mut looks)).collect()
+}
+
+/// The looks of a drawing's shapes, whose items come one shape after another.
+struct Looks<'a> {
+    palette: &'a Palette,
+    formats: &'a ThemeFormats,
+    last: Option<(&'a El, Look)>,
+}
+
+impl<'a> Looks<'a> {
+    /// How the item of `shape` filled by `mode`, which has the plain colours `fill` and `stroke` and a line
+    /// of `width`, is painted. The first filled item of a shape casts its shadow.
+    fn paint(&mut self, shape: &'a El, mode: FillMode, fill: Option<Rgb>, stroke: Option<Rgb>, width: f32) -> (Fill, Line, Effects) {
+        if !self.last.as_ref().is_some_and(|(of, _)| std::ptr::eq(*of, shape)) {
+            let mut look = self.formats.look(shape.child("dsp:spPr"), shape.child("dsp:style"));
+            look.effects.raw3d = None;
+            look.fill = self.plain(look.fill);
+            look.stroke.fill = look.stroke.fill.map(|f| self.plain(f));
+            self.last = Some((shape, look));
+        }
+        let Some((_, look)) = &mut self.last else { return (Fill::None, Line::default(), Effects::default()) };
+        let fill = match (mode, fill) {
+            (FillMode::None, _) => Fill::None,
+            (FillMode::Norm, _) => look.fill.clone(),
+            (_, shaded) => shaded.map_or(Fill::None, |c| Fill::Solid(c.into())),
+        };
+        let width = look.stroke.width.or(Some(f64::from(width)));
+        let stroke = stroke.map_or_else(Line::default, |_| Line { width, ..look.stroke.clone() });
+        let casts = fill != Fill::None || look.fill == Fill::None;
+        let effects = if casts { std::mem::take(&mut look.effects) } else { Effects::default() };
+        (fill, stroke, effects)
+    }
+
+    /// `fill` in the plain colour it has, where it is of one.
+    fn plain(&self, fill: Fill) -> Fill {
+        match fill {
+            Fill::Solid(c) => self.palette.resolve(&c).map_or(Fill::None, |rgb| Fill::Solid(resolved_rgb(rgb, c.alpha))),
+            fill => fill,
+        }
+    }
 }
 
 /// The preset Doc draws for one of [`smartart::SIMPLE_PRESETS`] (a rectangle for another).
@@ -41,23 +89,26 @@ fn kind_of(prst: &str) -> &'static str {
     }
 }
 
-fn item(i: Item) -> GraphicItem {
+fn item<'a>(drawn: ShapeItem<'a, El>, looks: &mut Looks<'a>) -> GraphicItem {
     let rgb = |c: Option<kition_kdm::color::Rgb>| c.map(Rgb::from);
-    match i {
-        Item::Preset { rect, prst, fill, stroke, stroke_width } => GraphicItem::shape(rect, kind_of(&prst), rgb(fill), rgb(stroke), stroke_width),
-        Item::Path { segs, fill, stroke, stroke_width } => GraphicItem::path(
-            segs.into_iter()
+    match drawn.item {
+        Item::Preset { rect, prst, fill, stroke, stroke_width } => {
+            let (fill, stroke, effects) = looks.paint(drawn.shape, drawn.fill, rgb(fill), rgb(stroke), stroke_width);
+            GraphicItem::Shape { rect, geometry: Geom::preset(kind_of(&prst)), fill, stroke, effects }
+        }
+        Item::Path { segs, fill, stroke, stroke_width } => {
+            let (fill, stroke, effects) = looks.paint(drawn.shape, drawn.fill, rgb(fill), rgb(stroke), stroke_width);
+            let segs = segs
+                .into_iter()
                 .map(|s| match s {
                     Seg::Move(x, y) => PathSeg::Move(x, y),
                     Seg::Line(x, y) => PathSeg::Line(x, y),
                     Seg::Cubic(a, b, c, d, x, y) => PathSeg::Cubic(a, b, c, d, x, y),
                     Seg::Close => PathSeg::Close,
                 })
-                .collect(),
-            rgb(fill),
-            rgb(stroke),
-            stroke_width,
-        ),
+                .collect();
+            GraphicItem::Path { segs, fill, stroke, effects }
+        }
         Item::Text { rect, text, size, color, bold, align, font, prompt } => GraphicItem::Text {
             rect,
             text,
@@ -118,16 +169,16 @@ impl Reader<'_> {
         let model = data.and_then(|d| self.graphic_part(d));
         let layout = layout.and_then(|l| self.graphic_part(l));
         let drels = self.pkg.rels(path);
-        let theme = self.doc.theme_colors();
+        let palette = self.doc.palette();
+        let formats = self.formats.clone();
         let mut image = |id: &str| self.media_for(&drels, id);
-        diagram_items(&root, model.as_deref(), layout.as_deref(), &theme, w, h, &mut image)
+        diagram_items(&root, model.as_deref(), layout.as_deref(), &palette, &formats, w, h, &mut image)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kition_doc_doc::THEME_COLORS;
 
     #[test]
     fn shared_items_become_docs_graphic_items() {
@@ -135,12 +186,40 @@ mod tests {
         // its text, the theme passed through in Doc's colours.
         let x = r#"<dsp:drawing xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dsp:spTree><dsp:sp><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:ln><a:noFill/></a:ln></dsp:spPr><dsp:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="2000"/><a:t>Foo</a:t></a:r></a:p></dsp:txBody></dsp:sp></dsp:spTree></dsp:drawing>"#;
         let root = crate::xml::parse(x.as_bytes()).unwrap();
-        let out = diagram_items(&root, None, None, &THEME_COLORS, 100.0, 50.0, &mut |_| None);
+        let out = diagram_items(&root, None, None, &Palette::default(), &ThemeFormats::default(), 100.0, 50.0, &mut |_| None);
         assert!(
             matches!(&out[0], GraphicItem::Shape { geometry, fill: kition_doc_doc::drawing::Fill::Solid(c), .. } if geometry.preset_name() == Some("roundRect") && kition_doc_doc::drawing::rgb_of(c) == Rgb(0x15, 0x60, 0x82)),
             "{out:?}"
         );
         assert!(matches!(&out[1], GraphicItem::Text { text, size, .. } if text == "Foo" && *size == 20.0), "{out:?}");
+    }
+
+    #[test]
+    fn a_diagrams_shapes_are_painted_by_their_style_and_the_theme() {
+        let theme = r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:fmtScheme><a:fillStyleLst><a:gradFill><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:lumOff val="17500"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill></a:fillStyleLst><a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="dash"/></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst><a:outerShdw blurRad="101600" dist="50800" dir="5400000"><a:schemeClr val="phClr"><a:alpha val="60000"/></a:schemeClr></a:outerShdw></a:effectLst></a:effectStyle></a:effectStyleLst></a:fmtScheme></a:themeElements></a:theme>"#;
+        let sp = |prst: &str| {
+            format!(
+                r#"<dsp:sp><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="381000"/></a:xfrm><a:prstGeom prst="{prst}"><a:avLst/></a:prstGeom></dsp:spPr><dsp:style><a:lnRef idx="1"><a:schemeClr val="lt1"/></a:lnRef><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="1"><a:scrgbClr r="0" g="0" b="0"/></a:effectRef></dsp:style></dsp:sp>"#
+            )
+        };
+        let x = format!(
+            r#"<dsp:drawing xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dsp:spTree>{}{}</dsp:spTree></dsp:drawing>"#,
+            sp("rect"),
+            sp("cube")
+        );
+        let (root, theme) = (crate::xml::parse(x.as_bytes()).unwrap(), crate::xml::parse(theme.as_bytes()).unwrap());
+        let out = diagram_items(&root, None, None, &Palette::default(), &ThemeFormats::read(&theme), 50.0, 30.0, &mut |_| None);
+        let GraphicItem::Shape { fill: Fill::Gradient(g), stroke, effects, .. } = &out[0] else { panic!("{out:?}") };
+        let accent1 = kition_doc_doc::Color::theme(kition_doc_doc::color::SchemeSlot::Accent1);
+        assert_eq!((g.stops.len(), &g.stops[1].color), (2, &accent1));
+        assert!(stroke.dash.is_some() && stroke.width == Some(0.5), "{stroke:?}");
+        assert_eq!(effects.shadow.as_ref().map(|s| s.color.clone()), Some(accent1.with_alpha(0.6)));
+        // The faces of a cube: one is the gradient, the others its colour lighter and darker; one shadow.
+        let faces: Vec<_> =
+            out[1..].iter().filter_map(|i| if let GraphicItem::Path { fill, effects, .. } = i { Some((fill, effects)) } else { None }).collect();
+        assert_eq!(faces.iter().filter(|(fill, _)| matches!(fill, Fill::Gradient(_))).count(), 1, "{faces:?}");
+        assert!(faces.iter().filter(|(fill, _)| matches!(fill, Fill::Solid(_))).count() >= 2, "{faces:?}");
+        assert_eq!(faces.iter().filter(|(_, effects)| effects.shadow.is_some()).count(), 1, "{faces:?}");
     }
 
     #[test]
@@ -163,11 +242,11 @@ mod tests {
         let tops = |out: &[GraphicItem]| -> Vec<f32> {
             out.iter().filter_map(|i| if let GraphicItem::Shape { rect, .. } = i { Some(rect[1]) } else { None }).collect()
         };
-        let laid = diagram_items(&root, None, Some(&layout), &THEME_COLORS, 120.0, 40.0, &mut |_| None);
+        let laid = diagram_items(&root, None, Some(&layout), &Palette::default(), &ThemeFormats::default(), 120.0, 40.0, &mut |_| None);
         let t = tops(&laid);
         assert!(t.len() == 2 && (t[0] - t[1]).abs() < 0.01, "side by side: {laid:?}");
         // Without the layout definition the stored drawing keeps its arrangement.
-        let stored = diagram_items(&root, None, None, &THEME_COLORS, 120.0, 40.0, &mut |_| None);
+        let stored = diagram_items(&root, None, None, &Palette::default(), &ThemeFormats::default(), 120.0, 40.0, &mut |_| None);
         let t = tops(&stored);
         assert!(t.len() == 2 && t[1] > t[0], "one above the other: {stored:?}");
     }

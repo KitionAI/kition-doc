@@ -1210,7 +1210,7 @@ fn replace_runs(
     placeholder: bool,
 ) -> Result<usize, CmdError> {
     let styled = doc.styles.get("PlaceholderText").is_some();
-    let max_w = doc.sections().first().map(|(_, sp)| sp.text_width()).unwrap_or(468.0);
+    let max_w = kition_doc_layout::object_room(doc, story, path);
     let media = match content {
         Content::Picture { bytes, .. } => Some(doc.add_media(bytes.to_vec(), picture_ext(bytes))),
         Content::Text(_) | Content::Document(_) => None,

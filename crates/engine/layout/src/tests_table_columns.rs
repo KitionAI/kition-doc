@@ -144,3 +144,43 @@ fn columns_narrowed_to_the_page_keep_their_cells_margins() {
     assert!(a + b > 468.0 && found.iter().sum::<f32>() < 510.0, "{found:?}");
     assert!(((found[0] - 40.0) / (found[1] - 40.0) - a / b).abs() < 0.005, "{found:?} for {a} and {b}");
 }
+
+#[test]
+fn a_table_set_wider_than_its_room_is_as_wide_as_its_columns_need() {
+    let word: &'static str = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz";
+    let need = text_width(word);
+    let rows: &[&[Cell]] = &[&[cell(150.0, word), (Some(200.0), "x", 1, true), (Some(200.0), "y", 1, true)]];
+    assert!(need > 200.0 && need < 468.0, "{need}");
+    assert_widths(table(Some(550.0), &[150.0, 200.0, 200.0], rows), &[need, 200.0, 200.0]);
+    // One set no wider than its room stays in it.
+    let found = widths(table(Some(460.0), &[150.0, 200.0, 200.0], rows));
+    assert!((found.iter().sum::<f32>() - 468.0).abs() < 0.05, "{found:?}");
+}
+
+#[test]
+fn a_cell_over_several_columns_kept_to_one_line_keeps_them_as_wide_together() {
+    let below: &[Cell] = &[cell(200.0, "x"), cell(200.0, "y"), cell(200.0, "z")];
+    let over = |width: f32, whole: bool| {
+        let title: &[Cell] = &[(Some(width), "t", 2, whole), cell(200.0, "u")];
+        widths(table(None, &[200.0; 3], &[title, below]))
+    };
+    let even = over(400.0, false);
+    assert!(even.iter().all(|w| (w - 156.0).abs() < 0.5), "{even:?}");
+    // The two under it keep what it asks for; the third gives all there is to give.
+    let found = over(400.0, true);
+    assert!((found[0] - 200.0).abs() < 0.05 && (found[1] - 200.0).abs() < 0.05 && (found[2] - 68.0).abs() < 0.05, "{found:?}");
+    // Asking for less, it lets them give some of it.
+    let found = over(300.0, true);
+    assert!((found[0] - found[1]).abs() < 0.5 && found[0] > 156.5 && found[0] < 199.0, "{found:?}");
+    assert!((found.iter().sum::<f32>() - 468.0).abs() < 0.05, "{found:?}");
+}
+
+#[test]
+fn a_currency_sign_and_its_amount_are_one_word_of_a_column() {
+    let amount: &'static str = "$            1,234";
+    let found = widths(table(Some(300.0), &[40.0, 260.0], &[&[cell(40.0, amount), cell(260.0, "x")]]));
+    assert!((found[0] - text_width(amount)).abs() < 0.05, "{found:?}");
+    // Other text parts at its spaces.
+    let found = widths(table(Some(300.0), &[40.0, 260.0], &[&[cell(40.0, "a            1,234"), cell(260.0, "x")]]));
+    assert!((found[0] - 40.0).abs() < 0.05, "{found:?}");
+}

@@ -315,3 +315,27 @@ fn tab_leaders_are_drawn_in_a_font_that_has_them() {
         }
     }
 }
+
+#[test]
+fn a_dot_leader_ends_up_to_a_twentieth_of_a_point_past_the_next_text() {
+    // Another dot would end further past the text after the tab than that, wherever the tab stop is.
+    for step in 0..32 {
+        let mut doc = document("Title\t7", false);
+        doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props.tabs.as_mut().unwrap()[0].pos = 200.0 + step as f32 * 0.1;
+        let layout = measure(&doc);
+        let draws = page_display(&doc, &layout.pages[0], &Default::default());
+        let (mut dots, mut number, mut adv) = (Vec::new(), 0.0, 0.0);
+        for draw in &draws {
+            let Draw::Glyphs { glyphs, text, face, size, .. } = draw else { continue };
+            if text.starts_with('.') {
+                dots = glyphs.iter().map(|g| g.1).collect();
+                adv = face.advance(glyphs[0].0) as f32 * size / face.upem.max(1.0) as f32;
+            } else if text.ends_with('7') {
+                number = glyphs.last().unwrap().1;
+            }
+        }
+        let (gap, end) = (dots[1] - dots[0], dots.last().unwrap() + adv);
+        assert!(end <= number + 0.051, "{step}: ends at {end}, the number is at {number}");
+        assert!(end + gap > number + 0.049, "{step}: room for another dot between {end} and {number}");
+    }
+}

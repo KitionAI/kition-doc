@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-picture-3d-rotation
+feature: doc.drawing.picture-shape
+intent: >-
+  A picture with a 3-D rotation is drawn turned, as its camera shows it, in parallel or in perspective,
+  and a picture or a shape keeps its 3-D settings when it is saved.
+layer: gate
+source: { kind: synthetic, from: crates/engine/layout/src/tests_camera.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_picture_is_drawn_as_its_camera_shows_it }
+  - cargo-test: { package: kition-doc-layout, filter: a_picture_in_perspective_is_drawn_in_pieces_that_meet }
+  - cargo-test: { package: kition-doc-layout, filter: a_picture_without_a_turn_is_drawn_as_it_is }
+  - cargo-test: { package: kition-doc-docx, test: fixtures, filter: a_picture_and_a_shape_keep_their_three_d_settings }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

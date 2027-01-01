@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-diagram-part-shadow
+feature: doc.drawing.smart-graphic
+intent: >-
+  A part of a smart graphic with a path of its own casts the shadow it is given, as a shape does.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_diagram_part_with_a_shadow_is_drawn_as_a_shape_that_casts_it }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

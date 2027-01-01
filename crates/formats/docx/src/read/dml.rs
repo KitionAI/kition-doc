@@ -19,7 +19,7 @@ use crate::xml::El;
 /// Most gradient stops kept.
 const MAX_STOPS: usize = 32;
 
-fn is_color(e: &El) -> bool {
+pub(crate) fn is_color(e: &El) -> bool {
     matches!(e.name.as_str(), "a:srgbClr" | "a:schemeClr" | "a:prstClr" | "a:sysClr" | "a:scrgbClr" | "a:hslClr")
 }
 
@@ -245,6 +245,12 @@ fn shadow(e: &El) -> Shadow {
     s.align = rect_align(e, "algn").filter(|a| *a != kition_doc_doc::effects::default_align(&s));
     s.rotate_with_shape = bool_attr(e, "rotWithShape").unwrap_or(true);
     s
+}
+
+/// The effects of a shape's or a picture's properties `sppr`, with its 3-D settings as the file has them.
+pub(crate) fn shape_effects(sppr: &El) -> Effects {
+    let raw: String = ["a:scene3d", "a:sp3d"].iter().filter_map(|name| sppr.child(name)).map(El::to_xml).collect();
+    Effects { raw3d: Some(raw).filter(|raw| !raw.is_empty()), ..sppr.child("a:effectLst").map(effects).unwrap_or_default() }
 }
 
 /// A shape's effects (`a:effectLst`, ECMA-376 Part 1 §20.1.8.26): its outer and inner shadow,

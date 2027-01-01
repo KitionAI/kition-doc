@@ -8,7 +8,7 @@ use kition_doc_fonts::math::glyph_bounds;
 use kition_doc_fonts::{FaceRef, FontDb};
 use kition_office_core::math::layout::{self, Base, MathFonts, Shaped, TextFace};
 use kition_office_core::math::table::MathTable;
-use kition_office_core::math::{MNode, Math, MathProps};
+use kition_office_core::math::{MNode, MRun, MSty, Math, MathProps, is_letter};
 use std::sync::Arc;
 
 /// A laid-out equation, in Doc's faces.
@@ -60,6 +60,10 @@ impl MathFonts for DocFonts {
     }
     fn stands_in(&self, family: &str) -> bool {
         kition_doc_fonts::word::resolve(family, false, false).substituted
+    }
+    fn line_box(&self, face: &FaceRef, c: char) -> Option<(f32, f32)> {
+        let (a, d) = sign_line(face, c)?;
+        Some((a as f32, d as f32))
     }
     fn shape(&self, face: &FaceRef, text: &str, script_level: u8) -> Vec<Shaped> {
         let feats = if script_level > 0 { vec![kition_doc_fonts::feature_value(b"ssty", script_level as u32)] } else { Vec::new() };
@@ -113,11 +117,45 @@ pub fn text_size(math: &MathLayout) -> Option<f32> {
 /// operators and other signs). The letters of normal text are its own font's. An equation known
 /// only by its linear form has the letters it sets.
 pub fn has_letters(math: &Math, laid: &MathLayout) -> bool {
-    let letters = |text: &str| text.chars().any(char::is_alphabetic);
+    let letters = |text: &str| text.chars().any(is_letter);
     if math.nodes.is_empty() {
         return laid.items.iter().any(|item| matches!(item, MItem::Glyphs { text, .. } if letters(text)));
     }
-    math.nodes.iter().any(|node| matches!(node, MNode::Run(run) if !run.nor && letters(&run.text)))
+    // An upright word is set as digits and operators are, not as a letter of the equation.
+    let word = |run: &MRun| matches!(run.sty, Some(MSty::Plain)) && run.text.is_ascii();
+    math.nodes.iter().any(|node| matches!(node, MNode::Run(run) if !run.nor && !word(run) && letters(&run.text)))
+}
+
+/// How far a line of `face` reaches above and below the baseline for a character `c` an equation takes
+/// from it, in em; `None` for a math face.
+fn sign_line(face: &FaceRef, c: char) -> Option<(f64, f64)> {
+    if kition_doc_fonts::math::table(face).is_some() {
+        return None;
+    }
+    // A Chinese character stands in the Song face.
+    if let Some(song) = crate::para::is_han(c).then(|| kition_doc_fonts::word::measured_line_metrics("SimSun")).flatten() {
+        return Some(song);
+    }
+    let (ascent, descent) = kition_doc_fonts::word::line_metrics(face);
+    let upem = face.upem.max(1.0);
+    Some((ascent / upem, descent / upem))
+}
+
+/// What a line of the equation's first character is as tall as, in em, when that is a sign of
+/// mathematics: a math face's line, or a line of the face that has the sign.
+pub fn first_sign(laid: &MathLayout) -> Option<(f64, f64)> {
+    let (text, face) = laid.items.iter().find_map(|item| match item {
+        MItem::Glyphs { text, face, glyphs, .. } if !glyphs.is_empty() => Some((text, face)),
+        _ => None,
+    })?;
+    let c = text.chars().next().filter(|c| !c.is_ascii() && !is_letter(*c))?;
+    let own = kition_doc_fonts::math::resolve_math("Cambria Math").0;
+    Some(if face.id() == own.id() {
+        (0.992, 0.208)
+    } else {
+        // One the equation's face lacks stands in a lower line, that of a font of signs.
+        sign_line(face, c).unwrap_or((0.882, 0.169))
+    })
 }
 
 /// Whether the equation is normal text only, with no mathematical text and no structure.
@@ -137,7 +175,9 @@ pub fn text_line(math: &MathLayout) -> (f32, f32) {
         }
         _ => None,
     });
-    lines.fold((math.ascent, math.descent), |(a, d), (up, down)| (a.max(up), d.max(down)))
+    // In a missing Cambria Math a character taller than its font's line keeps the room an equation has above.
+    let lead = if DocFonts.stands_in("Cambria Math") { 0.144 * text_size(math).unwrap_or(math.em) } else { 0.0 };
+    lines.fold((math.ascent + lead, math.descent), |(a, d), (up, down)| (a.max(up), d.max(down)))
 }
 
 #[cfg(test)]

@@ -506,6 +506,22 @@ fn an_equation_is_written_in_the_colour_it_is_given() {
 }
 
 #[test]
+fn an_equation_has_the_size_its_structures_say_where_all_its_text_says_one() {
+    let equation = |text: &str, more: &str, control: &str| {
+        let size = |size: &str| if size.is_empty() { String::new() } else { format!(r#"<w:rPr><w:sz w:val="{size}"/></w:rPr>"#) };
+        let (text, more, control) = (size(text), size(more), size(control));
+        format!(
+            r#"<w:p><m:oMath><m:d><m:dPr><m:ctrlPr>{control}</m:ctrlPr></m:dPr><m:e><m:r>{text}<m:t>x</m:t></m:r></m:e></m:d><m:r>{more}<m:t>+1</m:t></m:r></m:oMath></w:p>"#
+        )
+    };
+    // The brackets are 20 pt: with text of sizes of its own the equation is; text without one is the paragraph's.
+    let (doc, _) = body(&[equation("48", "24", "40"), equation("48", "", "40"), equation("48", "24", "")].concat());
+    let sizes: Vec<Option<f32>> =
+        doc.body.iter().filter_map(|b| if let Block::Para(p) = &**b { p.run_ranges().next().map(|(_, c)| c.size) } else { None }).collect();
+    assert_eq!(sizes, [Some(20.0), None, None]);
+}
+
+#[test]
 fn where_notes_start_counting_is_read_and_written() {
     use kition_doc_doc::section::{LineNumberRestart, NoteNumbering};
     let settings = format!(

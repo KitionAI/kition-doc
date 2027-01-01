@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use kition_doc_doc::numbering::{Level, LevelSuffix};
-use kition_doc_doc::para::{COLUMN_BREAK, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, SOFT_HYPHEN};
+use kition_doc_doc::para::{COLUMN_BREAK, InlineObject, LINE_BREAK, MAX_OBJECT, NoteKind, OBJ, PAGE_BREAK, SOFT_HYPHEN};
 use kition_doc_doc::props::{Align, AlignLast, CharProps, JustifyBy, LineSpacing, ParaProps, TabAlign, TabLeader, TabStop};
 use kition_doc_doc::resolve::{ResolvedChar, ResolvedPara, TextAlignment};
 use kition_doc_doc::section::CharGrid;
@@ -29,8 +29,7 @@ pub struct StyleRun {
     /// Line ascent/descent at this size, points.
     pub ascent: f32,
     pub descent: f32,
-    /// The room the letters' shadow, glow or reflection and their emphasis marks take above and below
-    /// that, points.
+    /// The room the letters' shadow, glow or reflection takes above and below that, points.
     pub effects: (f32, f32),
     /// Baseline shift (superscript etc.), points, positive up, with `align`.
     pub shift: f32,
@@ -369,9 +368,9 @@ pub struct ParaEnv<'a> {
     pub kern_marks: bool,
     /// What holds the text.
     pub held: Held,
-    /// The lines from this one on run this wide: a paragraph continuing in a column of another
-    /// width.
-    pub widen: Option<(usize, f32)>,
+    /// The lines from each of these on run as wide as it says: a paragraph that goes on in columns of
+    /// other widths, in order.
+    pub widths: &'a [(usize, f32)],
 }
 
 /// Which characters stand upright in text that runs top to bottom; the others lie along the line.
@@ -632,7 +631,6 @@ impl<'a> Builder<'a> {
             Some(f) => (rc.bold && f.get().weight < 600.0, rc.italic && !f.get().italic),
         };
         let (above, below) = rc.look.as_deref().map_or((0.0, 0.0), |look| crate::letters::effect_room(look, size, (a * k) as f32, (d * k) as f32));
-        let marked = rc.emphasis.map_or((0.0, 0.0), |mark| crate::emphasis::room(mark, size));
         let st = StyleRun {
             face,
             size,
@@ -642,7 +640,7 @@ impl<'a> Builder<'a> {
             rc: rc.clone(),
             ascent: (a * k) as f32,
             descent: (d * k) as f32,
-            effects: (above.max(marked.0), below.max(marked.1)),
+            effects: (above, below),
             shift: rc.baseline_shift() + align,
             align,
             row_shift: 0.0,
@@ -723,8 +721,11 @@ impl<'a> Builder<'a> {
                 _ if emoji.is_some() => (emoji, true),
                 _ if c.is_whitespace() || c.is_control() || c == SOFT_HYPHEN => (east_asian.then_some(prim), east_asian && math_ea),
                 _ if prim.covers(c) && (own || !in_math) => (east_asian.then_some(prim), east_asian && math_ea),
-                // Stay in the fallback face the word started in while it covers the letters.
-                Some(SegKey { face: Some(f), filler, default: same, .. }) if f.stands_in_for(c) && same == default && (!in_math || filler != own) => {
+                // Stay in the fallback face the word started in while it covers the letters; each sign
+                // has its own.
+                Some(SegKey { face: Some(f), filler, default: same, .. })
+                    if (c.is_alphanumeric() || in_math) && f.stands_in_for(c) && same == default && (!in_math || filler != own) =>
+                {
                     (Some(f), filler)
                 }
                 _ => {
@@ -736,8 +737,15 @@ impl<'a> Builder<'a> {
                             .flatten()
                             .map(|r| r.face)
                     };
+                    let like = |face: &FaceRef| {
+                        face.id() == prim.id() || kition_doc_fonts::word::stand_ins(&rc.font_ea, true).iter().any(|name| face.get().named(name))
+                    };
+                    // A sign or a letter of another script the font's faces lack has one of the faces
+                    // for signs before another style's face, which has a line height of its own.
+                    let own_script = c.is_alphabetic() && c >= '\u{2e80}';
                     match regional {
-                        Some(face) => (Some(face), false),
+                        Some(face) if like(&face) => (Some(face), false),
+                        Some(face) => (Some(symbol().filter(|_| !own_script).unwrap_or(face)), true),
                         None => {
                             let filled = symbol()
                                 .or_else(|| kition_doc_fonts::FontDb::global().fallback_styled(c, prim.id(), bold, italic).map(|f| FaceRef::of(&f)));
@@ -815,6 +823,13 @@ impl<'a> Builder<'a> {
             };
             let k = st.size / st.face.upem.max(1.0) as f32;
             let hscale = rc.scale / 100.0;
+            // A glyph emboldened for want of a bold face is one unit of the font wider: of the one it
+            // is from, or of the Chinese font named, whatever stands in for it.
+            let bolder = match rc.bold && !key.complex {
+                true if key.east_asian && !key.filler => kition_doc_fonts::word::bold_widening(&rc.font_ea).map(|em| em * st.size / k),
+                _ => None,
+            };
+            let bolder = bolder.unwrap_or(if st.synth_bold { 1.0 } else { 0.0 });
             // Group glyphs by cluster byte offset; graphemes may span several shaper clusters.
             let bounds: Vec<usize> = unicode_segmentation::UnicodeSegmentation::grapheme_indices(sub, true).map(|(i, _)| i).collect();
             let mut gi = 0usize;
@@ -827,7 +842,7 @@ impl<'a> Builder<'a> {
                         break;
                     }
                     self.glyphs.push(Glyph { gid: g.gid, dx: adv + g.x_offset as f32 * k * hscale, dy: g.y_offset as f32 * k });
-                    adv += g.x_advance as f32 * k * hscale;
+                    adv += (g.x_advance as f32 + if g.x_advance > 0 { bolder } else { 0.0 }) * k * hscale;
                     gi += 1;
                 }
                 let g1 = self.glyphs.len() as u32;
@@ -1409,12 +1424,11 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
                                 && float.wrap == kition_doc_doc::para::Wrap::Inline
                             {
                                 // It keeps its size in a line or a cell narrower than it is.
-                                let (w, h) = (w.clamp(1.0, 4000.0), h.clamp(1.0, 4000.0));
+                                let (w, h) = (w.clamp(1.0, MAX_OBJECT), h.clamp(1.0, MAX_OBJECT));
                                 // The line makes room for effects (shadows) around the picture too, and
-                                // for a rotated one's bounds.
-                                let [el, et, er, eb] = float.effect_extent();
-                                let (px, py) = float.spin_pad(w, h);
-                                push(&mut b, ClKind::Object(k), w + el + er + 2.0 * px, h + et + eb + 2.0 * py);
+                                // for a turned one.
+                                let [left, top, right, bottom] = float.room(w, h);
+                                push(&mut b, ClKind::Object(k), w + left + right, h + top + bottom);
                             } else {
                                 push(&mut b, ClKind::Object(k), 0.0, 0.0);
                             }
@@ -1483,10 +1497,11 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
                                     let eq = kition_doc_fonts::math::EquationLine {
                                         size: size as f64,
                                         // Its structures are spaced by their own text (see the shared layout).
-                                        base: size as f64,
+                                        base: ml.em as f64,
                                         ascent: ml.ascent as f64,
                                         descent: ml.descent as f64,
                                         letters: crate::math::has_letters(math, &ml),
+                                        sign: crate::math::first_sign(&ml),
                                         plain: math.nodes.iter().all(|n| matches!(n, kition_office_core::math::MNode::Run(_))),
                                     };
                                     let (a, d) = kition_doc_fonts::math::equation_line_metrics("Cambria Math", eq);
@@ -1546,17 +1561,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
     let to_para = |i: usize| -> Option<usize> {
         if left.is_empty() { Some(i) } else { ends.binary_search_by_key(&i, |e| e.0).ok().and_then(|k| ends.get(k)).map(|e| e.1) }
     };
-    let mut found = Vec::new();
-    for (i, o) in unicode_linebreak::linebreaks(&text) {
-        // "and/or" and web addresses stay whole: no break right after a slash; "a?b", "a!b" and
-        // "a-b" stay whole too, hyphen included (a word too long for the line still breaks
-        // anywhere).
-        let after_slash = text.get(..i).is_some_and(|t| t.ends_with(['/', '?', '!', '-']))
-            && text.get(i..).and_then(|t| t.chars().next()).is_some_and(char::is_alphanumeric);
-        if (o == unicode_linebreak::BreakOpportunity::Allowed || i < text.len()) && !after_slash {
-            found.push(i);
-        }
-    }
+    let mut found = crate::kinsoku::opportunities(&text);
     // Asian typography: kinsoku and breaking Latin words anywhere.
     crate::kinsoku::apply(&text, &mut found, rp.kinsoku, rp.word_wrap);
     let opps: std::collections::HashSet<usize> = found.into_iter().filter_map(to_para).collect();
@@ -2066,8 +2071,7 @@ fn break_lines(
     // Rows passed over because a word didn't fit beside a floating object.
     let mut skipped_rows = 0usize;
     loop {
-        if let Some((from, w)) = env.widen
-            && lines.len() >= from
+        if let Some((_, w)) = env.widths.iter().rev().find(|(from, _)| lines.len() >= *from)
             && w.is_finite()
         {
             width = w.max(12.0);
@@ -2268,15 +2272,23 @@ fn break_lines(
                 let end = xs.get(first - c0)? + pl.clusters.get(first)?.adv;
                 (end > right_edge + 0.01).then_some(())
             };
+            let spaced = !bound && !matches!(c.kind, ClKind::Space | ClKind::Marker) && marks.after_space(&pl.clusters, c0, j);
             let most = match bound {
+                // Text whose space already starts past the edge goes to the next line.
+                false if spaced && marks.space_start(&pl.clusters, c0, j).and_then(|k| xs.get(k - c0)).is_some_and(|x| *x > right_edge + 0.01) => 0.0,
                 false => marks.reach_past(&pl.clusters, c0, j),
                 // A word whose first letter is past the edge goes to the next line.
                 true if x + measured > right_edge + 0.01 && parted().is_some() => 0.0,
                 true => f32::INFINITY,
             };
-            // The automatic gaps give up their share with them, or on a line nothing else compresses on.
+            // The automatic gaps give up all they can with them; where a line may start, they do so after
+            // a space, and for a part of the character on a line nothing else compresses on.
             let others = punctuation_capacity + punctuation > 0.0 || (shrink_spaces && space_w > 0.0);
-            let gaps = if others && !bound { 0.0 } else { (gap_capacity + squeezed_gap).min(marks.reach.get(j).copied().unwrap_or(0.0)) };
+            let gaps = match gap_capacity + squeezed_gap {
+                gaps if bound || spaced => gaps.min(most),
+                _ if others => 0.0,
+                gaps => gaps.min(marks.reach.get(j).copied().unwrap_or(0.0)),
+            };
             let spaces = if shrink_spaces { space_w * MAX_SPACE_SHRINK } else { 0.0 };
             let shrink = if !has_tab { (punctuation_capacity + punctuation).min(most) + spaces + gaps } else { 0.0 };
             // A mark that hangs starts inside the edge, once the marks before it have given up what
@@ -2305,13 +2317,19 @@ fn break_lines(
                 {
                     last_break = Some(pj);
                 }
+                // With no opportunity the line breaks here (a long word).
                 if let Some(bk) = last_break.filter(|bk| *bk >= c0) {
-                    xs.truncate(bk + 1 - c0);
-                    j = bk + 1;
+                    // On the next line too the text after a tab past the edge is below it.
+                    let reaches = next_tab(rp.indent_left, &rp.tabs, default_tab, hanging_at).pos <= right_edge + 0.01;
+                    let kept = broken_after(pl, c0, bk, j, reaches.then_some(right_edge - line_start_x));
+                    // A tab that goes to the next line with its text takes its leader along.
+                    pending_tab = pending_tab.filter(|(tab, ..)| *tab < kept);
+                    leaders.retain(|(tab, _)| *tab < kept);
+                    has_tab = (c0..kept).any(|k| pl.clusters.get(k).is_some_and(|c| c.kind == ClKind::Tab));
+                    xs.truncate(kept - c0);
+                    j = kept;
                     // Recompute x for the kept clusters.
-                    x = xs.last().copied().unwrap_or(line_start_x) + pl.clusters.get(bk).map(|c| c.adv).unwrap_or(0.0);
-                } else {
-                    // No opportunity: break here (a long word).
+                    x = xs.last().copied().unwrap_or(line_start_x) + pl.clusters.get(kept - 1).map_or(0.0, |c| c.adv);
                 }
                 break;
             }
@@ -2429,9 +2447,8 @@ fn break_lines(
         let dropped = pl.drop_cap.map_or(0, |d| d.0);
         // A content control's marks on the line count like text.
         let (mut mark_asc, mut mark_desc) = (0.0f32, 0.0f32);
-        // The line without the room of its emphasis marks, and whether they are all by text of the
-        // paragraph's own size.
-        let (mut bare_asc, mut bare_desc, mut own_marks) = (0.0f32, 0.0f32, true);
+        // The room emphasis marks take above and below the line, a share of its largest text's size.
+        let (mut emphasis, mut largest) = ((0.0f32, 0.0f32), 0.0f32);
         for &(at, a, d) in &pl.control_marks {
             let here = pl.text_len == 0 || pl.clusters.get(c0..c1).into_iter().flatten().any(|c| c.start <= at && at < c.end);
             if here {
@@ -2480,10 +2497,9 @@ fn break_lines(
                     let (above, below) = st.effects;
                     ((st.ascent + above + st.shift).max(0.0) + border, (st.descent + below - st.shift).max(0.0) + border)
                 };
-                let marks = st.rc.emphasis.map_or((0.0, 0.0), |_| st.effects);
-                own_marks &= st.rc.emphasis.is_none() || pl.styles.get(mark_style as usize).is_some_and(|mark| mark.size == st.size);
-                bare_asc = bare_asc.max(a - marks.0);
-                bare_desc = bare_desc.max(d - marks.1);
+                let marks = st.rc.emphasis.map_or((0.0, 0.0), crate::emphasis::room);
+                emphasis = (emphasis.0.max(marks.0), emphasis.1.max(marks.1));
+                largest = largest.max(st.size);
                 asc = asc.max(a);
                 desc = desc.max(d);
                 any = true;
@@ -2505,15 +2521,16 @@ fn break_lines(
         }
         asc = asc.max(mark_asc);
         desc = desc.max(mark_desc);
-        (bare_asc, bare_desc) = (bare_asc.max(mark_asc), bare_desc.max(mark_desc));
         if first
             && let Some(lab) = &pl.label
             && let Some(st) = pl.styles.get(lab.style as usize)
         {
             let (a, d) = (st.ascent + st.align, st.descent - st.align);
             (asc, desc) = (asc.max(a), desc.max(d));
-            (bare_asc, bare_desc) = (bare_asc.max(a), bare_desc.max(d));
         }
+        // The marks stand outside the line's text, whatever its sizes.
+        let emphasis = (emphasis.0 * largest, emphasis.1 * largest);
+        (asc, desc) = (asc + emphasis.0, desc + emphasis.1);
         let exact = matches!(rp.line_spacing, LineSpacing::Exactly(_));
         let gridded = rp.snap_to_grid && env.grid_pitch.is_some_and(|pitch| pitch.is_finite() && pitch > 0.0);
         // The room the line's text takes, and the room its content takes. Beside text, pictures
@@ -2540,9 +2557,10 @@ fn break_lines(
         };
         // A line grid spaces a line holding an inline picture, chart or diagram like a text line:
         // it takes whole grid rows.
-        // Emphasis marks by text of the paragraph's own size are room added to the rows of that text.
-        let marked = if gridded && own_marks && any { (asc + desc - bare_asc - bare_desc).clamp(0.0, spaced) } else { 0.0 };
-        let rows = grid_line_height(spaced - marked, &rp, env.grid_pitch) + marked;
+        // Emphasis marks the rows of its text have no room for are added to them.
+        let marked = if gridded { (emphasis.0 + emphasis.1).min(spaced) } else { 0.0 };
+        let text_rows = grid_line_height(spaced - marked, &rp, env.grid_pitch);
+        let rows = if spaced <= text_rows + 0.01 { text_rows } else { text_rows + marked };
         let height = rows.max(grid_multiple_floor(&rp, env.grid_pitch));
         let baseline = if exact && texted && rp.text_alignment != TextAlignment::Baseline {
             // Lined up otherwise than by its baselines, in the middle of an exact line.
@@ -3040,6 +3058,21 @@ fn pl_text_at(c: &Cluster) -> bool {
     c.dot
 }
 
+/// The end of the line from `c0` whose text at `j` doesn't fit, `bk` being the last cluster a line
+/// may break after. A tab goes to the next line with the text that doesn't fit after it, if its stop
+/// there is inside the `room` of a line. Where that line starts with the tab, the text goes below it,
+/// unless it is a word wider than a line, which is cut.
+fn broken_after(pl: &ParaLayout, c0: usize, bk: usize, j: usize, room: Option<f32>) -> usize {
+    let is = |k: usize, kind: ClKind| pl.clusters.get(k).is_some_and(|c| c.kind == kind);
+    let Some(room) = room.filter(|_| is(bk, ClKind::Tab)) else { return bk + 1 };
+    if (c0..bk).any(|k| !is(k, ClKind::Marker)) {
+        return bk;
+    }
+    let word = pl.clusters.get(bk + 1..).unwrap_or_default();
+    let word = word.get(..word.iter().position(|c| c.break_after).map_or(word.len(), |end| end + 1)).unwrap_or_default();
+    if word.len() > 1 && word.iter().map(|c| c.adv).sum::<f32>() > room { j } else { bk + 1 }
+}
+
 fn resolve_tab(pl: &mut ParaLayout, pending: &mut Option<(usize, TabStop, f32)>, xs: &mut [f32], c0: usize, x: f32, xo: &mut f32) {
     // Finish a centre/right/decimal tab: its text (possibly empty) ends at `x`.
     let Some((tj, stop, tx)) = pending.take() else { return };
@@ -3304,7 +3337,7 @@ fn is_wide_symbol(c: char) -> bool {
 }
 
 /// A CJK unified ideograph (the base block and extensions A and B).
-fn is_han(c: char) -> bool {
+pub(crate) fn is_han(c: char) -> bool {
     matches!(u32::from(c), 0x4E00..=0x9FFF | 0x3400..=0x4DBF | 0x20000..=0x2A6DF)
 }
 

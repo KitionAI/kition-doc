@@ -1,6 +1,6 @@
 //! A line holding an equation is as tall as the equation sets it, whatever the paragraph's text
-//! size: an equation of text only in a missing Cambria Math stands 1.127 em of its size above the
-//! baseline and 0.213 em below with letters, 0.950 and 0.222 em with only digits and signs.
+//! size: an equation of text only in a missing Cambria Math stands 1.136 em of its size above the
+//! baseline and 0.208 em below with letters, 0.950 and 0.222 em with only digits and signs.
 use super::*;
 use kition_doc_doc::para::InlineObject;
 use kition_office_core::math::{MNode, MRun, Math};
@@ -33,7 +33,7 @@ fn line(doc: &Document) -> (f32, f32) {
 
 #[test]
 fn an_equation_line_grows_with_the_equation_size() {
-    let text = kition_doc_fonts::math::EquationLine { size: 1.0, base: 1.0, ascent: 0.0, descent: 0.0, letters: true, plain: true };
+    let text = kition_doc_fonts::math::EquationLine { size: 1.0, base: 1.0, ascent: 0.0, descent: 0.0, letters: true, sign: None, plain: true };
     let (em_a, em_d) = kition_doc_fonts::math::equation_line_metrics("Cambria Math", text);
     for display in [true, false] {
         for size in [12.0, 20.0, 28.0] {
