@@ -200,7 +200,8 @@
   "file.selection",
   "file.wordCount",
   "font.list",
-  "format.state"
+  "format.state",
+  "theme.list"
  ],
  "whole": {
   "core": [

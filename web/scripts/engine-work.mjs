@@ -48,7 +48,7 @@ export const near = { core: { called: 12000, handed: 1000 }, edit: { called: 200
 /** The members the editor calls, and the commands it queries, that only answer what there is: what comes after one does not wait for it, and it leaves the document saved. */
 export const reads = [
   ...['agentCommandScopes', 'assetBytes', 'assets', 'bytesAs', 'commandScopes', 'flattened', 'headings', 'inputScopes', 'lacking', 'listChosenAgain', 'objectPlaces', 'pointerScopes', 'queries', 'tool', 'toolState', 'tools', 'unreadParts', 'wantedAssets'],
-  ...['arrange.selectionPane', 'change.list', 'comment.anchor', 'comment.list', 'comment.locate', 'file.paragraph', 'file.selection', 'file.wordCount', 'font.list', 'format.state'],
+  ...['arrange.selectionPane', 'change.list', 'comment.anchor', 'comment.list', 'comment.locate', 'file.paragraph', 'file.selection', 'file.wordCount', 'font.list', 'format.state', 'theme.list'],
 ]
 
 /**
