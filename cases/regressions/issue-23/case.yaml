@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-23
+feature: doc.edit.clipboard
+intent: >-
+  A paste with no text to insert leaves the selection alone, including a text-only paste of a copied picture.
+  A space is text, and ordinary Paste still inserts the picture and keeps the formatting of a matching copy.
+layer: gate
+dimension: data-safety
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition-doc/issues/23
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+      filter: empty_paste_keeps_the_selection
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+      filter: empty_paste_checks_keep_copied_pictures_and_formatting
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

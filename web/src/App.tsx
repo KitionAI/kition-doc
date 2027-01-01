@@ -104,6 +104,14 @@ const OVERLAY_STYLE = { anchor: { shape: 'circle', ringWidth: 1.5 } } as const
 const PALETTE_KEY = 'Cmd+Alt+Shift+P'
 
 const TABS = ['home', 'insert', 'draw', 'design', 'layout', 'references', 'mailings', 'review', 'view'] as const
+const DESIGN_FIELDS: Record<string, string> = {
+  'theme.set': 'name',
+  'theme.colors': 'name',
+  'theme.fonts': 'heading',
+  'theme.styleSet': 'name',
+  'theme.paragraphSpacing': 'value',
+}
+
 const TAB_MENUS: Record<string, string> = { home: 'Home', insert: 'Insert', draw: 'Draw', design: 'Design', layout: 'Layout', references: 'References', mailings: 'Mailings', review: 'Review', view: 'View' }
 
 /**
@@ -363,9 +371,24 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       own.open(asks.current)
       return true
     }
+    const designDialog = (id: string, values?: Record<string, unknown>) => {
+      const field = DESIGN_FIELDS[id]
+      if (!field) return false
+      const command = ownEditor.byId.get(id)
+      if (!command || !ownEditor.enabled(id)) return false
+      const show = (choices?: string[] | null) => {
+        const schema = command.schema ?? {}
+        const node = schema[field] as Record<string, unknown> | undefined
+        const required = { ...node, required: true, ...(choices?.length ? { enum: choices } : {}) }
+        ownEditor.setDialog({ ...command, schema: { ...schema, [field]: required } }, values)
+      }
+      if (id === 'theme.set' || id === 'theme.colors') void ownEditor.query<string[]>('theme.list').then(show)
+      else show()
+      return true
+    }
     const ask: typeof ownEditor.ask = (id, values) => {
       if (!offered(id)) return
-      if (!ownWindow(id, values)) ownEditor.ask(id, values)
+      if (!ownWindow(id, values) && !designDialog(id, values)) ownEditor.ask(id, values)
     }
     const run: typeof ownEditor.run = (id, params, options) => {
       if (!offered(id)) {
@@ -380,6 +403,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       if (id === 'table.insert' || id === 'table.quick' || id === 'table.fromText') tableMade.current = true
       personActed.current()
       if (ownWindow(id, params)) return Promise.resolve(null)
+      if (unfilled(params, []) && designDialog(id)) return Promise.resolve(null)
       if (PARAMS_FIRST.has(id) && unfilled(params, [])) {
         ownEditor.ask(id)
         return Promise.resolve(null)
@@ -1153,6 +1177,10 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
         saveCopy={{ extension: 'docx' }}
         exportOptions={exportOptions}
         commentOptions={commentOptions}
+        commandDialog={{ label: (key, command) => {
+          if (command.id === 'theme.fonts') return key === 'heading' ? phrase('Headings') : key === 'body' ? phrase('Body Text') : null
+          return DESIGN_FIELDS[command.id] === key ? phrase(command.title) : null
+        } }}
         findOptions={findOptions}
         sidebar={<NavigationPane doc={doc} revision={change.revision} caret={state?.caret} onShow={showHeading} />}
         status={

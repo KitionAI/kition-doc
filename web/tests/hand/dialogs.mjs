@@ -7,7 +7,8 @@
 // buttons show the paragraph's; the dialogs' labels are Chinese in Chinese.
 // node tests/hand/dialogs.mjs [chromium|webkit] [segment…]
 import assert from 'node:assert/strict'
-import { open, segments } from './harness.mjs'
+import fs from 'node:fs/promises'
+import { makeDocument, open, segments } from './harness.mjs'
 
 const at = (path, off = 0) => ({ story: 'body', path, off })
 
@@ -60,6 +61,59 @@ const focused = (e) => e.frame().evaluate(() => document.activeElement?.getAttri
 const threads = (e) => e.read('comment.list')
 
 const list = [
+  ['design-formatting', async (e) => {
+    const name = 'design-formatting.docx'
+    await e.openFile(name, await makeDocument(name, (run) => {
+      run('paragraph.heading1')
+      run('text.insert', { text: 'Review' })
+    }))
+    await e.kit.getByTestId('ribbon-tab-design').click()
+    await (await e.ribbon('doc-cmd-theme.set')).click()
+    const theme = e.kit.locator('#param-name')
+    assert(await e.until(() => theme.isVisible(), 30), 'Themes offers a choice')
+    await theme.selectOption('Gallery')
+    await e.kit.getByRole('button', { name: 'Cancel', exact: true }).click()
+    assert.equal(await e.kit.getByRole('dialog').count(), 0, 'Cancel closes Themes')
+    for (const [command, key, value] of [
+      ['theme.set', 'name', 'Studio'],
+      ['theme.fonts', 'heading', 'Palatino'],
+      ['theme.colors', 'name', 'Gallery'],
+      ['theme.styleSet', 'name', 'lines'],
+      ['theme.paragraphSpacing', 'value', 'double'],
+    ]) {
+      await (await e.ribbon(`doc-cmd-${command}`)).click()
+      const field = e.kit.locator(`#param-${key}`)
+      assert(await e.until(() => field.isVisible(), 30), `${command} asks for ${key}`)
+      if (command === 'theme.fonts') {
+        assert.match(await e.kit.locator('label[for="param-heading"]').innerText(), /Headings/)
+        assert.match(await e.kit.locator('label[for="param-body"]').innerText(), /Body Text/)
+        assert(await e.kit.getByTestId('command-dialog-run').isDisabled(), 'heading font is required')
+        await field.fill(value)
+      } else {
+        await field.selectOption(value)
+      }
+      await e.kit.getByTestId('command-dialog-run').click()
+      assert(await e.until(async () => !(await field.isVisible())), `${command} closes after Run`)
+    }
+    const bytes = await e.page.evaluate(async (file) => {
+      await window.devHost.connection().save()
+      return Array.from(new Uint8Array(window.devHost.files.get(file).bytes))
+    }, name)
+    const engine = await import('../../public/engine/kition_doc_kit.js')
+    await engine.default({ module_or_path: await fs.readFile(new URL('../../public/engine/kition_doc_kit_bg.wasm', import.meta.url)) })
+    const saved = engine.DocDocument.open(name, Uint8Array.from(bytes))
+    try {
+      const model = JSON.parse(new TextDecoder().decode(saved.save('Model.json')))
+      assert.equal(model.theme.name, 'Studio')
+      assert.equal(model.theme.fonts.major.latin, 'Palatino')
+      assert.equal(model.theme.colors.accent1.rgb, '#222222')
+      const heading = JSON.parse(saved.execute('file.paragraph', JSON.stringify({ path: [0] })))
+      assert.equal(heading.resolved.borders.bottom.style, 'single')
+      assert.equal(model.styles.defaultParagraph.lineSpacing, 2)
+    } finally {
+      saved.free()
+    }
+  }],
   ['font-dialog', async (e) => {
     await plain(e)
     await selectBeta(e)

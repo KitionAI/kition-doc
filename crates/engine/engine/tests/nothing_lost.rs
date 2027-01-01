@@ -49,6 +49,52 @@ fn an_accepted_suggestion_leaves_the_picture_beside_its_text() {
     }
 }
 
+/// No copy, or explicitly empty text, cannot stand in for selected words. A space can.
+#[test]
+fn empty_paste_keeps_the_selection() {
+    for command in ["edit.pasteText", "edit.pasteMerge", "edit.paste"] {
+        let mut s = Session::new(Document::from_text("Keep"));
+        select(&mut s, 0, 0, 4);
+        let selection = s.sel.clone();
+        for params in [json!({}), json!({ "text": "" })] {
+            let error = s.run(command, &params).unwrap_err().to_string();
+            assert!(error.contains("clipboard"), "{command}: {error}");
+            assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep");
+            assert_eq!(s.sel, selection);
+        }
+        run(&mut s, command, json!({ "text": " " }));
+        assert_eq!(s.doc.plain_text(StoryRef::Body), " ");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep");
+    }
+}
+
+/// A picture has no plain text but is a valid formatted copy. A matching text copy still keeps its bold.
+#[test]
+fn empty_paste_checks_keep_copied_pictures_and_formatting() {
+    let mut s = with_picture("Keep", 4);
+    let end = s.doc.end_of(StoryRef::Body).off;
+    select(&mut s, 0, 4, end);
+    assert_eq!(run(&mut s, "edit.copy", json!({}))["text"], "");
+    select(&mut s, 0, 0, 4);
+    for command in ["edit.pasteText", "edit.pasteMerge"] {
+        assert!(s.run(command, &json!({})).is_err());
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep");
+        assert_eq!(pictures(&s), 1);
+    }
+    run(&mut s, "edit.paste", json!({ "text": "" }));
+    assert_eq!(pictures(&s), 2);
+
+    let mut s = Session::new(Document::from_text("A B"));
+    select(&mut s, 0, 0, 1);
+    run(&mut s, "format.bold", json!({}));
+    run(&mut s, "edit.copy", json!({}));
+    select(&mut s, 0, 2, 3);
+    run(&mut s, "edit.paste", json!({ "text": "A" }));
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "A A");
+    assert_eq!(s.doc.body[0].as_para().unwrap().props_of_char(2).bold, Some(true));
+}
+
 /// A web page whose only content is a picture the clipboard gives the address of: nothing comes of
 /// it, so the selected text stays; the clipboard's plain text goes in when it has some.
 #[test]
@@ -81,6 +127,37 @@ fn text_too_big_for_a_table_is_not_converted() {
     let mut s = Session::new(Document::from_text(&most));
     run(&mut s, "table.fromText", json!({ "separator": "tab" }));
     assert_eq!(s.doc.body[0].as_table().unwrap().rows[0].cells.len(), 63);
+}
+
+/// Spreadsheet Table takes all of a CSV or leaves the selection alone, even when its widest row comes last.
+#[test]
+fn a_spreadsheet_too_big_to_insert_leaves_the_selection() {
+    let wide = format!("A,B\n{}last", ",".repeat(63));
+    let tall = format!("{}last", "x\r\n".repeat(1000));
+    for (csv, limit) in [(wide, "63 columns"), (tall, "1000 rows")] {
+        let mut s = Session::new(Document::from_text("Keep"));
+        select(&mut s, 0, 0, 4);
+        let selection = s.sel.clone();
+        let error = s.run("spreadsheet.insert", &json!({ "csv": csv })).unwrap_err().to_string();
+        assert!(error.contains(limit), "{error}");
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep");
+        assert_eq!(s.sel, selection);
+    }
+}
+
+/// A quoted comma is part of a value, including at the last column.
+#[test]
+fn a_spreadsheet_at_the_insert_limits_keeps_its_last_cell() {
+    let wide = format!("{}\"last, cell\"", ",".repeat(62));
+    let tall = format!("{}last", "x\r\n".repeat(999));
+    for (csv, rows, columns, last) in [(wide, 1, 63, "last, cell"), (tall, 1000, 1, "last")] {
+        let mut s = Session::new(Document::new());
+        run(&mut s, "spreadsheet.insert", json!({ "csv": csv }));
+        let reopened = kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap();
+        let t = reopened.body[0].as_table().unwrap();
+        assert_eq!((t.rows.len(), t.cols()), (rows, columns));
+        assert_eq!(t.rows[rows - 1].cells[columns - 1].blocks[0].as_para().unwrap().plain_text(), last);
+    }
 }
 
 fn paragraphs(s: &Session) -> Vec<String> {
@@ -155,6 +232,55 @@ fn a_heading_stays_one_when_the_empty_paragraph_before_it_is_rejected() {
     run(&mut s, "change.rejectAll", json!({}));
     assert_eq!(paragraphs(&s), ["Heading", "Text"]);
     assert_eq!(s.doc.para(StoryRef::Body, &Path::top(0)).unwrap().props, heading);
+}
+
+/// Converting the outer table keeps the inner rows, then the rest of the cell and its neighbour.
+#[test]
+fn conversion_keeps_the_text_of_nested_tables() {
+    let mut s = Session::new(Document::new());
+    run(&mut s, "table.insert", json!({ "cells": [["Tail", "Right"]] }));
+    run(&mut s, "table.insert", json!({ "cells": [["A", "B"], ["C", "D"]] }));
+    let file = kition_doc_docx::write(&s.doc).unwrap();
+    for (separator, sep) in [("tab", "\t"), ("comma", ","), ("paragraph", "\n")] {
+        let mut s = Session::new(kition_doc_docx::read(&file).unwrap());
+        s.sel = kition_doc_engine::Selection::caret(Pos::new(StoryRef::Body, Path(vec![0, 0, 1, 0]), 0));
+        let before = s.doc.plain_text(StoryRef::Body);
+        run(&mut s, "table.toText", json!({ "separator": separator }));
+        let expected = format!("A{sep}B\nC{sep}D\nTail{sep}Right\n");
+        assert_eq!(s.doc.plain_text(StoryRef::Body), expected, "{separator}");
+        let reopened = kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap();
+        assert_eq!(reopened.plain_text(StoryRef::Body), expected);
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(s.doc.plain_text(StoryRef::Body), before);
+        assert!(s.doc.body[0].as_table().unwrap().rows[0].cells[0].blocks[0].as_table().is_some());
+    }
+}
+
+/// At the file's nesting limit the innermost text is still there. Beyond it the table stays whole.
+#[test]
+fn conversion_keeps_the_innermost_words_at_the_depth_limit() {
+    use kition_doc_doc::MAX_TABLE_DEPTH;
+    for depth in [MAX_TABLE_DEPTH, MAX_TABLE_DEPTH + 1] {
+        let mut table = Table::new(1, 1, 100.0);
+        table.rows[0].cells[0] = Cell::with_text("Deep");
+        for _ in 1..depth {
+            let mut outer = Table::new(1, 1, 100.0);
+            outer.rows[0].cells[0].blocks.insert(0, Arc::new(Block::Table(table)));
+            table = outer;
+        }
+        let mut doc = Document::new();
+        doc.body.insert(0, Arc::new(Block::Table(table)));
+        let mut s = Session::new(doc);
+        s.sel = kition_doc_engine::Selection::caret(Pos::new(StoryRef::Body, Path(vec![0, 0, 0, 1]), 0));
+        if depth == MAX_TABLE_DEPTH {
+            run(&mut s, "table.toText", json!({}));
+            assert_eq!(paragraphs(&s)[0], "Deep");
+        } else {
+            let before = s.doc.body.clone();
+            assert!(s.run("table.toText", &json!({})).is_err());
+            assert_eq!(s.doc.body, before);
+        }
+    }
 }
 
 /// A text, a table and a text.

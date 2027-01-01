@@ -3,6 +3,7 @@
 use kition_doc_doc::drawing::{DrawingKind, Fill, Geom};
 use kition_doc_doc::para::{Float, InlineObject, Wrap};
 use kition_doc_doc::props::{Align, CharProps, Rgb, TabAlign, TabStop};
+use kition_doc_doc::table::MAX_COLS;
 use kition_doc_doc::{Block, Paragraph, PartKind, Path, Pos, StoryRef, Table, para_block};
 use serde_json::{Value, json};
 
@@ -139,6 +140,9 @@ fn insert_block_at_caret(s: &mut Session, block: Block) -> Result<Path, CmdError
     Ok(insert_at)
 }
 
+/// The row limit for a newly inserted table, including one filled from CSV.
+pub(super) const MAX_INSERT_ROWS: usize = 1000;
+
 fn table(s: &mut Session, v: &Value) -> CmdResult {
     if v.get("cols").is_some() {
         return Err(CmdError::Params("table.insert: the number of columns is `columns`, not `cols`: {\"rows\": 2, \"columns\": 3}".into()));
@@ -146,8 +150,8 @@ fn table(s: &mut Session, v: &Value) -> CmdResult {
     let cells = table_cells(v)?;
     // Without `cells`, two by two; with them, as many as they fill.
     let given = |name: &str, filled: usize| p::u64(v, name).map_or(if cells.is_empty() { 2 } else { filled }, |n| n as usize);
-    let rows = given("rows", cells.len()).clamp(1, 1000);
-    let cols = given("columns", cells.iter().map(Vec::len).max().unwrap_or(0)).clamp(1, 63);
+    let rows = given("rows", cells.len()).clamp(1, MAX_INSERT_ROWS);
+    let cols = given("columns", cells.iter().map(Vec::len).max().unwrap_or(0)).clamp(1, MAX_COLS);
     if cells.len() > rows || cells.iter().any(|row| row.len() > cols) {
         return Err(CmdError::Params(format!(
             "table.insert: `cells` has more rows or columns than `rows` ({rows}) and `columns` ({cols}); leave them out to fit the cells"

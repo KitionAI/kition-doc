@@ -6,9 +6,11 @@ use std::sync::Arc;
 
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{CharProps, NumRef};
+use kition_doc_doc::table::MAX_COLS;
 use kition_doc_doc::{Block, Blocks, Document, Paragraph, Pos, RevisionKind, StoryRef, para_block};
 use serde_json::{Value, json};
 
+use super::insert::MAX_INSERT_ROWS;
 use super::{delete_selection, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
@@ -213,7 +215,12 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("spreadsheet.insert", "Spreadsheet Table", "Insert › Tables", |s, v| {
             let csv = p::str(v, "csv").unwrap_or("A,B,C\n1,2,3\n4,5,6");
             let rows = super::mailings::parse_csv(csv);
-            let cols = rows.iter().map(Vec::len).max().unwrap_or(1).clamp(1, 63);
+            let cols = rows.iter().map(Vec::len).max().unwrap_or(1);
+            if rows.len() > MAX_INSERT_ROWS || cols > MAX_COLS {
+                return Err(CmdError::Params(format!(
+                    "spreadsheet.insert takes up to {MAX_INSERT_ROWS} rows and {MAX_COLS} columns. Split the CSV into smaller tables."
+                )));
+            }
             s.run("table.insert", &json!({"rows": rows.len().max(1), "columns": cols, "style": "GridTable1Light"}))?;
             let Some((tp, _, _)) = s.sel.focus.path.cell() else { return sel_result(s) };
             let t = s.doc.table_mut(s.sel.focus.story, &tp)?;

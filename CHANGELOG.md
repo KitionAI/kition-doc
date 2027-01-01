@@ -8,12 +8,15 @@
   done once they are.
 - A press is as many clicks as the page counted (`clicks` of the pointer event), however late it reaches the engine.
 - What is typed right after a paste, or while another command is still at work, goes into the text after it, every key once.
+- Spreadsheet Table refuses CSV with more than 1000 rows or 63 columns and leaves the selection in place. It used to
+  insert only the part that fit.
 - A .docx whose text is inside 250 elements (tables, tracked changes, links, content controls and the like) opens on a small
   stack too, and so does one with hundreds of headers that name one another.
 - Saving as .docx stops when a table is inside 24 others, the most a .docx is opened with, and quotes the words that table
   begins with, if any.
 - A saved .docx has the ids of paragraphs and the named fields of a template in tables nested up to 24 deep.
 - An agent can paste the RTF it gives to `edit.pasteSpecial`, as it can HTML and text.
+- Paste, Keep Text Only and Merge Formatting leave the selection alone when there is nothing to paste.
 - `text.insertFromFile`, `object.insert`, `file.compare` and `file.combine` answer `unreadParts` and `flattened` for the
   file they read, as `file.open` does.
 - An object that both `doc_inspect` and `drawing.describe` list has the same `id` in both: `doc_inspect` gives it in the
@@ -21,6 +24,7 @@
 - Footnotes go below a break in a paragraph of its own that has a border, or shading in another colour than the page.
 - A table row inserted or deleted with Track Changes on is a tracked change in the saved .docx too, in the text and in
   notes, with its author and time: whoever opens the file can accept or reject it.
+- Convert to Text keeps the rows of tables inside cells, using the chosen separator between their cells too.
 - A mail merge also fills the plain MERGEFIELD fields that show text now (on their own, without a lock or a switch but
   `\* MERGEFORMAT`) in the footnotes and endnotes of a letter, and in its headers and footers those with one value for all
   recipients. For any other field of the recipient there, in a comment, or in a text box or a note in these, it stops and
@@ -33,6 +37,7 @@
   (`\* Upper`, `\# "0.00"`, `\b "Dr. "`), or for that of their code (`\* CHARFORMAT`), the answer of `mailMerge.finish` names
   up to three of them with their switches, such as `MERGEFIELD Name \*`, and counts the others (`note`). The letters have the
   values as the list gives them.
+- The Design tab lets you choose a theme, fonts, colours, a style set and paragraph spacing before applying them.
 
 ## 0.2.2026123020
 

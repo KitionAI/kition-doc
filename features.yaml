@@ -888,7 +888,7 @@ features:
     paths: [crates/engine/engine/src/cmd/edit.rs, crates/engine/engine/src/cmd/paste.rs, crates/engine/engine/src/cmd/cells.rs, crates/engine/engine/src/cmd/column.rs, crates/engine/engine/src/cmd/forms.rs, crates/engine/engine/src/cmd/insert.rs, crates/engine/doc/src/edit.rs, crates/engine/doc/src/edit/paste.rs, crates/engine/doc/src/lib.rs, crates/engine/doc/src/para.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/session.rs, bindings/wasm/src/lib.rs]
     target: "Word"
     gap: "In the editor Cmd+C, X and V through the system clipboard (text, HTML with its formatting, pictures), the paste options button and Keep Text Only, Cmd+Shift+C and V, the format painter once and held, and undo and redo by key and button are checked by web/tests/hand/clipboard.mjs, floating.mjs, cursors.mjs, keys.mjs and first-ten-minutes.mjs (s12, s19, s21); WebKit gives a test no clipboard, so there only copying inside the document is checked. Not yet: the Office clipboard pane by hand, Match Current Formatting gives Keep Text Only's result (its declared behaviour), Paste Special has no window of its own, and copying between real applications is for a person to confirm."
-    cases: [regressions/issue-paste-of-nothing-keeps-selection, regressions/issue-copy-without-markup, regressions/issue-copied-text-keeps-its-footnotes, regressions/issue-host-change-in-person-undo, regressions/issue-save-without-an-answer, regressions/issue-paste-word-processor-lists, regressions/issue-paste-pictures-left, regressions/issue-pasted-stories]
+    cases: [regressions/issue-paste-of-nothing-keeps-selection, regressions/issue-copy-without-markup, regressions/issue-copied-text-keeps-its-footnotes, regressions/issue-host-change-in-person-undo, regressions/issue-save-without-an-answer, regressions/issue-paste-word-processor-lists, regressions/issue-paste-pictures-left, regressions/issue-pasted-stories, regressions/issue-23]
     since: "2026-11-17"
   - id: doc.edit.find-replace
     title: "Find, advanced find and replace"
@@ -974,7 +974,7 @@ features:
     paths: [crates/engine/engine/src/cmd/table.rs, crates/engine/engine/src/cmd/table_style.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/table_draw.rs, crates/engine/engine/src/cmd/table_formula.rs, crates/engine/layout/src/table.rs, crates/engine/layout/src/gridlines.rs]
     target: "Word"
     gap: "Save and reopen as .docx is proven by command for inserting a table, typing in cells, inserting rows and columns, and cell formatting. In the editor, the row's table grid, Tab through the cells, a block of cells by dragging, a row from the margin, a column border dragged, Merge, and Insert Rows Below from the right-click menu are checked with real input by web/tests/hand/first-ten-minutes.mjs (s22-s24), table-select.mjs and table-resize.mjs, and a filled table is saved and read back by timed-task.mjs. Not by hand yet: Shift+Tab does not select the previous cell's text (text.backTab is declared caret only), drawing a table, moving a table by its handle, the + buttons; sorting and formulas are the commands' parameter forms."
-    cases: [doc.tables.edit/save-reopen, doc.tables.edit/by-hand, regressions/issue-10, regressions/issue-turned-at-least, regressions/issue-new-row-look, regressions/issue-delete-column-uneven-rows, regressions/issue-text-too-big-for-a-table, regressions/issue-formula-leaves-deleted-digits-out, regressions/issue-table-gridlines]
+    cases: [doc.tables.edit/save-reopen, doc.tables.edit/by-hand, regressions/issue-10, regressions/issue-turned-at-least, regressions/issue-new-row-look, regressions/issue-delete-column-uneven-rows, regressions/issue-text-too-big-for-a-table, regressions/issue-formula-leaves-deleted-digits-out, regressions/issue-table-gridlines, regressions/issue-22]
     since: "2026-11-17"
   - id: doc.insert.objects
     title: "Insert pages, tables, pictures, shapes, text boxes, links, bookmarks, fields, symbols, art text, charts, objects and Quick Parts"
@@ -985,7 +985,7 @@ features:
     paths: [crates/engine/engine/src/cmd/insert.rs, web/src/ribbon/InsertTab.tsx, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/drawing.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [regressions/issue-4, doc.insert.objects/save-reopen, regressions/issue-chart-insert-axes]
+    cases: [regressions/issue-4, doc.insert.objects/save-reopen, regressions/issue-chart-insert-axes, regressions/issue-20]
     since: "2026-11-17"
   - id: doc.headers.footers
     title: "Headers, footers and page numbers"
@@ -1109,8 +1109,8 @@ features:
     commands: [theme.set, theme.fonts, theme.colors, theme.styleSet, theme.paragraphSpacing, page.watermark, page.color, page.borders, theme.setDefault, theme.list, theme.effects]
     paths: [crates/engine/engine/src/cmd/design.rs, crates/engine/engine/src/cmd/tools.rs]
     target: "Word"
-    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. A watermark another program made stays the art text of its headers, which `page.watermark` neither changes nor removes.
-    cases: [doc.design.page/save-reopen, regressions/issue-watermark-same-everywhere, regressions/issue-watermark-in-docx, regressions/issue-page-borders-from-text]
+    gap: The page background and theme effects still lack an editor save-and-reopen case. A watermark another program made stays the art text of its headers, which `page.watermark` neither changes nor removes.
+    cases: [doc.design.page/save-reopen, regressions/issue-17, regressions/issue-watermark-same-everywhere, regressions/issue-watermark-in-docx, regressions/issue-page-borders-from-text]
     since: "2026-11-17"
   - id: doc.references.notes-toc
     title: "Table of contents, footnotes, endnotes, captions and field updates"
