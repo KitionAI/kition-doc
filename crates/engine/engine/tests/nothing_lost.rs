@@ -256,6 +256,57 @@ fn conversion_keeps_the_text_of_nested_tables() {
     }
 }
 
+/// The text of a table keeps the look of its words, its pictures and its fields, in the file too, and
+/// one Undo brings the table back.
+#[test]
+fn conversion_keeps_the_pictures_and_the_look_of_the_words() {
+    use kition_doc_engine::doc::props::CharProps;
+    let heading = CharProps { bold: Some(true), size: Some(18.0), font: Some("Lora".into()), ..CharProps::default() };
+    let red = CharProps { color: Some(kition_doc_doc::props::Rgb(0xC0, 0, 0x20).into()), italic: Some(true), ..CharProps::default() };
+    let mut s = with_picture("Logo ", 5);
+    let logo = s.doc.body[0].as_para().unwrap().clone();
+    let mut doc = std::mem::replace(&mut s.doc, Document::new());
+    let mut table = Table::new(2, 2, 300.0);
+    table.rows[0].cells[0].blocks = vec![para_block(logo)];
+    table.rows[0].cells[1].blocks = vec![
+        para_block(Paragraph::with_text("Harbour works", heading.clone()).styled("Heading1")),
+        para_block(Paragraph::with_text("Quay wall", red.clone())),
+    ];
+    table.rows[1].cells[1].blocks = vec![para_block(Paragraph::with_text("Total", red.clone()))];
+    doc.body = vec![Arc::new(Block::Table(table)), para_block(Paragraph::with_text("After", CharProps::default()))];
+    for (separator, lines) in [
+        ("tab", vec!["Logo \u{fffc}\tHarbour works", "Quay wall", "\tTotal", "After"]),
+        ("comma", vec!["Logo \u{fffc},Harbour works", "Quay wall", ",Total", "After"]),
+        ("paragraph", vec!["Logo \u{fffc}", "Harbour works", "Quay wall", "", "Total", "After"]),
+    ] {
+        let mut s = Session::new(doc.clone());
+        s.sel = kition_doc_engine::Selection::caret(Pos::new(StoryRef::Body, Path(vec![0, 0, 0, 0]), 0));
+        let before = s.doc.body.clone();
+        run(&mut s, "table.toText", json!({ "separator": separator }));
+        let reopened = kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap();
+        for doc in [&s.doc, &reopened] {
+            let paragraphs: Vec<&Paragraph> = doc.body.iter().filter_map(|b| b.as_para()).collect();
+            assert_eq!(paragraphs.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), lines, "{separator}");
+            let look = |words: &str| {
+                let (p, at) = paragraphs.iter().find_map(|p| p.text.find(words).map(|at| (p, at))).unwrap();
+                p.props_of_char(at).clone()
+            };
+            let title = look("Harbour works");
+            assert_eq!((title.bold, title.size, title.font), (heading.bold, heading.size, heading.font.clone()), "{separator}");
+            for words in ["Quay wall", "Total"] {
+                assert_eq!((look(words).color, look(words).italic), (red.color.clone(), red.italic), "{separator}: {words}");
+            }
+            let Some(InlineObject::Image { media, .. }) = paragraphs[0].objects.first() else { panic!("{separator}: no picture") };
+            assert!(!doc.media[media].is_empty());
+            if separator == "paragraph" {
+                assert_eq!(paragraphs[1].props.style.as_deref(), Some("Heading1"));
+            }
+        }
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(s.doc.body, before, "{separator}: one step");
+    }
+}
+
 /// At the file's nesting limit the innermost text is still there. Beyond it the table stays whole.
 #[test]
 fn conversion_keeps_the_innermost_words_at_the_depth_limit() {

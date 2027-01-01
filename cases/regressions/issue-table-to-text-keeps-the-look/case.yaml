@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-table-to-text-keeps-the-look
+feature: doc.tables.edit
+intent: >-
+  A table converted to text keeps the pictures in its cells and the look of their words (fonts, sizes,
+  colours, links, styles of the paragraphs), with every separator, in the saved file too, and one Undo
+  brings the table back. Only the bare words were left.
+layer: gate
+dimension: data-safety
+source:
+  kind: issue
+  from: a table with pictures and formatted words converted to text (2026-12-31)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: nothing_lost, filter: conversion_keeps_the_pictures_and_the_look_of_the_words }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+since: "2027-01-01"

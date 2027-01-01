@@ -999,25 +999,68 @@ fn sort_table(s: &mut Session, v: &Value) -> CmdResult {
     })
 }
 
+/// The paragraphs a table becomes as text, made of what its cells hold: the words with their
+/// formatting, the pictures, the fields and the rest. A paragraph is of the kind the first one in
+/// it was.
+#[derive(Default)]
+struct TextLines {
+    done: Vec<Paragraph>,
+    line: Option<Paragraph>,
+}
+
+impl TextLines {
+    fn add(&mut self, p: &Paragraph) {
+        let mut p = p.clone();
+        match &mut self.line {
+            Some(line) => {
+                line.mark = std::mem::take(&mut p.mark);
+                line.append(p);
+            }
+            None => {
+                // A content control around the cell's paragraphs is not around the other cells.
+                (p.wrap, p.props.control) = (Vec::new(), None);
+                p.touch();
+                self.line = Some(p);
+            }
+        }
+    }
+
+    fn end_line(&mut self) {
+        self.done.push(self.line.take().unwrap_or_default());
+    }
+
+    /// After a cell that another follows: `sep`, as the end of the cell looks, or a new line.
+    fn separate(&mut self, sep: &str) -> Result<(), CmdError> {
+        if sep == "\n" {
+            self.end_line();
+            return Ok(());
+        }
+        let line = self.line.get_or_insert_default();
+        line.mark = line.mark.formatting();
+        line.insert_text(line.len(), sep, &line.mark.clone())?;
+        Ok(())
+    }
+}
+
 /// Convert nested tables in place among the cell's paragraphs, using the same separator at every level.
-fn table_text(table: &Table, sep: &str, depth: usize, out: &mut String) -> Result<(), CmdError> {
+fn table_text(table: &Table, sep: &str, depth: usize, out: &mut TextLines) -> Result<(), CmdError> {
     if depth >= kition_doc_doc::MAX_TABLE_DEPTH {
         return Err(CmdError::Failed("The tables are nested too deeply to convert. Convert an inner table first.".into()));
     }
     for (r, row) in table.rows.iter().enumerate() {
         if r > 0 {
-            out.push('\n');
+            out.end_line();
         }
         for (c, cell) in row.cells.iter().enumerate() {
             if c > 0 {
-                out.push_str(sep);
+                out.separate(sep)?;
             }
             for (i, block) in cell.blocks.iter().enumerate() {
                 if i > 0 {
-                    out.push('\n');
+                    out.end_line();
                 }
                 match &**block {
-                    Block::Para(p) => out.push_str(&p.plain_text()),
+                    Block::Para(p) => out.add(p),
                     Block::Table(inner) => table_text(inner, sep, depth + 1, out)?,
                 }
             }
@@ -1036,11 +1079,12 @@ fn to_text(s: &mut Session, v: &Value) -> CmdResult {
     };
     let story = s.sel.focus.story;
     let t = s.doc.table(story, &tp).ok_or_else(|| CmdError::Failed("no table".into()))?;
-    let mut text = String::new();
+    let mut text = TextLines::default();
     table_text(t, sep, 0, &mut text)?;
+    text.end_line();
     s.doc.remove_block(story, &tp)?;
-    for (i, line) in text.split('\n').enumerate() {
-        s.doc.insert_block(story, &tp.with_last(tp.last() + i), Block::Para(Paragraph::with_text(line, Default::default())))?;
+    for (i, line) in text.done.into_iter().enumerate() {
+        s.doc.insert_block(story, &tp.with_last(tp.last() + i), Block::Para(line))?;
     }
     s.sel = Selection::caret(Pos { story, path: tp, off: 0 });
     sel_result(s)

@@ -6,6 +6,8 @@
   link's address, which no .docx can hold, and every save was refused. The address before the break becomes the link. A
   page or column break, a space or Enter inside a link leaves its address whole, and the word after a column break is
   corrected, capitalised and quoted as one after a space. An address that begins a sentence keeps its small `http` or `www`.
+- Convert to Text keeps the pictures in the table's cells and the look of their words: fonts, sizes, colours, links and
+  the paragraphs' styles. Only the bare words were left. One Undo brings the table back.
 - A .kdoc an agent writes without the editor holds the pictures and Quick Parts of its document itself (`assets/<sha256>`
   entries), and so does one made from a .docx there. It only named them, and they were gone once it was closed. Opened
   again, in the editor too, the file brings them along and goes on holding them. Where the host keeps them, as the
