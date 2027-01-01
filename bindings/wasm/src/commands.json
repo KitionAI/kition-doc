@@ -18,10 +18,10 @@
   "description": "Positions the selected floating object at a preset place on the page (top left to bottom right) or at an offset."
  },
  "arrange.rotate": {
-  "description": "Rotates the selected object 90 degrees right or left, or flips it vertically or horizontally."
+  "description": "Rotates a picture 90 degrees right or left, or flips it vertically or horizontally. An agent turns a shape, text box or group with drawing.transform {\"ids\", \"rotateBy\" | \"flipH\" | \"flipV\"}."
  },
  "arrange.rotation": {
-  "description": "Sets the exact clockwise rotation of the selected object in degrees, with optional flips."
+  "description": "Sets a picture's exact clockwise rotation in degrees, with optional flips. An agent turns a shape, text box or group with drawing.transform {\"ids\", \"frame\": {\"rotation\"}}."
  },
  "arrange.selectionPane": {
   "description": "Lists the document's pictures, shapes and text boxes with their Selection Pane indexes.",
@@ -1734,11 +1734,11 @@
    },
    "from": {
     "type": "string",
-    "description": "the shape the connector starts at, by its id (\"1\")"
+    "description": "the shape the connector starts at, by its id (\"shape:1\")"
    },
    "to": {
     "type": "string",
-    "description": "the shape the connector ends at, by its id"
+    "description": "the shape the connector ends at, by its id (\"shape:2\")"
    }
   }
  },
@@ -2156,7 +2156,7 @@
   }
  },
  "edit.paste": {
-  "description": "Pastes the clipboard (or the given text) at the caret, keeping its formatting; it replaces the selected text, and the paragraphs a step's `on` names."
+  "description": "Pastes what was copied or cut (an agent's: an edit.copy or edit.cut step earlier in the same call) at the caret, keeping its formatting; it replaces the selected text, and the paragraphs a step's `on` names. Text of your own is text.insert {\"text\"}."
  },
  "edit.pasteAllClipboard": {
   "description": "Pastes every item of the Office clipboard at the caret, oldest first."
@@ -2313,7 +2313,7 @@
   "description": "Deletes backwards in the equation at the caret."
  },
  "equation.convert": {
-  "description": "Converts the equation (or every equation) between professional (built up) and linear form."
+  "description": "Converts the equation at the caret between professional (built up) and linear form, or with `all: true` every equation of the document, which needs no place."
  },
  "equation.delete": {
   "description": "Deletes forwards in the equation at the caret."
@@ -4919,7 +4919,7 @@
   "description": "Inserts a horizontal line paragraph at the caret."
  },
  "image.altText": {
-  "description": "Sets the alternative text of the selected picture, chart or diagram."
+  "description": "Sets the alternative text of a chart or a smart graphic (a diagram). A picture's is its description, which an agent writes with drawing.format {\"ids\", \"picture\": {\"description\"}}."
  },
  "image.border": {
   "description": "Sets the line around the selected picture (its stroke): the colour (the shared colour), the width in points, or removes it with null. The picture's pixels are kept.",

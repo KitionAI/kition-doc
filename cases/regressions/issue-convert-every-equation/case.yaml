@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-convert-every-equation
+feature: doc.equations.edit
+intent: >-
+  `equation.convert {"all": true}` takes every equation of the document, and an agent need not name
+  a place for it. It was refused until the step named a paragraph the command then did not look at.
+layer: gate
+dimension: ai
+tags: [agents, equations]
+source: { kind: probe, from: "an agent's work in a document", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: one_way, filter: converting_every_equation_needs_no_place }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2027-01-01"

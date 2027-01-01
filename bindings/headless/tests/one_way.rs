@@ -819,3 +819,145 @@ async fn a_tables_properties_take_the_members_they_list_and_no_other() {
     assert_eq!(ws.bytes(), before, "a refused member changes nothing");
     ws.close().await;
 }
+
+// What a command's own words say is what an agent can do with it.
+
+/// The row `doc_commands` lists for `command`, in full, or `None` when an agent is not offered it.
+async fn row(ws: &Workspace, command: &str) -> (Option<Value>, Value) {
+    let answer = ws.ok("doc_commands", json!({ "path": FILE, "query": command })).await;
+    let row = answer["commands"].as_array().into_iter().flatten().find(|listed| listed["id"] == command).cloned();
+    (row, answer)
+}
+
+/// An effect of a shape is set one way, `drawing.format {"ids", "effects"}`: `shape.effects` takes
+/// the editor's selection, no `ids`, so it is not listed to an agent, and asking for it or running it
+/// names the other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shapes_effects_are_set_by_id_and_the_selections_command_points_there() {
+    let ws = Workspace::new();
+    let paragraph = ws.document().await;
+    let caret = json!([{ "para": paragraph, "start": 0, "end": 0 }]);
+    let shape = json!({ "kind": "shape", "geometry": { "preset": "rect" }, "frame": { "x": 40, "y": 200, "width": 90, "height": 40 } });
+    let id = ws.step("drawing.insert", shape, &caret).await["id"].clone();
+    let (listed, answer) = row(&ws, "shape.effects").await;
+    assert!(listed.is_none(), "not an agent's: {answer}");
+    assert!(answer["editorOnly"].to_string().contains("drawing.format"), "asked for, it names the one to use: {answer}");
+    let refused = ws.refused("shape.effects", json!({ "glow": 4 }), &json!([paragraph])).await;
+    assert!(refused.contains("drawing.format {\"ids\", \"effects\"}"), "{refused}");
+    let effects = json!({
+        "shadow": { "color": { "rgb": "#000000", "alpha": 0.5 }, "blur": 5, "distance": 4, "angle": 90 },
+        "glow": { "color": { "rgb": "#FFC000" }, "size": 6 },
+        "softEdge": 2,
+    });
+    ws.step("drawing.format", json!({ "ids": [id], "effects": effects }), &Value::Null).await;
+    let read = ws.step("drawing.describe", json!({ "ids": [id] }), &Value::Null).await["objects"][0]["effects"].clone();
+    assert!(holds(&read, &effects), "{read}");
+    ws.close().await;
+}
+
+/// The parameters an agent is listed are the ones it can give: ink names its page by the page's id
+/// alone (`placement.page`), and a paste takes no text of the agent's own, which `text.insert` types.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_is_listed_no_parameter_it_is_refused() {
+    let ws = Workspace::new();
+    let paragraph = ws.document().await;
+    for (command, rest) in [
+        ("drawing.ink", json!({ "strokes": [{ "tool": "pen", "color": { "rgb": "#000000" }, "width": 2, "points": [[100, 100], [150, 120]] }] })),
+        ("drawing.erase", json!({ "path": [[90, 90], [160, 130]] })),
+    ] {
+        let (params, _) = ws.listed(command).await;
+        assert!(params.get("page").is_none() && params.get("placement").is_some(), "{command}: {params}");
+        let mut with_index = rest.clone();
+        with_index["page"] = json!(0);
+        let refused = ws.refused(command, with_index, &Value::Null).await;
+        assert!(refused.contains("\"placement\": {\"page\": \"page:1\"}"), "{command}: {refused}");
+        let mut named = rest;
+        named["placement"] = json!({ "page": "page:1" });
+        ws.step(command, named, &Value::Null).await;
+    }
+    let (paste, _) = row(&ws, "edit.paste").await;
+    let paste = paste.unwrap();
+    assert!(paste["params"]["properties"].get("text").is_none(), "{paste}");
+    let said = paste["description"].as_str().unwrap();
+    assert!(said.contains("text.insert") && !said.contains("given text"), "{said}");
+    let refused = ws.refused("edit.paste", json!({ "text": "mine" }), &json!([{ "para": paragraph, "start": 0, "end": 0 }])).await;
+    assert!(refused.contains("text.insert"), "{refused}");
+    ws.close().await;
+}
+
+/// The commands that are an agent's for some objects only say which, and what the others take: a
+/// picture's alternative text and a shape's turn are written as the descriptions say.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_for_some_objects_says_which_and_what_the_others_take() {
+    let ws = Workspace::new();
+    let paragraph = ws.document().await;
+    let caret = json!([{ "para": paragraph, "start": 0, "end": 0 }]);
+    let mut picture = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255])).write_to(&mut picture, image::ImageFormat::Png).unwrap();
+    std::fs::write(ws.root.join("dot.png"), picture.into_inner()).unwrap();
+    let insert = json!({ "kind": "picture", "picture": { "path": "dot.png", "description": "A dot" }, "frame": { "width": 40, "height": 40 } });
+    let picture = ws.step("drawing.insert", insert, &caret).await["id"].clone();
+    let chart = json!({ "kind": "chart", "chart": { "kind": "column", "categories": ["A", "B"], "series": [{ "name": "S", "values": [1, 2] }] } });
+    let chart = ws.step("drawing.insert", chart, &caret).await["id"].clone();
+    let mut shapes = Vec::new();
+    for x in [40, 200] {
+        let shape = json!({ "kind": "shape", "geometry": { "preset": "rect" }, "frame": { "x": x, "y": 300, "width": 90, "height": 40 } });
+        shapes.push(ws.step("drawing.insert", shape, &caret).await["id"].clone());
+    }
+    let describe = async |id: &Value| ws.step("drawing.describe", json!({ "ids": [id] }), &Value::Null).await["objects"][0].clone();
+
+    let (listed, _) = row(&ws, "image.altText").await;
+    let said = listed.unwrap()["description"].as_str().unwrap().to_owned();
+    assert!(
+        said.contains("chart") && said.contains("smart graphic") && said.contains("drawing.format {\"ids\", \"picture\": {\"description\"}}"),
+        "{said}"
+    );
+    ws.step("image.altText", json!({ "ids": [chart], "text": "Two columns" }), &Value::Null).await;
+    ws.refused("image.altText", json!({ "ids": [picture], "text": "No" }), &Value::Null).await;
+    ws.step("drawing.format", json!({ "ids": [picture], "picture": { "description": "A red dot" } }), &Value::Null).await;
+    assert_eq!(describe(&picture).await["picture"]["description"], "A red dot");
+
+    for (command, turned) in [("arrange.rotate", json!({ "direction": "right" })), ("arrange.rotation", json!({ "rotation": 30 }))] {
+        let (listed, _) = row(&ws, command).await;
+        let said = listed.unwrap()["description"].as_str().unwrap().to_owned();
+        assert!(said.contains("picture") && said.contains("drawing.transform") && !said.contains("selected object"), "{command}: {said}");
+        let mut on = turned.clone();
+        on["ids"] = json!([picture]);
+        ws.step(command, on, &Value::Null).await;
+        let mut on = turned;
+        on["ids"] = json!([shapes[0]]);
+        let refused = ws.refused(command, on, &Value::Null).await;
+        assert!(refused.contains("drawing.transform"), "{command}: {refused}");
+    }
+    ws.step("drawing.transform", json!({ "ids": [shapes[0]], "rotateBy": 90 }), &Value::Null).await;
+    assert_eq!(describe(&shapes[0]).await["frame"]["rotation"], 90.0);
+
+    // A connector's ends are named as its description writes an id.
+    let (params, _) = ws.listed("drawing.connect").await;
+    for end in ["from", "to"] {
+        let said = params[end]["description"].as_str().unwrap();
+        assert!(said.contains("(\"shape:"), "{end}: {said}");
+    }
+    ws.step("drawing.connect", json!({ "from": shapes[0], "to": shapes[1] }), &Value::Null).await;
+    let group = ws.step("drawing.group", json!({ "ids": shapes }), &Value::Null).await["id"].clone();
+    ws.step("drawing.transform", json!({ "ids": [group], "frame": { "rotation": 15 } }), &Value::Null).await;
+    assert_eq!(describe(&group).await["frame"]["rotation"], 15.0);
+    ws.close().await;
+}
+
+/// `equation.convert {"all": true}` takes every equation of the document, so the call names no place;
+/// for one equation it still does.
+#[tokio::test(flavor = "multi_thread")]
+async fn converting_every_equation_needs_no_place() {
+    let ws = Workspace::new();
+    let paragraph = ws.document().await;
+    for linear in ["a/b", "x^2"] {
+        ws.step("equation.insert", json!({ "linear": linear }), &json!([{ "para": paragraph, "start": 0, "end": 0 }])).await;
+    }
+    let refused = ws.refused("equation.convert", json!({ "to": "linear" }), &Value::Null).await;
+    assert!(refused.contains("has not named where it acts"), "{refused}");
+    assert_eq!(ws.step("equation.convert", json!({ "to": "linear", "all": true }), &Value::Null).await, json!({ "converted": 2 }));
+    let (listed, _) = row(&ws, "equation.convert").await;
+    assert!(listed.unwrap()["description"].as_str().unwrap().contains("every equation of the document, which needs no place"));
+    ws.close().await;
+}

@@ -245,7 +245,6 @@ pub const OFFERED: &[&str] = &[
     "select.column",
     "select.range",
     "select.text",
-    "shape.effects",
     "signatureLine.insert",
     "spelling.addToDictionary",
     "spelling.applySuggestion",
@@ -439,11 +438,13 @@ pub fn acts_at_the_caret(command: &str) -> bool {
 }
 
 /// Whether a step of `command` with `params` acts where the caret is ([`acts_at_the_caret`]): a
-/// list defined without applying it (`list.define {"apply": false}`) acts on no paragraph, and a
-/// comment given an `anchor` goes there.
+/// list defined without applying it (`list.define {"apply": false}`) acts on no paragraph, a comment
+/// given an `anchor` goes there, and `equation.convert {"all": true}` takes every equation of the
+/// document.
 pub fn needs_place(command: &str, params: &Value) -> bool {
     acts_at_the_caret(command)
         && !(command == "list.define" && params.get("apply") == Some(&Value::Bool(false)))
+        && !(command == "equation.convert" && params.get("all") == Some(&Value::Bool(true)))
         && !comments_on_an_anchor(command, params)
 }
 

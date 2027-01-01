@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-which-objects
+feature: doc.agent.act
+intent: >-
+  The commands that take some objects only say which, and what the others take: `image.altText` a
+  chart or smart graphic, `arrange.rotate` and `arrange.rotation` a picture; the ids
+  `drawing.connect` shows are written as it takes them.
+layer: gate
+dimension: ai
+tags: [agents, drawing]
+source: { kind: probe, from: "an agent's work in a document", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: one_way, filter: a_command_for_some_objects_says_which_and_what_the_others_take }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2027-01-01"

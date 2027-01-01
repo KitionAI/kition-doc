@@ -5,6 +5,12 @@
 - Envelopes, Labels, merged letters (Finish & Merge) and a new blank page made of an open document are one step of whoever
   made them, in a document the host saves: Undo brings the letter back, and the steps before it can still be undone. They
   used to clear the history, and Undo did nothing. An envelope of a document with a password is saved with that password.
+- An agent sets the effects of a shape by its id, with `drawing.format {"ids", "effects"}`. `shape.effects`, which takes the
+  selection in the editor, is no longer listed to an agent, and names the other when it is asked for.
+- The parameters listed to an agent are those it can give: `drawing.ink` and `drawing.erase` name their page in `placement`
+  alone, and `edit.paste` lists no `text` (`text.insert` types it).
+- `image.altText`, `arrange.rotate` and `arrange.rotation` say which objects they are for, and which command the others take.
+- `equation.convert {"all": true}` needs no place named: it takes every equation of the document.
 ## 0.2.2027010100
 
 - Changes since 0.2.2026123020.

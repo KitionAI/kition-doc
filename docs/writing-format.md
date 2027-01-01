@@ -92,7 +92,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ## Commands
 
-281 commands, by menu.
+280 commands, by menu.
 
 ### (no menu)
 
@@ -174,10 +174,10 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `site` integer
   - `to` string, the shape to glue the end to, by its id
 - `drawing.connect` (writes): Draws a connector between two drawing objects, straight, bent or curved.
-  - `from` string, the shape the connector starts at, by its id ("1")
+  - `from` string, the shape the connector starts at, by its id ("shape:1")
   - `fromSite` integer or null
   - `geometry` object
-  - `to` string, the shape the connector ends at, by its id
+  - `to` string, the shape the connector ends at, by its id ("shape:2")
   - `toSite` integer or null
 - `drawing.group` (writes): Groups two or more floating shapes and pictures on one page into a group.
   - `ids` string[], the objects by the ids drawing.describe lists, such as ["shape:1"]
@@ -198,11 +198,9 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `seriesFormat` object[], Each series' look by its index: {index, color?, lineWidth?, marker?, smooth?, kind?, secondary? (true: drawn against axis 4, the secondary value axis), trendline?, errorBars?}. trendline: {kind: linear, exponential, logarithmic, polynomial, power or movingAverage, order?, period?, forward?, backward?}; errorBars: {kind: fixedValue, percentage, standardDeviation or standardError, value? (a percentage as a ratio: 0.05 is 5%)}; null removes either.
   - `title` string or null
 - `drawing.ink` (writes): Adds ink strokes (pen, pencil or highlighter) through points in page points.
-  - `page` integer, read by the command beside its listed parameters
   - `placement` object
   - `strokes` object[], [{"tool"?: "pen"|"pencil"|"highlighter", "color"?, "width"?: pt, "points": [[x, y, pressure?], …]}]
 - `drawing.erase` (writes): Deletes the ink strokes a path or a circle touches.
-  - `page` integer, read by the command beside its listed parameters
   - `path` array[], [x, y] page points
   - `placement` object
   - `radius` number, points
@@ -232,8 +230,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 - `edit.cut` (writes): Removes the selection and puts it on the clipboard; answers its text and HTML as edit.copy does. No parameters.
 - `edit.copy` (reads): Copies the selection to the clipboard without changing the document. No parameters.
-- `edit.paste` (writes): Pastes the clipboard (or the given text) at the caret, keeping its formatting; it replaces the selected text, and the paragraphs a step's `on` names.
-  - `text` string
+- `edit.paste` (writes): Pastes what was copied or cut (an agent's: an edit.copy or edit.cut step earlier in the same call) at the caret, keeping its formatting; it replaces the selected text, and the paragraphs a step's `on` names. Text of your own is text.insert {"text"}. No parameters.
 
 ### Home > Editing
 
@@ -513,7 +510,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### Equation > Conversions
 
-- `equation.convert` (writes): Converts the equation (or every equation) between professional (built up) and linear form.
+- `equation.convert` (writes): Converts the equation at the caret between professional (built up) and linear form, or with `all: true` every equation of the document, which needs no place.
   - `all` boolean
   - `to` string, one of `professional` | `linear`
 - `equation.inputFormat` (reads): Sets how typed equation input is read: Unicode linear format or LaTeX.
@@ -955,7 +952,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### Picture Format > Accessibility
 
-- `image.altText` (writes): Sets the alternative text of the selected picture, chart or diagram.
+- `image.altText` (writes): Sets the alternative text of a chart or a smart graphic (a diagram). A picture's is its description, which an agent writes with drawing.format {"ids", "picture": {"description"}}.
   - `ids` string[], the objects to act on, by the ids drawing.describe lists (as drawing.* take them); without it, the selected object
   - `text` string
 
@@ -997,10 +994,10 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### Layout > Arrange
 
-- `arrange.rotate` (writes): Rotates the selected object 90 degrees right or left, or flips it vertically or horizontally.
+- `arrange.rotate` (writes): Rotates a picture 90 degrees right or left, or flips it vertically or horizontally. An agent turns a shape, text box or group with drawing.transform {"ids", "rotateBy" | "flipH" | "flipV"}.
   - `direction` string, one of `right` | `left` | `flipVertical` | `flipHorizontal`
   - `ids` string[], the objects to act on, by the ids drawing.describe lists (as drawing.* take them); without it, the selected object
-- `arrange.rotation` (writes): Sets the exact clockwise rotation of the selected object in degrees, with optional flips.
+- `arrange.rotation` (writes): Sets a picture's exact clockwise rotation in degrees, with optional flips. An agent turns a shape, text box or group with drawing.transform {"ids", "frame": {"rotation"}}.
   - `flipH` boolean
   - `flipV` boolean
   - `ids` string[], the objects to act on, by the ids drawing.describe lists (as drawing.* take them); without it, the selected object
@@ -1011,13 +1008,6 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `arrange.align` (writes): Aligns the selected floating object to the left, centre or right of the page margins.
   - `ids` string[], the objects to act on, by the ids drawing.describe lists (as drawing.* take them); without it, the selected object
   - `value` string, one of `left` | `center` | `right`
-
-### Shape Format > Shape Styles
-
-- `shape.effects` (writes): Sets shadow, glow, soft edge and reflection effects on the selected shape.
-  - `glow` number or string or object or null
-  - `shadow` string or boolean or object or null
-  - `softEdge` number or null
 
 ### Review > Ink
 

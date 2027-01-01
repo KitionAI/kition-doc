@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-effects-by-id
+feature: doc.agent.act
+intent: >-
+  A shape's effects are set by its id, `drawing.format {"ids", "effects"}`. `shape.effects`, which
+  takes the selection of the editor, was listed to an agent beside it; asked for now, it names the
+  one to use.
+layer: gate
+dimension: ai
+tags: [agents, drawing]
+source: { kind: probe, from: "an agent's work in a document", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: one_way, filter: a_shapes_effects_are_set_by_id_and_the_selections_command_points_there }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2027-01-01"
