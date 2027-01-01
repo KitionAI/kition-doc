@@ -3,7 +3,7 @@
 # are built with the commit of Kition Base below, which has the packs, and not with the published one.
 set -eu
 [ -n "${GITHUB_ACTIONS:-}" ] || exit 0
-commit=994298e80e41f13ef3723db27bed51b10040296a
+commit=f80b3d0cfe6aa9a82b4ebfd4f2148eb1a04088fc
 web="$(cd "$(dirname "$0")/.." && pwd)"
 base="$(cd "$web/../../kition-base" && pwd)"
 git config --global --add safe.directory "$base"
