@@ -100,6 +100,52 @@ fn parts_and_media() {
     assert_ne!(k1, k3);
 }
 
+/// Two pictures whose bytes are not here are two: one copied stays itself, in the document and in
+/// another, which knows what it is named by.
+#[test]
+fn a_picture_that_is_not_here_is_copied_as_itself() {
+    let named = |hash: &str| serde_json::json!({ "asset": format!("kition-asset:{hash}"), "mime": "image/png" });
+    let with = |keys: &[(&str, &str)]| {
+        let mut d = Document::from_text("Two: ");
+        for (key, hash) in keys {
+            d.media.insert((*key).into(), Arc::default());
+            d.not_here.media.insert((*key).into(), named(hash));
+            let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+            let end = p.len();
+            p.insert_object(end, InlineObject::new_image(key, 10.0, 10.0), &CharProps::default()).unwrap();
+        }
+        d
+    };
+    let shown = |d: &Document| {
+        let p = d.para(StoryRef::Body, &Path::top(0)).unwrap();
+        let mut hashes = Vec::new();
+        for o in &p.objects {
+            o.pictures(&mut |key| hashes.push(d.picture_not_here(key).cloned()));
+        }
+        hashes
+    };
+    let (a, b) = (Some(named("a")), Some(named("b")));
+    let mut d = with(&[("image1.png", "a"), ("image2.png", "b")]);
+    let end = d.para(StoryRef::Body, &Path::top(0)).unwrap().len();
+    let second = d.copy_range(&Pos::body(0, end - crate::para::OBJ.len_utf8()), &Pos::body(0, end));
+    // As after the document was read again: nothing of it is shared with the copy.
+    d.media.values_mut().for_each(|bytes| *bytes = Arc::new(Vec::new()));
+    d.insert_fragment(&Pos::body(0, end), &second).unwrap();
+    assert_eq!(shown(&d), [a.clone(), b.clone(), b.clone()]);
+    assert_eq!(d.media.len(), 2);
+
+    let mut other = with(&[("image1.png", "a")]);
+    let end = other.para(StoryRef::Body, &Path::top(0)).unwrap().len();
+    other.insert_fragment(&Pos::body(0, end), &second).unwrap();
+    assert_eq!(shown(&other), [a.clone(), b]);
+    // Real bytes are no picture that is not here, and the other way round.
+    let empty = other.add_media(Vec::new(), "png");
+    assert_eq!(other.picture_not_here(&empty), None);
+    assert_eq!(other.media.len(), 3);
+    other.media.insert("image1.png".into(), Arc::new(vec![1]));
+    assert_eq!(other.picture_not_here("image1.png"), None);
+}
+
 #[test]
 fn clone_is_shallow() {
     let d = Document::from_text("a\nb");

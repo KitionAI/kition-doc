@@ -856,6 +856,19 @@ pub struct Document {
     /// Source-format parts we keep verbatim for round-trip (e.g. custom XML), by part name.
     #[serde(skip)]
     pub passthrough: BTreeMap<String, Arc<Vec<u8>>>,
+    /// Those of [`Document::media`] and [`Document::passthrough`] whose bytes are not here.
+    #[serde(skip)]
+    pub not_here: NotHere,
+}
+
+/// The pictures and the kept parts a document names and has no bytes of (the host has not handed them
+/// over, or has not got them). Each is empty in the document, and here is, by its key there, what the
+/// KDM state says of it: its asset reference, `mime` and a part's `rels`. It is written as that, for
+/// the reference to no bytes at all would be the end of it. An entry says nothing once there are bytes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NotHere {
+    pub media: BTreeMap<String, serde_json::Value>,
+    pub parts: BTreeMap<String, serde_json::Value>,
 }
 
 impl Default for Document {
@@ -883,7 +896,18 @@ impl Document {
             color_map: ColorMap::default(),
             media: BTreeMap::new(),
             passthrough: BTreeMap::new(),
+            not_here: NotHere::default(),
         }
+    }
+
+    /// What the KDM state says of picture `key`, whose bytes are not here ([`NotHere`]).
+    pub fn picture_not_here(&self, key: &str) -> Option<&serde_json::Value> {
+        self.media.get(key).filter(|bytes| bytes.is_empty()).and(self.not_here.media.get(key))
+    }
+
+    /// What the KDM state says of kept part `key`, whose bytes are not here ([`NotHere`]).
+    pub fn part_not_here(&self, key: &str) -> Option<&serde_json::Value> {
+        self.passthrough.get(key).filter(|bytes| bytes.is_empty()).and(self.not_here.parts.get(key))
     }
 
     /// A document from plain text, one paragraph per line.
@@ -1386,7 +1410,13 @@ impl Document {
 
     /// Add a media item; returns its key (deduplicated by content).
     pub fn add_media(&mut self, bytes: Vec<u8>, ext: &str) -> String {
-        if let Some((k, _)) = self.media.iter().find(|(_, v)| v.as_slice() == bytes.as_slice()) {
+        self.add_picture(bytes, None, ext)
+    }
+
+    /// [`Document::add_media`] of a picture whose bytes may not be here: `named` is what the KDM state
+    /// says of it then ([`NotHere`]), and it is none but the picture of that reference.
+    pub(crate) fn add_picture(&mut self, bytes: Vec<u8>, named: Option<&serde_json::Value>, ext: &str) -> String {
+        if let Some((k, _)) = self.media.iter().find(|(k, v)| v.as_slice() == bytes.as_slice() && self.picture_not_here(k) == named) {
             return k.clone();
         }
         let n = self.media.len() + 1;
@@ -1397,6 +1427,10 @@ impl Document {
             key = format!("image{i}.{ext}");
         }
         self.media.insert(key.clone(), Arc::new(bytes));
+        match named {
+            Some(named) => self.not_here.media.insert(key.clone(), named.clone()),
+            None => self.not_here.media.remove(&key),
+        };
         key
     }
 

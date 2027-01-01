@@ -28,13 +28,13 @@ const NO_BYTES: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b
 /// Reads the whole document with fresh local ids. A blob `blobs` lacks (it has not arrived yet)
 /// reads as empty bytes.
 pub fn read_document(kdm_state: &KdmState, blobs: &dyn BlobSource) -> KdmResult<(Document, Ids)> {
-    let (doc, ids, _, _) = read_with(kdm_state, blobs, &Known::default(), &MediaCache::new())?;
+    let (doc, ids, _) = read_with(kdm_state, blobs, &Known::default(), &MediaCache::new())?;
     Ok((doc, ids))
 }
 
 /// Reads the whole document, giving every object `known` remembers the local id it had.
 pub fn read_document_known(kdm_state: &KdmState, blobs: &dyn BlobSource, known: &Known) -> KdmResult<(Document, Ids)> {
-    let (doc, ids, _, _) = read_with(kdm_state, blobs, known, &MediaCache::new())?;
+    let (doc, ids, _) = read_with(kdm_state, blobs, known, &MediaCache::new())?;
     Ok((doc, ids))
 }
 
@@ -77,7 +77,7 @@ enum Pending {
     Text(Value, Vec<TextRun>),
 }
 
-/// What a read found named and not here: read as empty bytes until they arrive.
+/// What a document names and has no bytes of ([`kition_doc_doc::NotHere`]): empty until they arrive.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Missing {
     /// The hashes of the blobs.
@@ -91,11 +91,22 @@ pub struct Missing {
 }
 
 impl Missing {
-    /// The blob `reference` names is the picture or part `key`.
-    fn is_of(&mut self, reference: &Value, key: &str) {
-        if let Some(hash) = reference.as_str().and_then(kition_kit::kdm::asset::asset_hash_of) {
-            self.keys.entry(hash.to_owned()).or_default().insert(key.to_owned());
+    pub(crate) fn of(document: &Document) -> Self {
+        let not_here = &document.not_here;
+        let mut out = Self {
+            media: not_here.media.keys().filter(|key| document.picture_not_here(key).is_some()).cloned().collect(),
+            parts: not_here.parts.keys().filter(|key| document.part_not_here(key).is_some()).cloned().collect(),
+            ..Self::default()
+        };
+        let pictures = out.media.iter().filter_map(|key| Some((key, document.picture_not_here(key)?)));
+        let parts = out.parts.iter().filter_map(|key| Some((key, document.part_not_here(key)?)));
+        for (key, named) in pictures.chain(parts) {
+            if let Some(hash) = named["asset"].as_str().and_then(kition_kit::kdm::asset::asset_hash_of) {
+                out.blobs.insert(hash.to_owned());
+                out.keys.entry(hash.to_owned()).or_default().insert(key.clone());
+            }
         }
+        out
     }
 }
 
@@ -104,31 +115,17 @@ struct Reader<'r> {
     blobs: &'r dyn BlobSource,
     cache: &'r MediaCache,
     new_cache: MediaCache,
-    missing: Missing,
     seen: HashSet<ObjectId>,
     locals: Locals,
 }
 
-/// Also answers the media bytes read (a cache for the next read) and what `blobs` lacks.
-pub(crate) fn read_with(
-    kdm_state: &KdmState,
-    blobs: &dyn BlobSource,
-    known: &Known,
-    cache: &MediaCache,
-) -> KdmResult<(Document, Ids, MediaCache, Missing)> {
+/// Also answers the media bytes read (a cache for the next read).
+pub(crate) fn read_with(kdm_state: &KdmState, blobs: &dyn BlobSource, known: &Known, cache: &MediaCache) -> KdmResult<(Document, Ids, MediaCache)> {
     let root = root_id();
     if !kdm_state.exists(&root) {
         return Err(KdmError::NotFound(root.to_string()));
     }
-    let mut r = Reader {
-        kdm_state,
-        blobs,
-        cache,
-        new_cache: MediaCache::new(),
-        missing: Missing::default(),
-        seen: HashSet::new(),
-        locals: Locals::default(),
-    };
+    let mut r = Reader { kdm_state, blobs, cache, new_cache: MediaCache::new(), seen: HashSet::new(), locals: Locals::default() };
     let mut ids = Ids::default();
 
     // Local ids of everything a reference can name.
@@ -174,13 +171,12 @@ pub(crate) fn read_with(
         color_map: from(kdm_state.get(&root, "colorMap")?)?,
         media: BTreeMap::new(),
         passthrough: BTreeMap::new(),
+        not_here: Default::default(),
     };
     if let Value::Object(map) = kdm_state.get(&root, "passthrough")? {
         for (key, entry) in map {
-            let asset = entry.get("asset").cloned().unwrap_or(Value::Null);
-            let bytes = r.bytes(&asset).unwrap_or_else(|| {
-                r.missing.parts.insert(key.clone());
-                r.missing.is_of(&asset, &key);
+            let bytes = r.bytes(&entry["asset"]).unwrap_or_else(|| {
+                doc.not_here.parts.insert(key.clone(), entry.clone());
                 Arc::default()
             });
             doc.passthrough.insert(key, bytes);
@@ -189,11 +185,14 @@ pub(crate) fn read_with(
     doc.settings.font_panoses = kition_doc_docx::font_panoses(&doc);
     for (key, object) in media {
         let asset = kdm_state.get(&object, "asset")?;
-        let bytes = r.bytes(&asset).unwrap_or_else(|| {
-            r.missing.media.insert(key.clone());
-            r.missing.is_of(&asset, &key);
-            Arc::default()
-        });
+        let bytes = match r.bytes(&asset) {
+            Some(bytes) => bytes,
+            None => {
+                let named = serde_json::json!({ "asset": asset, "mime": kdm_state.get(&object, "mime")? });
+                doc.not_here.media.insert(key.clone(), named);
+                Arc::default()
+            }
+        };
         doc.media.insert(key.clone(), bytes);
         ids.media.insert(key, object);
     }
@@ -216,7 +215,7 @@ pub(crate) fn read_with(
     let mut minters = crate::comments::Minters { comments: comment_minter, parts: part_minter };
     crate::comments::read(kdm_state, &mut doc, &mut ids, &mut minters, known, &mut r.locals, &mut r.seen)?;
     crate::charts::redraw(&mut doc);
-    Ok((doc, ids, r.new_cache, r.missing))
+    Ok((doc, ids, r.new_cache))
 }
 
 impl Reader<'_> {
@@ -362,10 +361,7 @@ impl Reader<'_> {
             None => match self.blobs.get(&hash) {
                 Some(bytes) => Arc::new(bytes.to_vec()),
                 None if hash == NO_BYTES => Arc::default(),
-                None => {
-                    self.missing.blobs.insert(hash);
-                    return None;
-                }
+                None => return None,
             },
         };
         self.new_cache.insert(hash, data.clone());

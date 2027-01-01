@@ -174,10 +174,21 @@ impl<'w, 'tx> Writer<'w, 'tx> {
 
 impl Writer<'_, '_> {
     /// Keeps `bytes` in the session's store (the bytes the engine has, by hash) and answers the
-    /// reference the KDM state holds instead (`kition-asset:<sha256>`).
+    /// reference the KDM state holds instead (`kition-asset:<sha256>`). Not for bytes that are not
+    /// here: what a document says of those ([`kition_doc_doc::NotHere`]) is written as it is.
     fn keep_asset(&mut self, bytes: &[u8], mime: &str) -> AssetRef {
         let kept = self.blobs.put(bytes, mime);
         AssetRef::new(kept.hash().unwrap_or_default(), mime)
+    }
+
+    /// The asset reference (M30: `asset`, `mime`) of picture `key`: of its bytes, or the one it is
+    /// `named` by while they are not here.
+    fn picture_asset(&mut self, key: &str, bytes: &[u8], named: Option<&Value>) -> [Value; 2] {
+        if let Some(named) = named {
+            return [named["asset"].clone(), named["mime"].clone()];
+        }
+        let asset = self.keep_asset(bytes, mime_of(key));
+        [json!(asset.asset), json!(asset.mime)]
     }
 
     fn set(&mut self, object: &ObjectId, field: &str, v: Value) -> KdmResult<()> {
@@ -269,12 +280,14 @@ impl Writer<'_, '_> {
         let mut media: BTreeMap<String, ObjectId> = BTreeMap::new();
         for (key, bytes) in &after.media {
             let was = before.and_then(|b| b.media.get(key));
+            let named = after.picture_not_here(key);
+            let same = was.is_some_and(|was| Arc::ptr_eq(was, bytes) || was == bytes) && before.and_then(|b| b.picture_not_here(key)) == named;
             match (was, old_media.remove(key)) {
-                (Some(was), Some(object)) => {
-                    if !Arc::ptr_eq(was, bytes) && was != bytes {
-                        let asset = self.keep_asset(bytes, mime_of(key));
-                        self.set(&object, "asset", json!(asset.asset))?;
-                        self.set(&object, "mime", json!(asset.mime))?;
+                (Some(_), Some(object)) => {
+                    if !same {
+                        let [asset, mime] = self.picture_asset(key, bytes, named);
+                        self.set(&object, "asset", asset)?;
+                        self.set(&object, "mime", mime)?;
                     }
                     media.insert(key.clone(), object);
                 }
@@ -284,12 +297,9 @@ impl Writer<'_, '_> {
                     {
                         self.tx.delete(&stale)?;
                     }
-                    // The object is the picture's asset reference (M30: `asset`, `mime`) and its key.
-                    let asset = self.keep_asset(bytes, mime_of(key));
-                    media.insert(
-                        key.clone(),
-                        self.create("Media", vec![("key", json!(key)), ("asset", json!(asset.asset)), ("mime", json!(asset.mime))])?,
-                    );
+                    // The object is the picture's asset reference and its key.
+                    let [asset, mime] = self.picture_asset(key, bytes, named);
+                    media.insert(key.clone(), self.create("Media", vec![("key", json!(key)), ("asset", asset), ("mime", mime)])?);
                 }
             }
         }
@@ -335,21 +345,23 @@ impl Writer<'_, '_> {
         if self.remap || lists_changed || before.is_none_or(|b| b.numbering != after.numbering) {
             self.write_lists(&after.numbering, &nums, &abstracts, &ids.nums)?;
         }
-        let passthrough_same = before.is_some_and(|b| {
-            b.passthrough.len() == after.passthrough.len()
-                && b.passthrough.iter().zip(&after.passthrough).all(|((k1, v1), (k2, v2))| k1 == k2 && (Arc::ptr_eq(v1, v2) || v1 == v2))
-        });
+        let unchanged = |key: &String, bytes: &Arc<Vec<u8>>| {
+            before.is_some_and(|b| {
+                b.passthrough.get(key).is_some_and(|was| Arc::ptr_eq(was, bytes) || was == bytes) && b.part_not_here(key) == after.part_not_here(key)
+            })
+        };
+        let passthrough_same = before.is_some_and(|b| b.passthrough.len() == after.passthrough.len())
+            && after.passthrough.iter().all(|(key, bytes)| unchanged(key, bytes));
         if !passthrough_same {
-            // A part the write leaves as it was keeps its asset reference: its bytes may not have
-            // arrived yet (read as empty), and writing them would replace the real part. Each part
+            // A part the write leaves as it was keeps its asset reference, and one whose bytes are not
+            // here is written as what it is known by: written as empty it would be gone. Each part
             // is its asset reference (M30: `asset`, `mime`, the part's content type) with the
             // relationships it has (`rels`): the bytes are the host's.
             let stored = self.tx.get(&root, "passthrough")?;
             let info = kition_doc_docx::kept_part_info(after);
             let mut map = Map::new();
             for (key, bytes) in &after.passthrough {
-                let unchanged = before.and_then(|b| b.passthrough.get(key)).is_some_and(|was| Arc::ptr_eq(was, bytes) || was == bytes);
-                let kept = stored.get(key).filter(|_| unchanged).cloned();
+                let kept = stored.get(key).filter(|_| unchanged(key, bytes)).or(after.part_not_here(key)).cloned();
                 let entry = match kept {
                     Some(entry) => entry,
                     None => {
@@ -1626,6 +1638,7 @@ pub(crate) fn same_document(a: &Document, b: &Document) -> bool {
         color_map,
         media,
         passthrough,
+        not_here,
     } = a;
     same_blocks(body, &b.body)
         && parts.len() == b.parts.len()
@@ -1641,6 +1654,7 @@ pub(crate) fn same_document(a: &Document, b: &Document) -> bool {
         && *color_map == b.color_map
         && same_bytes(media, &b.media)
         && same_bytes(passthrough, &b.passthrough)
+        && *not_here == b.not_here
         && *theme == b.theme
         && *styles == b.styles
 }

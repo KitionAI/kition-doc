@@ -15,6 +15,9 @@
   they were gone once it was closed. Opened again, in the editor too, the file brings them along and goes on holding
   them. It holds what the document shows: a picture that is deleted, replaced or compressed leaves the file, and Undo
   brings it back. Where the host keeps them, as the editor's does, the file names them as before.
+- A picture somebody puts in a .kdoc with the editor while an agent has the file open stays: the agent's next save goes on
+  naming it. It put the reference to an empty file in its place, and nobody found the picture again. The same goes for
+  every picture and Quick Part whose bytes are not at hand when a changed file is read again or copied from.
 - Envelopes, Labels, merged letters (Finish & Merge) and a new blank page made of an open document are one step of whoever
   made them, in a document the host saves: Undo brings the letter back, and the steps before it can still be undone. They
   used to clear the history, and Undo did nothing. An envelope of a document with a password is saved with that password.

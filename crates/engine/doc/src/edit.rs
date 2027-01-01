@@ -23,6 +23,9 @@ pub struct Fragment {
     /// Pictures shared with the source while this copy is on the clipboard.
     #[serde(skip)]
     pub media: BTreeMap<String, Arc<Vec<u8>>>,
+    /// Those of them whose bytes are not here ([`crate::NotHere`]).
+    #[serde(skip)]
+    pub not_here: BTreeMap<String, serde_json::Value>,
     /// Definitions used by a session clipboard after another file opens.
     #[serde(skip)]
     pub source: Option<Arc<ClipboardSource>>,

@@ -270,13 +270,15 @@ impl DocModel {
     pub fn from_parts(document: Document, ids: Ids) -> Self {
         let mut known = Known::default();
         known.remember(&document, &ids);
-        Self { document, ids, known, media: MediaCache::new(), missing: Missing::default() }
+        let missing = Missing::of(&document);
+        Self { document, ids, known, media: MediaCache::new(), missing }
     }
 
     /// Replaces the view after the caller wrote `document` to the KDM state itself (a diff bridge's
     /// [`write_changes`]), with the ids that write left.
     pub fn adopt(&mut self, document: Document, ids: Ids) {
         self.known.remember(&document, &ids);
+        self.missing = Missing::of(&document);
         self.document = document;
         self.ids = ids;
     }
@@ -293,26 +295,22 @@ impl DocModel {
         &self.known
     }
 
-    /// The hashes of the blobs the view read as empty bytes because they had not arrived yet: once
+    /// The hashes of the blobs the view holds as empty bytes because they had not arrived yet: once
     /// they do, the view is read again ([`DocSession::add_blobs`]).
     pub fn missing_blobs(&self) -> &BTreeSet<String> {
         &self.missing.blobs
     }
 
-    /// The same, with the pictures and package parts they are, as of the last read of the view: an
-    /// edit since may have put bytes at one of the keys or taken it away.
+    /// The same, with the pictures and package parts they are.
     pub fn missing(&self) -> &Missing {
         &self.missing
     }
 
     fn reload(&mut self, kdm_state: &KdmState, blobs: &dyn BlobSource) -> Result<()> {
-        let (mut document, ids, media, missing) = read::read_with(kdm_state, blobs, &self.known, &self.media).map_err(kit_err)?;
+        let (mut document, ids, media) = read::read_with(kdm_state, blobs, &self.known, &self.media).map_err(kit_err)?;
         reuse::reuse(&self.document, &self.ids, &mut document, &ids);
-        self.known.remember(&document, &ids);
-        self.document = document;
-        self.ids = ids;
+        self.adopt(document, ids);
         self.media = media;
-        self.missing = missing;
         Ok(())
     }
 }
@@ -330,10 +328,9 @@ impl KitModel for DocModel {
     }
 
     fn load(kdm_state: &KdmState, blobs: &dyn BlobSource) -> Result<Self> {
-        let (document, ids, media, missing) = read::read_with(kdm_state, blobs, &Known::default(), &MediaCache::new()).map_err(kit_err)?;
+        let (document, ids, media) = read::read_with(kdm_state, blobs, &Known::default(), &MediaCache::new()).map_err(kit_err)?;
         let mut model = Self::from_parts(document, ids);
         model.media = media;
-        model.missing = missing;
         Ok(model)
     }
 

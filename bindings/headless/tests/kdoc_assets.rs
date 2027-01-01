@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use base64::Engine as _;
 use kition_doc_kit::DocDocument;
 use kition_kit::KitDocument;
 use kition_kits::tools::{self, CallOptions};
@@ -139,5 +140,42 @@ async fn a_deleted_picture_leaves_the_kdoc() {
     assert_eq!(made.assets.missing, [], "nothing of it is missing");
     assert_eq!(entries(&std::fs::read(root.join("Copy.kdoc")).unwrap()), [stays]);
     kits.shutdown().await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A picture a person puts in with the editor while an agent's process has the document open: the file
+/// names it, its bytes are the host's, and the agent's next save names it still.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agents_save_goes_on_naming_a_picture_a_person_put_in() {
+    let root = workspace("kdoc-named-assets");
+    let file = root.join(NAME);
+    let title = |title: &str| json!([{ "command": "file.properties", "params": { "set": { "title": title } } }]);
+    let kits = kits(&root);
+    call(&kits, "doc_create", json!({ "path": NAME })).await;
+    call(&kits, "doc_run", json!({ "path": NAME, "steps": title("Harbour works") })).await;
+
+    // This process is the editor: it hands the bytes to its host, and its file names them.
+    let entry = picture(&root, "theirs.png", 120);
+    let bytes = std::fs::read(root.join("theirs.png")).unwrap();
+    let mut person = DocDocument::open(NAME, &std::fs::read(&file).unwrap()).unwrap();
+    person.execute("image.insert", json!({ "data": base64::engine::general_purpose::STANDARD.encode(&bytes) })).unwrap();
+    let theirs = person.save(Some(NAME)).unwrap();
+    assert_eq!(entries(&theirs), Vec::<String>::new());
+    std::fs::write(&file, &theirs).unwrap();
+
+    // The first call is told that somebody else changed the document, and runs nothing.
+    let input = json!({ "path": NAME, "steps": title("Harbour") });
+    let told = tools::call_as(&kits, "doc_run", &input, CallOptions::default(), "assets-agent").await.unwrap().unwrap_err();
+    let ran = call(&kits, "doc_run", input).await;
+    kits.shutdown().await;
+    let saved = std::fs::read(&file).unwrap();
+    assert_ne!(saved, theirs, "{ran}");
+    let mut back = DocDocument::open(NAME, &saved).unwrap();
+    let reference = entry.replace("assets/", "kition-asset:");
+    assert_eq!(back.wanted_assets(), [reference.as_str()], "{ran}");
+    assert!(back.add_asset(&reference, &bytes).unwrap());
+    assert!(back.summary().ends_with("words"), "{}", back.summary());
+    // The agent had been told that the picture is not here.
+    assert!(told.structured().to_string().contains("1 picture on page 1 is not loaded here"), "{}", told.structured());
     std::fs::remove_dir_all(root).unwrap();
 }

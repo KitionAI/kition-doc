@@ -24,6 +24,8 @@ kition-resources = { workspace = true }
 # workspace_only.rs: the pictures it plants and reads back, and the Word package it writes.
 image = { workspace = true }
 zip = { workspace = true }
+# kdoc_assets.rs: the picture a person puts in with the editor.
+base64 = { workspace = true }
 # The agent tools (premise guard, receipts) the tests in `tests/concurrent_writes.rs` drive the kit through.
 kition-kits = { workspace = true }
 # file.identity and file.fork through the real process (tests/identity.rs).

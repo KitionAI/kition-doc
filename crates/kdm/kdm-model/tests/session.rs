@@ -309,3 +309,36 @@ fn a_merge_its_repair_takes_back_entirely_records_nothing() {
     assert!(!a.document().plain_text(StoryRef::Body).contains("typed "));
     assert!(!a.can_undo());
 }
+
+/// A document that is recorded over another and names pictures and parts whose bytes are not here is
+/// written as what it names: never as the reference to no bytes, and never as what the other named under
+/// the same key.
+#[test]
+fn what_is_not_here_is_written_as_what_it_is_named() {
+    let with = |picture: &[u8], part: &[u8]| {
+        let mut doc = rich();
+        doc.media.values_mut().for_each(|bytes| *bytes = Arc::new(picture.to_vec()));
+        doc.passthrough.insert("word/embeddings/x.bin".into(), Arc::new(part.to_vec()));
+        DocSession::create(&doc).unwrap()
+    };
+    let bare = |session: &DocSession| DocSession::open_snapshot(&session.snapshot().unwrap(), Default::default()).unwrap();
+    let (one, other) = (with(b"one", b"a part"), with(b"another", b"another part"));
+    assert_ne!(one.assets(), other.assets());
+    let fresh = bare(&other);
+    for (how, mut session) in [("bytes here", peer(&one)), ("none here", bare(&one))] {
+        session.record(&person("a"), fresh.document()).unwrap();
+        assert_eq!(session.assets(), other.assets(), "{how}");
+        assert_eq!(session.missing_assets(), other.assets(), "{how}: the host is asked for them");
+        // A new KDM state of the document names them too.
+        assert_eq!(DocSession::create(session.document()).unwrap().assets(), other.assets(), "{how}");
+        assert!(session.add_blobs(other.blobs()).unwrap(), "{how}");
+        assert_eq!(session.missing_assets(), Vec::<String>::new(), "{how}");
+        assert_eq!(session.document().media, other.document().media, "{how}");
+        assert_eq!(session.document().passthrough, other.document().passthrough, "{how}");
+    }
+    // What the session holds is read from it, whoever names it.
+    let mut session = peer(&one);
+    session.record(&person("a"), bare(&one).document()).unwrap();
+    assert!(session.show_held().unwrap());
+    assert_eq!((session.missing_assets(), &session.document().media), (Vec::new(), &one.document().media));
+}

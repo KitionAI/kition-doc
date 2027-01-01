@@ -501,7 +501,14 @@ impl DocSession {
             self.blobs.0.entry(hash.clone()).or_insert_with(|| bytes.clone());
         }
         self.index.protect(blobs.0.keys().cloned());
-        if !blobs.0.keys().any(|hash| self.model.missing_blobs().contains(hash)) {
+        self.show_held()
+    }
+
+    /// Reads into the view what it has no bytes of and the session has: bytes that arrived, or those
+    /// of a picture that a file recorded over the document names and does not carry. Answers whether
+    /// there were any.
+    pub fn show_held(&mut self) -> Result<bool> {
+        if !self.model.missing_blobs().iter().any(|hash| self.blobs.0.contains_key(hash)) {
             return Ok(false);
         }
         let source: &dyn BlobSource = &self.blobs;

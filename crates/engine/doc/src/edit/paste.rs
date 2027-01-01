@@ -42,7 +42,9 @@ fn story(o: &InlineObject) -> Option<(u32, PartKind)> {
 impl Document {
     /// Copy blocks selected in this document, including the stories they use.
     pub fn fragment_from_blocks(&self, body: Vec<Block>) -> Fragment {
-        Fragment::collect(body, |id, _| self.parts.get(&id), &self.media, &self.comments, |_, c| self.parts.get(&c.part))
+        let mut out = Fragment::collect(body, |id, _| self.parts.get(&id), &self.media, &self.comments, |_, c| self.parts.get(&c.part));
+        out.not_here = out.media.keys().filter_map(|key| Some((key.clone(), self.picture_not_here(key)?.clone()))).collect();
+        out
     }
 
     /// After cutting a passage, drop just the stories that left with it.
@@ -298,6 +300,7 @@ impl Document {
             p.section = None;
         }
         let mut f = Fragment::collect(body, part, &frag.media, &frag.comments, |id, _| frag.comment_texts.get(&id));
+        f.not_here.clone_from(&frag.not_here);
         let (comments, back) = self.comment_ids(&f)?;
         f.comment_texts.retain(|id, _| comments.get(id) != Some(id) || !self.comments.contains_key(id));
         let mut ids = PasteIds::new(self, &f);
@@ -367,7 +370,7 @@ impl Document {
                 continue;
             }
             let ext = key.rsplit_once('.').map_or("png", |(_, ext)| ext);
-            let new = self.add_media(bytes.to_vec(), ext);
+            let new = self.add_picture(bytes.to_vec(), f.not_here.get(&key), ext);
             if new != key {
                 ids.media.insert(key, new);
             }

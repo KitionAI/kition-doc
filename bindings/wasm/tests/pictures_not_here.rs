@@ -200,3 +200,62 @@ fn a_kdoc_says_which_picture_no_store_holds() {
     assert_eq!(doc.lacking(&[], true)["pictures"], 0);
     assert_eq!(doc.summary(), whole);
 }
+
+/// The references the content of `file`, a `.kdoc`, holds.
+fn named(file: &[u8]) -> std::collections::BTreeSet<String> {
+    let content = String::from_utf8(kition_doc_kit::kdm_model::kdoc::read(file).unwrap().content).unwrap();
+    content.match_indices("kition-asset:").filter_map(|(at, _)| content.get(at..at + "kition-asset:".len() + 64)).map(str::to_owned).collect()
+}
+
+/// A person puts in a picture and saves a Quick Part in the editor, whose file names them, while an agent
+/// has the document open, or a host opens it with the state it stored before. Neither has the bytes, and
+/// both go on naming what the file names: written as empty bytes the picture was nowhere to be found
+/// again, and the save said nothing. It is shown once the bytes are there.
+#[test]
+fn a_picture_that_is_not_here_keeps_its_name() {
+    let (name, at) = ("Report.kdoc", |off: usize| json!({ "story": "body", "path": [0], "off": off }));
+    let mut first = DocDocument::create(name, 0, 0).unwrap();
+    run(&mut first, "text.insert", json!({ "text": "Signed here " }));
+    let (before, state) = (first.save(Some(name)).unwrap(), first.snapshot().unwrap());
+
+    let mut person = DocDocument::open(name, &before).unwrap();
+    run(&mut person, "select.range", json!({ "anchor": at(0), "focus": at(6) }));
+    run(&mut person, "quickPart.insert", json!({ "save": "closing" }));
+    run(&mut person, "caret.docEnd", json!({}));
+    run(&mut person, "image.insert", json!({ "data": base64(&png(10)) }));
+    let theirs = person.save(Some(name)).unwrap();
+    let assets: Vec<(String, Vec<u8>)> = named(&theirs)
+        .into_iter()
+        .map(|reference| (reference.clone(), person.asset_bytes(&reference)))
+        .filter(|(_, bytes)| !bytes.is_empty())
+        .collect();
+    assert!(assets.len() > 2, "the picture and the parts of the Quick Part");
+
+    let mut open = DocDocument::open(name, &before).unwrap();
+    open.reconcile_reread(&DocDocument::open(name, &theirs).unwrap()).unwrap();
+    let stored = DocDocument::open_with_kdm_state_keeping(name, &theirs, &state, &[], false).unwrap();
+    for (how, mut doc) in [("read again", open), ("with a stored state", stored)] {
+        let wanted: std::collections::BTreeSet<String> = doc.wanted_assets().into_iter().collect();
+        assert_eq!(wanted, assets.iter().map(|(reference, _)| reference.clone()).collect(), "{how}: the document asks for them");
+        assert!(doc.summary().contains("1 picture on page 1 is not loaded here"), "{how}: {}", doc.summary());
+        run(&mut doc, "caret.docStart", json!({}));
+        run(&mut doc, "text.insert", json!({ "text": "Draft. " }));
+        let saved = doc.save(Some(name)).unwrap();
+        assert_eq!(named(&saved), named(&theirs), "{how}");
+        for (reference, bytes) in &assets {
+            assert!(doc.add_asset(reference, bytes).unwrap(), "{how}: {reference}");
+        }
+        assert!(doc.summary().ends_with("words"), "{how}: {}", doc.summary());
+        assert_eq!(run(&mut doc, "quickPart.insert", json!({}))["parts"], json!(["closing"]), "{how}");
+        assert_eq!(self::saved(&doc.save(Some("Report.docx")).unwrap()).2, [png(10)], "{how}");
+
+        // A file read again that names them still takes nothing from a document that has them.
+        let mut person = DocDocument::open(name, &saved).unwrap();
+        run(&mut person, "caret.docStart", json!({}));
+        run(&mut person, "text.insert", json!({ "text": "Second. " }));
+        let fresh = DocDocument::open(name, &person.save(Some(name)).unwrap()).unwrap();
+        doc.reconcile_reread(&fresh).unwrap();
+        assert_eq!(doc.wanted_assets(), Vec::<String>::new(), "{how}");
+        assert!(doc.summary().ends_with("words"), "{how}: {}", doc.summary());
+    }
+}

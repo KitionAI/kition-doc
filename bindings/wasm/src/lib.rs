@@ -1261,10 +1261,6 @@ impl KitDocument for DocDocument {
         let mut state = fresh.editor_state();
         let after = fresh.session.borrow().doc.clone();
         self.session().reread_document(&after).map_err(|error| error.to_string())?;
-        // A `.kdoc` brings the bytes of the assets it carries.
-        let wanted = self.session.borrow().wanted_assets();
-        let brought = fresh.session.borrow().assets_here(&|hash| wanted.iter().any(|wanted| wanted == hash));
-        self.session().add_blobs(&brought).map_err(|error| error.to_string())?;
         // A change to an unknown entry alone leaves the shared version unchanged.
         self.checkpoint_file = None;
         // What is saved next goes over the new file.

@@ -580,14 +580,19 @@ impl Session {
             .and_then(|path| path.to_str())
             .is_some_and(|name| !kdm_model::holds_comments(name, &[]));
         let kdm = self.active_kdm()?;
-        let before = kdm.version();
+        let (before, lacked) = (kdm.version(), kdm.missing_assets());
         let origin = Origin::new(OriginKind::Import, "file reread");
         if content_only {
             kdm.record_content(&origin, after).map_err(kdm_error)?;
         } else {
             kdm.record(&origin, after).map_err(kdm_error)?;
         }
+        // The file may only name a picture whose bytes are here, and may bring those of one it was named by.
+        kdm.show_held().map_err(kdm_error)?;
         if kdm.version() == before {
+            if kdm.missing_assets() != lacked {
+                self.follow_kdm(anchors);
+            }
             return Ok(Damage::None);
         }
         self.link.imports = self.link.imports.saturating_add(1);
@@ -683,6 +688,8 @@ impl Session {
                     // taken.
                     kdm.record_content(&Origin::system("import"), &doc).map_err(kdm_error)?;
                 }
+                // The file may only name a picture whose bytes the host gave.
+                kdm.show_held().map_err(kdm_error)?;
             }
         }
         self.attach(kdm);

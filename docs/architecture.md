@@ -273,7 +273,9 @@ document names in the host's store once (`assets`, `assetBytes`, then `asset.put
 inserted from the ribbon is kept before it is inserted, and refused where the host keeps no
 assets), and hands the engine the bytes of those it shows and lacks (`wantedAssets`, `asset.get`,
 then `addAsset`). A file brings the bytes of its own pictures, and a `.docx` is saved with them in
-`word/media/`.
+`word/media/`. A picture or a part whose bytes are not here is empty in the engine's document, which
+knows what it is named by (`Document::not_here`): it is written and copied as that, never as the reference
+to no bytes, whoever recorded the document (a file read again, a stored state, a paste).
 
 A save of the document's own file is never held back by a picture, for what a person wrote matters
 more. It waits for the pictures still on their way (`PICTURES_WAIT_MS`, 20 seconds in all), then

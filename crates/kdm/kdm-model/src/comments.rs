@@ -132,6 +132,7 @@ impl Stripped {
             color_map,
             media,
             passthrough,
+            not_here,
         } = doc;
         Document {
             body,
@@ -149,6 +150,7 @@ impl Stripped {
             color_map: *color_map,
             media: media.clone(),
             passthrough: passthrough.clone(),
+            not_here: not_here.clone(),
         }
     }
 

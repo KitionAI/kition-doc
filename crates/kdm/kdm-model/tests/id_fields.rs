@@ -23,6 +23,9 @@ const HANDLED: &[&str] = &[
     // The document's comments (`Comments`, shared between copies of the document).
     "lib.rs: by_id: Arc<BTreeMap<u32, Comment>>",
     "lib.rs: media: BTreeMap<String, Arc<Vec<u8>>>",
+    // The same keys, of the pictures whose bytes are not here (`NotHere`): never stored, written as the
+    // asset of the picture's own object (`Writer::picture_asset`, `Document::picture_not_here`).
+    "lib.rs: media: BTreeMap<String, serde_json::Value>",
     // `Num::id`: the UUID key of the list's `lists` entry; `AbstractNum::id` and
     // `Num::abstract_id`: the abstract list's UUID (`Writer::write_lists`, `Reader::lists`).
     "numbering.rs: id: u32",
