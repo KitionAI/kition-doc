@@ -395,6 +395,91 @@ fn the_body_goes_around_the_objects_of_headers_and_footers() {
     assert_eq!(lines(Wrap::BehindText) - lines(Wrap::TopAndBottom), 2);
 }
 
+/// A paragraph that goes on over pages goes around the header's object on each of them, and has all its text.
+#[test]
+fn the_rest_of_a_paragraph_goes_around_the_objects_of_its_page() {
+    let lay = |y: f32, wrap: Wrap, columns: u32| {
+        let mut anchor = paragraph("Letterhead", 0.0, 0.0);
+        anchor.insert_object(0, object(90.0, 30.0, Anchor::Page, y, wrap), &Default::default()).unwrap();
+        let mut doc = Document::new();
+        let id = doc.add_part(kition_doc_doc::PartKind::Header, vec![para_block(anchor)]);
+        let section = &mut doc.last_section;
+        (section.margin_top, section.header, section.headers.default) = (100.0, 30.0, Some(id));
+        section.columns.count = columns;
+        doc.body = vec![para_block(paragraph(&"One line after the other. ".repeat(500), 0.0, 0.0))];
+        let laid = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+        // Of each page, the top and the left edge of its lines, and the text they have.
+        let mut pages = Vec::new();
+        for page in &laid.pages {
+            let (mut lines, mut text) = (Vec::new(), Vec::new());
+            for item in &page.items {
+                let Placed::Lines { story: StoryRef::Body, x, y, para, l0, l1, .. } = item else { continue };
+                let first = &para.lines[*l0];
+                lines.extend(para.lines[*l0..*l1].iter().map(|line| (y + line.top - first.top, x + line.left)));
+                text.push((first.c0, para.lines[l1 - 1].c1));
+            }
+            pages.push((lines, text));
+        }
+        pages
+    };
+    let all = |pages: &[(Vec<(f32, f32)>, Vec<(usize, usize)>)]| {
+        let pieces: Vec<(usize, usize)> = pages.iter().flat_map(|page| page.1.clone()).collect();
+        assert!(pieces[0].0 == 0 && pieces.windows(2).all(|two| two[0].1 == two[1].0), "{pieces:?}");
+        pieces[pieces.len() - 1].1
+    };
+    let plain = lay(140.0, Wrap::BehindText, 1);
+    let (margin, whole) = (plain[0].0[0].1, all(&plain));
+    for (y, wrap) in [(140.0, Wrap::Square), (100.0, Wrap::Square), (100.0, Wrap::TopAndBottom)] {
+        let pages = lay(y, wrap, 1);
+        assert!(pages.len() > 2 && all(&pages) == whole, "{wrap:?}");
+        for (lines, _) in &pages[..pages.len() - 1] {
+            let beside: Vec<f32> = lines.iter().filter(|(_, x)| *x > margin + 80.0).map(|(top, _)| *top).collect();
+            if wrap == Wrap::Square {
+                assert_eq!(beside, [y, y + 20.0], "{lines:?}");
+            } else {
+                assert!(beside.is_empty() && lines[0].0 == 130.0, "{lines:?}");
+            }
+        }
+    }
+    // In two columns the one at the other side is free of it.
+    let pages = lay(140.0, Wrap::Square, 2);
+    assert!(all(&pages) == whole);
+    for (lines, _) in &pages[..pages.len() - 1] {
+        let of = |left: bool| lines.iter().filter(|(_, x)| (*x < 300.0) == left).map(|(_, x)| *x).collect::<Vec<f32>>();
+        let moved = |xs: &[f32]| xs.iter().filter(|x| **x > xs[0] + 1.0).count();
+        assert_eq!((moved(&of(true)), moved(&of(false))), (2, 0), "{lines:?}");
+    }
+}
+
+/// An object that may not overlap one as large as the page is where it is put, not below the page.
+#[test]
+fn an_object_that_may_not_overlap_stays_on_its_page() {
+    let top = |height: f32| {
+        let mut anchor = paragraph("Title", 0.0, 0.0);
+        let mut page = object(595.0, height, Anchor::Page, 0.0, Wrap::BehindText);
+        let mut title = object(200.0, 80.0, Anchor::Page, 100.0, Wrap::InFrontOfText);
+        for (shape, apart) in [(&mut page, false), (&mut title, true)] {
+            if let InlineObject::Shape { float, .. } = shape {
+                (float.keep_apart, float.h_rel) = (apart, Anchor::Page);
+            }
+        }
+        // The page's object is the first of the two in the paragraph.
+        anchor.insert_object(0, title, &Default::default()).unwrap();
+        anchor.insert_object(0, page, &Default::default()).unwrap();
+        let laid = laid(vec![anchor]);
+        let tops = laid.pages[0].items.iter().filter_map(|item| match item {
+            Placed::Shape { rect, .. } if rect.w == 200.0 => Some(rect.y),
+            _ => None,
+        });
+        tops.collect::<Vec<_>>()
+    };
+    let height = Document::new().last_section.page_height;
+    assert_eq!(top(height), [100.0]);
+    assert_eq!(top(height - 50.0), [100.0]);
+    // Where there is room below, it stands there.
+    assert_eq!(top(300.0), [300.0]);
+}
+
 #[test]
 fn an_object_below_the_body_moves_no_line_of_the_next_page() {
     // One paragraph that goes on over the page, and an object at the left of the footer, below the
@@ -404,7 +489,7 @@ fn an_object_below_the_body_moves_no_line_of_the_next_page() {
     let mut doc = Document::new();
     let id = doc.add_part(kition_doc_doc::PartKind::Footer, vec![para_block(anchor)]);
     doc.last_section.footers.default = Some(id);
-    doc.body = vec![para_block(paragraph(&"One line after the other. ".repeat(200), 0.0, 0.0))].into();
+    doc.body = vec![para_block(paragraph(&"One line after the other. ".repeat(200), 0.0, 0.0))];
     let laid = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
     assert_eq!(laid.pages.len(), 2);
     for page in &laid.pages {
@@ -427,7 +512,7 @@ fn a_section_starts_below_the_header_it_takes_over() {
     first.headers.default = Some(id);
     let mut end = paragraph("The first section", 0.0, 0.0);
     end.section = Some(Box::new(first));
-    doc.body = vec![para_block(end), para_block(paragraph("The second", 0.0, 0.0))].into();
+    doc.body = vec![para_block(end), para_block(paragraph("The second", 0.0, 0.0))];
     let laid = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
     let top = |page: &Page| page.items.iter().find_map(|item| if let Placed::Lines { y, .. } = item { Some(*y) } else { None });
     assert_eq!(laid.pages.iter().map(top).collect::<Vec<_>>(), [Some(150.0), Some(150.0)]);

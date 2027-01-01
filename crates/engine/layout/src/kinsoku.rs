@@ -82,9 +82,13 @@ pub fn apply(text: &str, opps: &mut Vec<usize>, kinsoku: bool, word_wrap: bool) 
     if kinsoku {
         // What may not end a line holds on to what comes after the spaces behind it too.
         let held = |i: usize| {
-            text.get(..i)
-                .and_then(|t| t.trim_end_matches(' ').chars().next_back())
-                .is_some_and(|c| NO_END.contains(c) || NO_END_HALF_WIDTH.contains(c))
+            let Some(t) = text.get(..i).map(|t| t.trim_end_matches(' ')) else { return false };
+            let mut back = t.chars().rev();
+            let Some(c) = back.next() else { return false };
+            // „Wort“ ends with the mark others open with: one right after a word or its full stop closes.
+            let closes =
+                matches!(c, '“' | '‘') && back.next().is_some_and(|b| !b.is_whitespace() && !is_east_asian(b) && !NO_END_HALF_WIDTH.contains(b));
+            !closes && (NO_END.contains(c) || NO_END_HALF_WIDTH.contains(c))
         };
         opps.retain(|&i| !next_char(i).is_some_and(|c| NO_START.contains(c)) && !held(i));
         if text.chars().any(is_east_asian) {
@@ -226,6 +230,18 @@ mod tests {
         for whole in ["and/or", "x.aspx?sid=75", "hello!world", "a|b", "{a}b", "a…b", "a\u{2010}b", "a\u{2011}b", "a+b", "a=b", "a@b.com"] {
             assert_eq!(pieces(whole), [whole]);
         }
+    }
+
+    #[test]
+    fn a_line_may_end_after_the_quotation_mark_that_closes_a_word() {
+        // German and Czech close with the mark others open with.
+        assert_eq!(pieces("das „Wort“ und"), ["das ", "„Wort“ ", "und"]);
+        assert_eq!(pieces("er kam.“ Und ‚so‘ fort"), ["er ", "kam.“ ", "Und ", "‚so‘ ", "fort"]);
+        // After a space, a bracket or Chinese text it opens.
+        for held in ["“ b", "(“ b", "‘ b"] {
+            assert_eq!(pieces(&format!("a {held}")), ["a ", held], "{held}");
+        }
+        assert_eq!(pieces("\u{4e00}“ b").last(), Some(&"“ b"));
     }
 
     #[test]

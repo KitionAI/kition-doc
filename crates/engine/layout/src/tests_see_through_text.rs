@@ -136,11 +136,11 @@ fn art_text_that_does_not_wrap_fills_a_shape_as_wide_as_its_line() {
             .unwrap()
     };
     let unwrapped = TextFrame { wrap: false, ..Default::default() };
-    let (x, wide, tall) = place("A LONG LINE OF ART", 144.0, true, unwrapped.clone());
+    let (x, wide, tall) = place("A LONG LINE OF ART", 144.0, true, unwrapped);
     assert!(x == 20.0 && wide > 300.0 && tall == 90.0, "{x} {wide} {tall}");
     // As wide whatever width its shape was given, and narrower than one given too much.
-    assert_eq!(place("A LONG LINE OF ART", 30.0, true, unwrapped.clone()), (x, wide, tall));
-    let (_, narrow, _) = place("A", 144.0, true, unwrapped.clone());
+    assert_eq!(place("A LONG LINE OF ART", 30.0, true, unwrapped), (x, wide, tall));
+    let (_, narrow, _) = place("A", 144.0, true, unwrapped);
     assert!((15.0..60.0).contains(&narrow), "{narrow}");
     // Wrapped art text keeps the shape's width, and so does text that isn't bent.
     assert_eq!(place("A LONG LINE OF ART", 144.0, true, TextFrame::default()).1, 144.0);

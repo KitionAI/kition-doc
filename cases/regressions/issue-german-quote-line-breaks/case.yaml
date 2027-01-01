@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-german-quote-line-breaks
+feature: doc.layout.line-break-opportunities
+intent: >-
+  A line may end after the quotation mark that closes a word in German or Czech, which is the mark others
+  open with; after a space, a bracket or Chinese text the mark opens and stays with what follows it.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/kinsoku.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_line_may_end_after_the_quotation_mark_that_closes_a_word }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

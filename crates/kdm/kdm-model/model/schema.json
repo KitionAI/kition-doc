@@ -1330,14 +1330,16 @@
               "description": "Where it sits in the drawing."            },
             "geometry": { "type": "office.Geometry" },
             "fill": { "type": "office.Fill", "description": "Left out: none.", "optional": true },
-            "stroke": { "type": "office.Stroke", "description": "Left out: none.", "optional": true }
+            "stroke": { "type": "office.Stroke", "description": "Left out: none.", "optional": true },
+            "effects": { "type": "office.Effects", "description": "Its shadow and other effects. Left out: none.", "optional": true }
           }
         },
         "path": {
           "members": {
             "segments": { "items": { "type": "PathSeg" } },
             "fill": { "type": "office.Fill", "description": "Left out: none.", "optional": true },
-            "stroke": { "type": "office.Stroke", "description": "Left out: none.", "optional": true }
+            "stroke": { "type": "office.Stroke", "description": "Left out: none.", "optional": true },
+            "effects": { "type": "office.Effects", "description": "Its shadow and other effects. Left out: none.", "optional": true }
           }
         },
         "text": {

@@ -137,9 +137,22 @@ fn everything() -> Document {
     };
     append_object(&mut d, StoryRef::Body, 2, group);
     let picture = d.add_media(common::PNG.to_vec(), "png");
+    // A shape and a path of the diagram that cast a shadow.
+    let mut shadowed = [
+        GraphicItem::shape([0.0, 30.0, 40.0, 20.0], "rect", Some(Rgb(0x44, 0x72, 0xC4)), None, 0.0),
+        GraphicItem::path(vec![PathSeg::Move(0.0, 0.0), PathSeg::Line(10.0, 0.0), PathSeg::Close], Some(Rgb(0, 0, 0)), None, 0.0),
+    ];
+    for item in &mut shadowed {
+        if let GraphicItem::Shape { effects, .. } | GraphicItem::Path { effects, .. } = item {
+            effects.shadow = Some(kition_doc_doc::effects::default_shadow());
+        }
+    }
+    let [shape_shadow, path_shadow] = shadowed;
     let diagram = Graphic {
         kind: GraphicKind::Diagram,
         items: vec![
+            shape_shadow,
+            path_shadow,
             GraphicItem::shape([0.0, 0.0, 40.0, 20.0], "roundRect", Some(Rgb(0x44, 0x72, 0xC4)), None, 0.0),
             GraphicItem::path(
                 vec![PathSeg::Move(0.0, 0.0), PathSeg::Line(10.0, 0.0), PathSeg::Cubic(1.0, 2.0, 3.0, 4.0, 5.0, 6.0), PathSeg::Close],

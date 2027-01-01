@@ -2673,26 +2673,35 @@ impl Apart {
 
     /// `r` moved off the objects it may not overlap (other than `key`'s own): every one when it may not
     /// overlap another itself (`kept`), else those that may not. To the right of them while it ends at or
-    /// before `right`, else below them.
-    fn clear_of(&self, mut r: Rect, kept: bool, key: (usize, usize), right: f32) -> Rect {
+    /// before `right`, else below them, and where it is when that would put it over the end of the page at
+    /// `foot`.
+    fn clear_of(&self, r: Rect, kept: bool, key: (usize, usize), right: f32, foot: f32) -> Rect {
         let on = |r: &Rect, o: &Rect| o.x < r.right() - 0.01 && r.x < o.right() - 0.01 && o.y < r.bottom() - 0.01 && r.y < o.bottom() - 0.01;
-        let others = || self.kept.iter().chain(self.free.iter().filter(|_| kept)).filter(|(k, _)| **k != key).map(|(_, o)| o);
         if !kept && self.kept.is_empty() {
             return r;
         }
-        for _ in 0..64 {
-            let mut beside = r;
-            while let Some(o) = others().find(|o| on(&beside, o)) {
+        let others: Vec<&Rect> = self.kept.iter().chain(self.free.iter().filter(|_| kept)).filter(|(k, _)| **k != key).map(|(_, o)| o).collect();
+        let in_the_way = |r: &Rect| others.iter().find(|o| on(r, o));
+        // What a page with thousands of objects in one place costs is bounded.
+        let mut moves = 20_000 / others.len().max(1);
+        let mut down = r;
+        while moves > 0 {
+            let mut beside = down;
+            while let Some(o) = in_the_way(&beside).filter(|_| moves > 0) {
+                moves -= 1;
                 beside.x = o.right();
                 if beside.right() > right + 0.01 {
                     break;
                 }
             }
-            if !others().any(|o| on(&beside, o)) && (beside.x == r.x || beside.right() <= right + 0.01) {
+            if in_the_way(&beside).is_none() && (beside.x == down.x || beside.right() <= right + 0.01) {
                 return beside;
             }
-            let Some(bottom) = others().filter(|o| on(&r, o)).map(|o| o.bottom()).reduce(f32::min) else { break };
-            r.y = bottom;
+            let Some(bottom) = others.iter().filter(|o| on(&down, o)).map(|o| o.bottom()).reduce(f32::min) else { break };
+            down.y = bottom;
+            if down.bottom() > foot + 0.01 {
+                break;
+            }
         }
         r
     }
@@ -2875,7 +2884,8 @@ fn anchor_floats(
             let pinned = pb.seeds.get(&(block, oi)).filter(|s| s.0 + 1 == pb.pages.len()).map(|s| s.1);
             // One that may not overlap others moves beside or below those it would.
             let text_right = pb.sect.page_width - pb.sect.margin_right - frame.origin.0;
-            let apart = |r: Rect| pb.apart.clear_of(r, float.keep_apart, (block, oi), text_right);
+            let foot = if pb.web { f32::MAX } else { pb.sect.page_height - frame.origin.1 };
+            let apart = |r: Rect| pb.apart.clear_of(r, float.keep_apart, (block, oi), text_right, foot);
             let natural = apart(float_rect(Some(frame), (col_x, width), (top, y0), w, h, float));
             let beside = aside.as_ref().map(|(pl, rel)| (para::pushed_aside(pl, rel, oi, width), frame));
             let r = pinned.or_else(|| Some(apart(beside_line(natural, beside?, float)))).unwrap_or(natural);
@@ -3243,6 +3253,7 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
     let mut excl_mark = pb.excl.len();
     let guess = pb.y + space_before;
     let label = ctx.next_label(p);
+    let first_equation = ctx.eq_count;
     let (mut float_rects, mut pl) = anchor_floats(ctx, pb, p, block, (pb.y, guess), excl_mark, &label);
     // The anchor paragraph's top (above and below its space before) and column the floats were
     // placed from (offsets relative to the column are measured from it, wherever the anchor's own
@@ -3353,6 +3364,9 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
     // lines still to place.
     let (mut base_width, mut laid_width) = (anchor_col.1, anchor_col.1);
     let mut widths = Vec::new();
+    // How far objects push down the first of the lines that go on in a column, and how often the rest was
+    // laid out around the objects of another one.
+    let (mut pushed_down, mut rounds) = (0.0, 0);
     while l0 < n {
         // Leading spacing does not occupy an otherwise empty column. An oversized
         // first line must overflow here instead of manufacturing a blank page.
@@ -3360,7 +3374,7 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         // How many lines fit?
         let Some(first) = pl.lines.get(l0) else { break };
         // A paragraph's first line may start below its top (pushed down by a floating object).
-        let lead = if l0 == 0 { first.top.max(0.0) } else { 0.0 };
+        let lead = if l0 == 0 { first.top.max(0.0) } else { pushed_down };
         let mut l1 = l0;
         let mut forced_break = None;
         let mut new_notes: Vec<NoteBox> = Vec::new();
@@ -3460,6 +3474,8 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
                     n = pl.lines.len();
                     (base_width, laid_width) = (pb.col_w(), pb.col_w());
                     widths.clear();
+                } else {
+                    pushed_down = 0.0;
                 }
                 continue;
             }
@@ -3569,19 +3585,64 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
             _ => {}
         }
         // The rest runs as wide as the column it continues in (unequal columns).
+        pushed_down = 0.0;
+        let equations = ctx.eq_count;
         if l0 < n && (pb.col_w() - laid_width).abs() > 0.01 {
             let rel = std::mem::take(&mut pb.para_excl);
             widths.push((l0, ctx.line_width(p, pb.col_w())));
-            ctx.margins = Some(pb.margins());
+            (ctx.margins, ctx.eq_count) = (Some(pb.margins()), first_equation);
             pl = ctx.para_of_widths(p, ctx.line_width(p, base_width), None, &rel, label.clone(), &widths);
             ctx.margins = None;
             pb.para_excl = rel;
             laid_width = pb.col_w();
             n = pl.lines.len();
         }
+        // And around the objects that stand there.
+        if l0 < n && rounds < MOST_ROUNDS {
+            let end = pl.lines.iter().take(l0).map(|line| line.top + line.height).fold(0.0, f32::max);
+            let spaced = after > 0.0 && keeps_space_after(ctx.doc, p, neighbors.1);
+            if let Some(rel) = around_next(&pb.para_excl, rel_exclusions(&pb.excl, pb.col_x(), (pb.y, pb.y), spaced), end, pb.col_w()) {
+                rounds += 1;
+                (ctx.margins, ctx.eq_count) = (Some(pb.margins()), first_equation);
+                let next = ctx.para_of_widths(p, ctx.line_width(p, base_width), None, &rel, label.clone(), &widths);
+                ctx.margins = None;
+                // Only where the lines placed already stay as they are, and the next one has room on the page.
+                let starts = |pl: &ParaLayout| pl.lines.get(l0).map(|line| line.c0);
+                let down = next.lines.get(l0).map_or(0.0, |line| line.top - end);
+                let fits = next.lines.get(l0).is_some_and(|line| pb.y + down + line.height <= pb.foot() + 0.01);
+                if starts(&next) == starts(&pl) && fits {
+                    (pl, pushed_down) = (next, down.max(0.0));
+                    pb.para_excl = rel;
+                    n = pl.lines.len();
+                }
+            }
+        }
+        ctx.eq_count = equations;
     }
     pb.y += room.bottom + after;
     pb.prev = Some((pl.rp.style.clone(), pl.rp.contextual_spacing, after));
+}
+
+/// How often the rest of one paragraph is laid out around the objects of the next page.
+const MOST_ROUNDS: usize = 64;
+
+/// What the lines of a paragraph keep clear of when those from `end` down, in its own heights, go on in
+/// another column `width` wide: `before` above that, and `next`, the areas in that column from its top
+/// on, below it. `None` where nothing is in the way of those lines and nothing was.
+fn around_next(before: &[para::Exclusion], next: Vec<para::Exclusion>, end: f32, width: f32) -> Option<Vec<para::Exclusion>> {
+    // (Just below the last line above, which it must not touch.)
+    let from = end + 0.02;
+    let below = next.into_iter().filter(|area| area.bottom > 0.02 && area.right > 0.0 && area.left < width).map(|area| para::Exclusion {
+        top: (area.top + end).max(from),
+        bottom: area.bottom + end,
+        ..area
+    });
+    let below: Vec<para::Exclusion> = below.collect();
+    if below.is_empty() && before.iter().all(|area| area.bottom <= from) {
+        return None;
+    }
+    let above = before.iter().filter(|area| area.top < end).map(|area| para::Exclusion { bottom: area.bottom.min(end), ..*area });
+    Some(above.chain(below).collect())
 }
 
 /// Whether the block before `block`, a paragraph or a table's last row, is kept with it.

@@ -29,7 +29,7 @@
     word too. Closing marks hang in body text, headers and notes, and stay inside table cells and text boxes. A word after
     a space takes the room all marks and gaps of its line can give.
   - A line may end after a dash inside a word, an opening mark or a currency sign stays with what follows it, and an indent
-    in characters is in characters of the paragraph's own size.
+    given in characters holds against one in points.
   - Text keeps clear of floating objects with the spaces of its paragraph, follows their outlines, and objects above their
     paragraph are placed one after another. A paragraph kept together is beside an object as a whole. An object stays where
     it was placed when one of a later paragraph reaches up to it, goes to the next page with its paragraph, and stands
@@ -38,7 +38,7 @@
   - Lines of pictures, equations and letters with a shadow or a glow are as high as what they hold, and text of different
     sizes lines up by its tops, middles or bottoms where the paragraph says so. Lines of Chinese text are as high as their
     typeface asks for, and each sign it lacks comes from a face for signs.
-  - Equations take the room they take with Cambria Math where that font is missing.
+  - Equations take the room their math font asks for where that font is missing.
   - Emphasis marks are drawn: a dot, a comma or a circle by each character. Wavy borders are drawn as waves, a dot leader
     reaches the number after it, and a paragraph goes on through columns of different widths.
   - Pictures with a 3-D rotation are drawn turned, in perspective too, and keep their 3-D settings when saved. Soft edges

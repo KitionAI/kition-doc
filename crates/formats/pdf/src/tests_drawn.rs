@@ -251,3 +251,53 @@ fn letters_with_a_gradient_or_no_fill_are_text_in_a_file() {
         assert_eq!(alphas, [0; 4], "{fill}");
     }
 }
+
+/// An EMF of 100 by 50 device units, 25 by 12.5 mm, that writes `text` from the left on its baseline at
+/// device point (5, 40).
+fn label(text: &str) -> Vec<u8> {
+    let words = |values: &[i32]| values.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let record = |typ: u32, payload: &[u8]| {
+        let mut p = payload.to_vec();
+        p.resize(p.len().next_multiple_of(4), 0);
+        [typ.to_le_bytes().to_vec(), (8 + p.len() as u32).to_le_bytes().to_vec(), p].concat()
+    };
+    let chars: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let mut out = words(&[0, 0, 0, 0, 1, 0, 0]);
+    out.extend(words(&[5, 40, (chars.len() / 2) as i32, 76, 0, 0, 0, 0, 0, 0]));
+    out.extend(chars);
+    let records = [record(22, &words(&[0x18])), record(84, &out), record(14, &[0; 12])].concat();
+    let mut header = words(&[1, 88, 0, 0, 100, 50, 0, 0, 2500, 1250, 0x464D_4520, 0x0001_0000]);
+    header.extend(words(&[(88 + records.len()) as i32, 4, 1, 0, 0, 0, 1000, 500, 250, 125]));
+    [header, records].concat()
+}
+
+/// A picture in perspective is drawn in pieces; its text can be found, and copied, once.
+#[test]
+fn the_text_of_a_picture_in_perspective_is_in_a_file_once() {
+    let page = |camera: &str| {
+        let mut d = Document::from_text("");
+        d.media.insert("label.emf".into(), std::sync::Arc::new(label("Sales by month")));
+        let raw3d = Some(format!(r#"<a:scene3d><a:camera prst="{camera}"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>"#));
+        let image = InlineObject::Image {
+            stroke: Default::default(),
+            effects: kition_doc_doc::drawing::Effects { raw3d, ..Default::default() },
+            geometry: Geom::preset("rect"),
+            media: "label.emf".into(),
+            w: 300.0,
+            h: 150.0,
+            alt: String::new(),
+            float: Default::default(),
+            crop: kition_doc_doc::drawing::NO_CROP,
+            ole: None,
+            adjust: Default::default(),
+            uid: 0,
+        };
+        d.insert_object(&Pos::body(0, 0), image, &Default::default()).expect("inserted");
+        seen(&d)
+    };
+    let (flat, turned) = (page("orthographicFront"), page("perspectiveRelaxed"));
+    assert_eq!(flat.words(), "Sales by month");
+    assert_eq!(turned.words(), "Sales by month");
+    // The other pieces draw it as outlines.
+    assert!(turned.paths.len() > flat.paths.len(), "{} {}", turned.paths.len(), flat.paths.len());
+}

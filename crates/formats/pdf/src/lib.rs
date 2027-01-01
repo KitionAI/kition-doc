@@ -150,6 +150,7 @@ fn write(doc: &Document, lay: &DocLayout, opts: &PdfOptions, pages: &[usize], ou
         out_index: pages.iter().enumerate().map(|(o, p)| (*p, o)).collect(),
         fonts: HashMap::new(),
         outlined,
+        written: false,
         cmaps: HashMap::new(),
         images: HashMap::new(),
         vectors: HashMap::new(),
@@ -481,6 +482,8 @@ struct Exporter<'a> {
     fonts: HashMap<u32, (FaceRef, Option<Font>)>,
     /// Faces whose glyphs are drawn as outlines because krilla can't subset them.
     outlined: &'a HashSet<u32>,
+    /// Text is drawn as outlines alone: it is in the page already ([`Draw::Seen`]).
+    written: bool,
     cmaps: HashMap<u32, Arc<HashMap<u32, char>>>,
     images: HashMap<String, Option<Image>>,
     /// Parsed metafiles by media key (`None`: not readable).
@@ -526,7 +529,7 @@ impl Exporter<'_> {
     }
 
     fn is_outlined(&self, face: &FaceRef) -> bool {
-        self.outlined.contains(&face.id()) || !face.embeddable()
+        self.written || self.outlined.contains(&face.id()) || !face.embeddable()
     }
 
     /// The text of a font whose licence forbids embedding, invisible over its outlines in a font that
@@ -1006,14 +1009,18 @@ impl Exporter<'_> {
                 s.pop();
             }
             Draw::Seen { pieces, items } => {
-                for piece in pieces.iter().filter(|piece| piece.place.iter().all(|v| ok(*v))) {
+                // Each line of text is text in the piece it starts in, and outlines in the others.
+                let home: Vec<usize> = items.iter().map(|it| piece_of(pieces, it)).collect();
+                let outer = self.written;
+                for (index, piece) in pieces.iter().enumerate().filter(|(_, piece)| piece.place.iter().all(|v| ok(*v))) {
                     let [a, b, c, d, e, f] = piece.place;
                     let clip = piece.clip.as_ref().and_then(rect_path);
                     s.push_transform(&Transform::from_row(a, b, c, d, e, f));
                     if let Some(clip) = &clip {
                         s.push_clip_path(clip, &FillRule::NonZero);
                     }
-                    for it in items {
+                    for (it, home) in items.iter().zip(&home) {
+                        self.written = outer || *home != index;
                         self.draw(s, it);
                     }
                     if clip.is_some() {
@@ -1021,6 +1028,7 @@ impl Exporter<'_> {
                     }
                     s.pop();
                 }
+                self.written = outer;
             }
             Draw::Clipped { rect, items } => {
                 let Some(clip) = rect_path(rect) else { return };
@@ -1290,7 +1298,7 @@ impl Exporter<'_> {
                 if let Some(path) = glyph_outlines(face, size, glyphs) {
                     s.draw_path(&path);
                 }
-                if !face.embeddable() {
+                if !face.embeddable() && !self.written {
                     // The glyphs of one cluster share their text: it is written once.
                     let mut pieces: Vec<((f32, f32), &str)> = Vec::new();
                     let mut last = None;
@@ -1478,6 +1486,17 @@ impl Exporter<'_> {
         s.set_fill(None);
         s.pop();
     }
+}
+
+/// Which of `pieces` the text `item` starts in; the first for anything else.
+fn piece_of(pieces: &[kition_doc_layout::display::Seen], item: &Draw) -> usize {
+    let (x, y) = match item {
+        Draw::Glyphs { glyphs, .. } => glyphs.first().map_or((0.0, 0.0), |(_, x, y)| (*x, *y)),
+        Draw::Rotated { cx, cy, .. } => (*cx, *cy),
+        _ => return 0,
+    };
+    let inside = |r: &Rect| x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom();
+    pieces.iter().position(|piece| piece.clip.as_ref().is_none_or(inside)).unwrap_or(0)
 }
 
 /// A metafile picture, parsed once. The geometry comes placed by the metafile crate; the bitmaps are

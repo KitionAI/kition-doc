@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-perspective-picture-text
+feature: doc.drawing.picture-shape
+intent: >-
+  The text of a picture drawn in perspective is in an exported file once, so it is found and copied once.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/formats/pdf/src/tests_drawn.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-pdf, filter: the_text_of_a_picture_in_perspective_is_in_a_file_once }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120
