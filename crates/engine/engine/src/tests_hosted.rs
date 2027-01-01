@@ -114,6 +114,39 @@ fn a_hosted_session_writes_reads_and_starts_nothing_by_path() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// While others edit the document too, the steps to undo are those of the state they share, which does
+/// not say which of them made the document another: what was copied in the one never goes into a list
+/// of the other (regressions/issue-made-over).
+#[test]
+fn a_list_copied_in_a_page_that_is_undone_is_its_own_while_others_edit() {
+    use kdm_model::kition_kit::kdm::live_port::LiveRequest;
+    let range = |from: usize, to: usize| {
+        let at = |block: usize| json!({ "story": "body", "path": [block], "off": 0 });
+        json!({ "anchor": at(from), "focus": at(to) })
+    };
+    let lists =
+        |s: &Session| -> Vec<Option<u32>> { s.doc.body.iter().filter_map(|b| b.as_para()).map(|p| p.props.numbering.map(|n| n.num)).collect() };
+    let mut s = Session::for_host(Document::from_text("Pay on time\n"), HOST);
+    s.run("paragraph.numbering", &json!({})).unwrap();
+    LiveRequest::Start(0).through(|ticket| s.import_changes(ticket), |why| crate::CmdError::Failed(why.into())).unwrap();
+    s.run("file.new", &json!({})).unwrap();
+    s.run("text.insert", &json!({"text": "Box of plates"})).unwrap();
+    s.run("paragraph.numbering", &json!({})).unwrap();
+    s.run("text.newParagraph", &json!({})).unwrap();
+    assert_eq!(lists(&s), [Some(1), Some(1)]);
+    s.run("select.range", &range(0, 1)).unwrap();
+    s.run("edit.copy", &json!({})).unwrap();
+    for _ in 0..4 {
+        s.run("edit.undo", &json!({})).unwrap();
+    }
+    assert_eq!((s.doc.plain_text(StoryRef::Body).as_str(), lists(&s)), ("Pay on time\n", vec![Some(1), None]), "the letter is back");
+    s.run("caret.docEnd", &json!({})).unwrap();
+    s.run("edit.paste", &json!({})).unwrap();
+    assert_eq!(s.doc.para_at(&kition_doc_doc::Pos::body(1, 0)).unwrap().plain_text(), "Box of plates");
+    let pasted = lists(&s)[1].unwrap();
+    assert!(pasted != 1 && s.doc.numbering.nums.iter().any(|num| num.id == pasted), "{:?}", lists(&s));
+}
+
 /// The kit's gate in this test: the commands that name files.
 fn gate(command: &str) -> Result<(), String> {
     if crate::cmd::family::family(command) == "file" || command == "text.insertFromFile" { Err(format!("{command}: not for agents")) } else { Ok(()) }

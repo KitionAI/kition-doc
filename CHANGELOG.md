@@ -5,6 +5,7 @@
 - Envelopes, Labels, merged letters (Finish & Merge) and a new blank page made of an open document are one step of whoever
   made them, in a document the host saves: Undo brings the letter back, and the steps before it can still be undone. They
   used to clear the history, and Undo did nothing. An envelope of a document with a password is saved with that password.
+  A list copied in the letter and pasted after Undo goes on in the list it is from, and one copied in the envelope does not.
 - An agent sets the effects of a shape by its id, with `drawing.format {"ids", "effects"}`. `shape.effects`, which takes the
   selection in the editor, is no longer listed to an agent, and names the other when it is asked for.
 - The parameters listed to an agent are those it can give: `drawing.ink` and `drawing.erase` name their page in `placement`

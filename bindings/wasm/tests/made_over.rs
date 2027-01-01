@@ -20,7 +20,8 @@ fn agent(doc: &mut DocDocument, command: &str, params: Value) -> Value {
     doc.execute_as(command, params.clone(), &Origin::agent("agent:test")).unwrap_or_else(|error| panic!("{command} {params}: {error}"))
 }
 
-/// The file of a letter with a header, a picture, a table, a merge field and a comment.
+/// The file of a letter with a header, a picture, a table, a merge field, a comment, a tracked change and
+/// a style of its own.
 fn letter() -> Vec<u8> {
     kition_doc_kit::files::serve_hosted();
     let mut doc = DocDocument::create(NAME, 0, 0).unwrap();
@@ -34,6 +35,13 @@ fn letter() -> Vec<u8> {
     person(&mut doc, "text.insert", json!({ "text": "Yours truly" }));
     person(&mut doc, "select.text", json!({ "text": "Yours" }));
     person(&mut doc, "comment.add", json!({ "body": "Warmer?" }));
+    person(&mut doc, "select.text", json!({ "text": "truly" }));
+    person(&mut doc, "format.bold", json!({}));
+    person(&mut doc, "style.add", json!({ "name": "Closing words" }));
+    person(&mut doc, "caret.docEnd", json!({}));
+    person(&mut doc, "change.track", json!({ "value": true }));
+    person(&mut doc, "text.insert", json!({ "text": ", Ann" }));
+    person(&mut doc, "change.track", json!({ "value": false }));
     person(&mut doc, "header.insert", json!({ "text": "Harbour works" }));
     person(&mut doc, "header.close", json!({}));
     doc.save(Some(NAME)).unwrap()
@@ -52,6 +60,12 @@ fn says(doc: &mut DocDocument) -> Value {
     json!({ "blocks": read["blocks"], "parts": read["parts"], "page": read["sections"][0]["props"] })
 }
 
+/// That, and the comments, the tracked changes and the styles there are.
+fn holds(doc: &mut DocDocument) -> Value {
+    let beside = ["comment.list", "change.list", "style.list"].map(|list| person(doc, list, json!({})));
+    json!({ "says": says(doc), "beside": beside })
+}
+
 const MADE: [(&str, &str); 3] = [
     ("mailMerge.envelopes", r#"{"delivery": "1 Quay Street", "return": "Harbour Office", "size": "envelope10"}"#),
     ("mailMerge.labels", r#"{"rows": 2, "columns": 2, "text": "Box 1"}"#),
@@ -63,25 +77,27 @@ fn an_agent_makes_an_envelope_of_a_letter_and_undoes_it() {
     let file = letter();
     for (command, params) in MADE {
         let mut doc = DocDocument::open(NAME, &file).unwrap();
-        let was = says(&mut doc);
+        let was = holds(&mut doc);
+        let [comments, changes, styles] = [0, 1, 2].map(|list| was["beside"][list].to_string());
+        assert!(comments.contains("Warmer?") && changes.contains("Ann") && styles.contains("Closing words"), "{was}");
         person(&mut doc, "text.insert", json!({ "text": "My " }));
         saved(&mut doc);
-        let typed = says(&mut doc);
+        let typed = holds(&mut doc);
 
         agent(&mut doc, command, serde_json::from_str(params).unwrap());
-        let made = says(&mut doc);
+        let made = holds(&mut doc);
         assert_ne!(made, typed, "{command}");
         assert!(doc.dirty(), "{command}: there is something to save");
 
         // The agent's step, and the person's under it, which is still theirs to undo.
         assert_eq!(agent(&mut doc, "edit.undo", json!({})).get("error"), None);
-        assert_eq!(says(&mut doc), typed, "{command}: undone");
+        assert_eq!(holds(&mut doc), typed, "{command}: undone");
         assert!(!doc.dirty(), "{command}: undone, it is what the file holds");
         agent(&mut doc, "edit.redo", json!({}));
-        assert_eq!(says(&mut doc), made, "{command}: redone");
+        assert_eq!(holds(&mut doc), made, "{command}: redone");
         agent(&mut doc, "edit.undo", json!({}));
         person(&mut doc, "edit.undo", json!({}));
-        assert_eq!(says(&mut doc), was, "{command}: the person's step is undone too");
+        assert_eq!(holds(&mut doc), was, "{command}: the person's step is undone too");
     }
 }
 
@@ -108,12 +124,12 @@ fn what_an_agent_made_of_a_letter_is_in_its_file() {
 #[test]
 fn merged_letters_are_a_step_to_undo() {
     let mut doc = DocDocument::open(NAME, &letter()).unwrap();
-    let was = says(&mut doc);
+    let was = holds(&mut doc);
     person(&mut doc, "mailMerge.recipients", json!({ "rows": [{ "Name": "Ada" }, { "Name": "Ben" }] }));
     person(&mut doc, "mailMerge.finish", json!({}));
     assert!(says(&mut doc).to_string().contains("Dear Ben") && doc.dirty());
     person(&mut doc, "edit.undo", json!({}));
-    assert_eq!(says(&mut doc), was, "the letter with its field is back");
+    assert_eq!(holds(&mut doc), was, "the letter with its field is back");
 }
 
 #[test]
@@ -124,4 +140,118 @@ fn an_envelope_of_a_locked_letter_stays_locked() {
     assert!(doc.encrypted());
     let bytes = saved(&mut doc);
     assert!(DocDocument::file_encrypted(NAME, &bytes), "the file opens with the password alone, as the letter did");
+}
+
+/// A document that says `lines`, numbered, and an empty line.
+fn numbered(lines: &[&str]) -> DocDocument {
+    kition_doc_kit::files::serve_hosted();
+    let mut doc = DocDocument::create(NAME, 0, 0).unwrap();
+    number(&mut doc, lines);
+    doc
+}
+
+/// Writes `lines`, numbered, at the end of the document, whose last line is empty, and an empty line.
+fn number(doc: &mut DocDocument, lines: &[&str]) {
+    person(doc, "caret.docEnd", json!({}));
+    for line in lines {
+        person(doc, "text.insert", json!({ "text": line }));
+        person(doc, "text.newParagraph", json!({}));
+    }
+    select(doc, lines[0], lines[lines.len() - 1], false);
+    person(doc, "paragraph.numbering", json!({}));
+}
+
+/// Selects the lines from `first` to `last`, with the end of this one too where `whole`.
+fn select(doc: &mut DocDocument, first: &str, last: &str, whole: bool) {
+    let blocks = person(doc, "file.inspect", json!({}))["blocks"].clone();
+    let at = |line: &str| blocks.as_array().unwrap().iter().position(|block| block["text"] == line).unwrap();
+    let pos = |block: usize, off: usize| json!({ "story": "body", "path": [block], "off": off });
+    let end = if whole { pos(at(last) + 1, 0) } else { pos(at(last), last.chars().count()) };
+    person(doc, "select.range", json!({ "anchor": pos(at(first), 0), "focus": end }));
+}
+
+/// The lines of the body, each after the list it is in: `A` is the first list there is, `B` the next.
+fn lines(doc: &mut DocDocument) -> Vec<String> {
+    let blocks = person(doc, "file.inspect", json!({}))["blocks"].clone();
+    let mut lists: Vec<Value> = Vec::new();
+    let mut line = |block: &Value| {
+        let (list, text) = (&block["list"]["list"], block["text"].as_str().unwrap_or_default());
+        if list.is_null() {
+            return text.to_owned();
+        }
+        if !lists.contains(list) {
+            lists.push(list.clone());
+        }
+        let list = lists.iter().position(|own| own == list).unwrap();
+        format!("{}. {text}", ["A", "B", "C"][list])
+    };
+    blocks.as_array().unwrap().iter().map(&mut line).filter(|line| !line.is_empty()).collect()
+}
+
+fn copy(doc: &mut DocDocument, line: &str) {
+    select(doc, line, line, true);
+    person(doc, "edit.copy", json!({}));
+}
+
+fn paste(doc: &mut DocDocument) {
+    person(doc, "caret.docEnd", json!({}));
+    person(doc, "edit.paste", json!({}));
+}
+
+fn undo_until(doc: &mut DocDocument, command: &str, was: &[String]) {
+    for _ in 0..40 {
+        if lines(doc) == was {
+            return;
+        }
+        person(doc, command, json!({}));
+    }
+    panic!("{command} does not come to {was:?}: {:?}", lines(doc));
+}
+
+/// The letter that is back after an Undo is the document its list was copied in: what is pasted goes on
+/// in that list. And the same of the envelope after a Redo.
+#[test]
+fn a_list_copied_before_an_undo_is_still_the_documents_own() {
+    for (command, params) in MADE {
+        let mut doc = numbered(&["Pay on time", "Return the keys"]);
+        let letter = lines(&mut doc);
+        assert_eq!(letter, ["A. Pay on time", "A. Return the keys"]);
+        copy(&mut doc, "Return the keys");
+        agent(&mut doc, command, serde_json::from_str(params).unwrap());
+        agent(&mut doc, "edit.undo", json!({}));
+        assert_eq!(lines(&mut doc), letter);
+        paste(&mut doc);
+        assert_eq!(lines(&mut doc), ["A. Pay on time", "A. Return the keys", "A. Return the keys"], "{command}: undone");
+    }
+
+    let mut doc = numbered(&["Pay on time"]);
+    let letter = lines(&mut doc);
+    person(&mut doc, "file.new", json!({}));
+    number(&mut doc, &["Box of plates", "Box of cups"]);
+    let made = lines(&mut doc);
+    copy(&mut doc, "Box of cups");
+    undo_until(&mut doc, "edit.undo", &letter);
+    undo_until(&mut doc, "edit.redo", &made);
+    paste(&mut doc);
+    assert_eq!(lines(&mut doc), ["A. Box of plates", "A. Box of cups", "A. Box of cups"], "done again");
+}
+
+/// What was copied in another document brings its own list, also where that one was made of this one
+/// and is undone, and another was made after it.
+#[test]
+fn a_list_copied_in_what_was_undone_is_not_the_letters() {
+    let mut doc = numbered(&["Pay on time", "Return the keys"]);
+    let letter = lines(&mut doc);
+    person(&mut doc, "file.new", json!({}));
+    number(&mut doc, &["Box of plates"]);
+    copy(&mut doc, "Box of plates");
+    undo_until(&mut doc, "edit.undo", &letter);
+    paste(&mut doc);
+    assert_eq!(lines(&mut doc), ["A. Pay on time", "A. Return the keys", "B. Box of plates"], "in the letter");
+    undo_until(&mut doc, "edit.undo", &letter);
+
+    person(&mut doc, "file.new", json!({}));
+    number(&mut doc, &["Chairs", "Tables"]);
+    paste(&mut doc);
+    assert_eq!(lines(&mut doc), ["A. Chairs", "A. Tables", "B. Box of plates"], "in another one made of it");
 }

@@ -4,7 +4,8 @@ feature: doc.mailings.merge
 intent: >-
   Envelopes, Labels, merged letters and a blank page made of an open document are an edit of whoever
   made them. They were nobody's: no Undo brought the letter back, every earlier step was gone from
-  the history, and the file of a letter with a password was written without one.
+  the history, and the file of a letter with a password was written without one. A list copied in
+  either document is pasted after Undo and Redo as what it is there.
 layer: gate
 dimension: data-safety
 tags: [mailings, agents]
@@ -12,6 +13,7 @@ source: { kind: probe, from: "an agent's work in a document", license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-doc-kit, test: made_over }
+  - cargo-test: { package: kition-doc-engine, filter: a_list_copied_in_a_page_that_is_undone_is_its_own_while_others_edit }
 expected:
   - { actual: "out:cargo-test", compare: exit, value: 0 }
 timeout_s: 300

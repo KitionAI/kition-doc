@@ -308,7 +308,9 @@ impl Session {
         match kdm.step_in(scope, undo) {
             Ok((outcome, _)) => {
                 if outcome.is_done() {
+                    let before = self.doc.clone();
                     self.follow_kdm(anchors);
+                    self.may_be_another(&before);
                 }
                 outcome.steps() != 0
             }
@@ -507,7 +509,8 @@ impl Session {
             self.detach_kdm();
         }
         if let (true, Some(scope)) = (follow, scope) {
-            self.push_step(Undo { label: label.to_owned(), doc: before, sel, steps: Some(1), scope, number: 0, shared: false });
+            let step = Undo { label: label.to_owned(), doc: before, sel, steps: Some(1), scope, number: 0, shared: false, made_over: None };
+            self.push_step(step);
             // A new step clears its own history's redo, never the other scope's.
             self.redo.retain(|u| u.scope != scope);
             self.link.recorded = self.link.recorded.saturating_add(1);

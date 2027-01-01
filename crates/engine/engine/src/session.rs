@@ -158,6 +158,9 @@ pub(crate) struct Undo {
     /// collaborator, the other scope): the snapshot would take that back, so only the KDM state may
     /// take this step.
     pub(crate) shared: bool,
+    /// Which document the step made another ([`Session::make_over`]), and which that was: undone, the
+    /// first is open again, with the lists and the tracked changes what was copied of it names.
+    pub(crate) made_over: Option<(u64, u64)>,
 }
 
 /// A document as a file holds it, and the password that file opens with.
@@ -180,6 +183,7 @@ pub struct EditSnapshot {
     typing_open: bool,
     join_next: bool,
     dirty: bool,
+    document_id: u64,
     /// The KDM state bridge's counters then (see [`crate::kdm_bridge::Mark`]).
     kdm: crate::kdm_bridge::Mark,
 }
@@ -262,8 +266,10 @@ pub struct Session {
     join_next: bool,
     pub(crate) rev: u64,
     /// Which document this is: changes when another takes its place (open, new, mail merge, recover),
-    /// never on an edit of what it holds.
+    /// never on an edit of what it holds. It is what it was when that is undone.
     document_id: u64,
+    /// The last [`Session::document_id`] given: none is given twice, also not after an undo.
+    last_document_id: u64,
     cache: LayoutCache,
     layout: Option<(u64, f32, ViewMode, Arc<DocLayout>, bool)>,
     /// The font database's revision `layout` was made with: faces added since lay it out again.
@@ -437,6 +443,7 @@ impl Session {
         fork.path = self.path.clone();
         fork.dirty = self.dirty;
         fork.document_id = self.document_id;
+        fork.last_document_id = self.last_document_id;
         fork.clipboard = self.clipboard.clone();
         fork.clipboard_text = self.clipboard_text.clone();
         fork.clip_history = self.clip_history.clone();
@@ -543,6 +550,7 @@ impl Session {
             join_next: false,
             rev: 1,
             document_id: 1,
+            last_document_id: 1,
             cache: LayoutCache::new(),
             layout: None,
             layout_fonts: 0,
@@ -741,6 +749,7 @@ impl Session {
             scope,
             number: 0,
             shared: false,
+            made_over: None,
         });
         // A new step clears its own history's redo, never the other scope's.
         self.redo.retain(|u| u.scope != scope);
@@ -790,7 +799,7 @@ impl Session {
             return;
         }
         let scope = self.undo_scope();
-        self.push_step(Undo { label: label.to_string(), doc, sel, steps: Some(0), scope, number: 0, shared: false });
+        self.push_step(Undo { label: label.to_string(), doc, sel, steps: Some(0), scope, number: 0, shared: false, made_over: None });
     }
     /// Make the next mutating command part of the previous undo step instead of a new one, so a
     /// drag that runs a command every frame is a single Undo. Call it on every frame of the drag
@@ -1051,6 +1060,7 @@ impl Session {
                 return false;
             }
             self.take_from_under(true, i);
+            self.goes_between(u.made_over, true);
             self.trim_kdm();
             return true;
         }
@@ -1093,6 +1103,7 @@ impl Session {
             scope,
             number: 0,
             shared: false,
+            made_over: u.made_over,
         };
         if redo {
             let cur = self.with_number(cur);
@@ -1114,6 +1125,7 @@ impl Session {
             self.clamp_selection();
             return false;
         }
+        self.goes_between(u.made_over, !redo);
         self.touch();
         self.clamp_selection();
         if self.depth == 0 {
@@ -1131,7 +1143,9 @@ impl Session {
         let Some((taken, past)) = self.replay_kdm(steps, !redo, scope) else { return false };
         let u = Arc::unwrap_or_clone(self.take_from_under(!redo, i));
         self.consume_older(!redo, scope, past);
-        let cur = Undo { label: u.label, doc: before, sel: self.sel.clone(), steps: Some(taken), scope, number: 0, shared: false };
+        self.goes_between(u.made_over, !redo);
+        let sel = self.sel.clone();
+        let cur = Undo { label: u.label, doc: before, sel, steps: Some(taken), scope, number: 0, shared: false, made_over: u.made_over };
         if redo {
             let cur = self.with_number(cur);
             self.history.push(Arc::new(cur))
@@ -1141,6 +1155,28 @@ impl Session {
         self.touch();
         self.clamp_selection();
         true
+    }
+    /// A step that made one document another (`made_over`) was undone, or done again: the other of the
+    /// two is open, unless a later step made this one over once more.
+    fn goes_between(&mut self, made_over: Option<(u64, u64)>, undo: bool) {
+        let Some((first, second)) = made_over else { return };
+        let (from, to) = if undo { (second, first) } else { (first, second) };
+        if self.document_id == from {
+            self.document_id = to;
+        }
+    }
+    /// While others edit, the KDM state's steps do not say which of them made the document another.
+    /// Where one did, an undo or a redo that changes the lists or the tracked changes there are
+    /// (`before` it) may be of that one: what was copied earlier then brings its own.
+    pub(crate) fn may_be_another(&mut self, before: &Document) {
+        let made_over = self.history.iter().chain(&self.redo).any(|u| u.made_over.is_some());
+        if made_over && (self.doc.numbering != before.numbering || self.doc.revisions != before.revisions) {
+            self.is_another();
+        }
+    }
+    fn is_another(&mut self) {
+        self.last_document_id = self.last_document_id.saturating_add(1);
+        self.document_id = self.last_document_id;
     }
     /// Drop history (after open / new).
     pub fn reset_history(&mut self) {
@@ -1183,7 +1219,15 @@ impl Session {
     /// document without a file, as [`Session::set_document`] makes it.
     pub(crate) fn make_over(&mut self, doc: Document) {
         if self.host_files_only() {
+            let was = self.document_id;
             self.take_content(doc);
+            let now = self.document_id;
+            if self.keeps_steps()
+                && let Some(step) = self.history.last_mut()
+            {
+                let step = Arc::make_mut(step);
+                step.made_over = Some((step.made_over.map_or(was, |(first, _)| first), now));
+            }
         } else {
             self.set_document(doc);
             self.path = None;
@@ -1192,7 +1236,7 @@ impl Session {
 
     /// `doc` in the place of what the document holds, the caret at its start.
     fn take_content(&mut self, doc: Document) {
-        self.document_id = self.document_id.wrapping_add(1);
+        self.is_another();
         self.doc = doc;
         self.doc.ensure_nonempty();
         // Every shape has an id of its own (KitDrawing DR2): a file's drawing ids, else new ones.
@@ -1217,7 +1261,8 @@ impl Session {
     /// may want to take it back without a trace (cheap: the document's blocks are shared).
     ///
     /// Covered: `doc`, `sel`, the undo stack (its length, and its oldest steps when it is near
-    /// the limit), `redo`, the open typing group, a pending `join_next_undo` and `dirty`. `rev`,
+    /// the limit), `redo`, the open typing group, a pending `join_next_undo`, `dirty` and which
+    /// document it is. `rev`,
     /// `cache` and `layout` are derived (`restore` bumps `rev`). The other fields are not
     /// covered: a caller that lets the command change them (the view, the find state, the
     /// clipboard, the file path…) saves and puts them back itself.
@@ -1275,7 +1320,9 @@ impl Session {
             autosave: _,
             merge: _,
             ui_requests: _,
-            document_id: _,
+            document_id,
+            // No id is given twice.
+            last_document_id: _,
             read_aloud: _,
             prefs: _,
             // Equation editing mode, like `view`: not part of the document or its history.
@@ -1330,6 +1377,7 @@ impl Session {
             typing_open: *typing_open,
             join_next: *join_next,
             dirty: *dirty,
+            document_id: *document_id,
             kdm: link.mark(history.last().map(|u| u.steps)),
         }
     }
@@ -1342,7 +1390,7 @@ impl Session {
     /// collaborator's edit since stays, and then the document is the KDM state's result).
     pub fn restore(&mut self, snap: EditSnapshot) {
         self.sync_kdm();
-        let EditSnapshot { doc, sel, history_len, evicted, head, redo, typing_open, join_next, dirty, kdm } = snap;
+        let EditSnapshot { doc, sel, history_len, evicted, head, redo, typing_open, join_next, dirty, document_id, kdm } = snap;
         let gone = usize::try_from(self.undo_evicted.saturating_sub(evicted)).unwrap_or(usize::MAX);
         if gone > 0 {
             let back = gone.min(head.len());
@@ -1350,6 +1398,7 @@ impl Session {
         }
         self.undo_evicted = evicted;
         self.doc = doc;
+        self.document_id = document_id;
         self.sel = sel;
         self.also_selected.clear();
         self.history.truncate(history_len);
@@ -1580,7 +1629,7 @@ impl Session {
                 self.typing_open,
                 self.undo_evicted,
                 self.column.clone(),
-                (self.pushed, self.run_pushed, self.link.replaced),
+                (self.pushed, self.run_pushed, self.link.replaced, self.document_id),
             ))
         } else {
             None
@@ -1689,11 +1738,12 @@ impl Session {
                 }
             }
             Err(e) => {
-                if let Some((d, s, h, r, t, ev, c, (pushed, run_pushed, replaced))) = before_doc {
+                if let Some((d, s, h, r, t, ev, c, (pushed, run_pushed, replaced, document_id))) = before_doc {
                     // The steps it pushed are gone again, and a replacement it made is undone.
                     self.pushed = pushed;
                     self.run_pushed = run_pushed;
                     self.link.replaced = replaced;
+                    self.document_id = document_id;
                     self.doc = d;
                     self.sel = s;
                     self.history = h;
