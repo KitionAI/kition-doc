@@ -188,6 +188,55 @@ fn a_heading_stays_one_when_the_empty_paragraph_before_it_is_rejected() {
     assert_eq!(s.doc.para(StoryRef::Body, &Path::top(0)).unwrap().props, heading);
 }
 
+/// Converting the outer table keeps the inner rows, then the rest of the cell and its neighbour.
+#[test]
+fn conversion_keeps_the_text_of_nested_tables() {
+    let mut s = Session::new(Document::new());
+    run(&mut s, "table.insert", json!({ "cells": [["Tail", "Right"]] }));
+    run(&mut s, "table.insert", json!({ "cells": [["A", "B"], ["C", "D"]] }));
+    let file = kition_doc_docx::write(&s.doc).unwrap();
+    for (separator, sep) in [("tab", "\t"), ("comma", ","), ("paragraph", "\n")] {
+        let mut s = Session::new(kition_doc_docx::read(&file).unwrap());
+        s.sel = kition_doc_engine::Selection::caret(Pos::new(StoryRef::Body, Path(vec![0, 0, 1, 0]), 0));
+        let before = s.doc.plain_text(StoryRef::Body);
+        run(&mut s, "table.toText", json!({ "separator": separator }));
+        let expected = format!("A{sep}B\nC{sep}D\nTail{sep}Right\n");
+        assert_eq!(s.doc.plain_text(StoryRef::Body), expected, "{separator}");
+        let reopened = kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap();
+        assert_eq!(reopened.plain_text(StoryRef::Body), expected);
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(s.doc.plain_text(StoryRef::Body), before);
+        assert!(s.doc.body[0].as_table().unwrap().rows[0].cells[0].blocks[0].as_table().is_some());
+    }
+}
+
+/// At the file's nesting limit the innermost text is still there. Beyond it the table stays whole.
+#[test]
+fn conversion_keeps_the_innermost_words_at_the_depth_limit() {
+    use kition_doc_doc::MAX_TABLE_DEPTH;
+    for depth in [MAX_TABLE_DEPTH, MAX_TABLE_DEPTH + 1] {
+        let mut table = Table::new(1, 1, 100.0);
+        table.rows[0].cells[0] = Cell::with_text("Deep");
+        for _ in 1..depth {
+            let mut outer = Table::new(1, 1, 100.0);
+            outer.rows[0].cells[0].blocks.insert(0, Arc::new(Block::Table(table)));
+            table = outer;
+        }
+        let mut doc = Document::new();
+        doc.body.insert(0, Arc::new(Block::Table(table)));
+        let mut s = Session::new(doc);
+        s.sel = kition_doc_engine::Selection::caret(Pos::new(StoryRef::Body, Path(vec![0, 0, 0, 1]), 0));
+        if depth == MAX_TABLE_DEPTH {
+            run(&mut s, "table.toText", json!({}));
+            assert_eq!(paragraphs(&s)[0], "Deep");
+        } else {
+            let before = s.doc.body.clone();
+            assert!(s.run("table.toText", &json!({})).is_err());
+            assert_eq!(s.doc.body, before);
+        }
+    }
+}
+
 /// A text, a table and a text.
 fn with_table() -> Document {
     let mut d = Document::from_text("One\nTwo");
