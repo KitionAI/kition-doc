@@ -3,9 +3,9 @@ id: regressions/issue-autofit-room
 feature: doc.layout.table-position
 intent: >-
   In an autofit table with preferred widths, a column narrower than its longest word grows to it and
-  the table widens, the other columns keeping their widths, unless the table is already wider than
-  its room; a grid wider than its room (to the borders) narrows to it, every column in proportion,
-  and long words break (synthetic references).
+  the table widens, the other columns keeping their widths; a table wider than its room (to the
+  borders) narrows to it, its columns giving up what they have to spare over their longest words
+  (synthetic references).
 layer: gate
 source:
   kind: synthetic

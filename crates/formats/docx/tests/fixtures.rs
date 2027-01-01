@@ -1967,8 +1967,8 @@ fn a_vml_word_art_watermark_is_read_as_fitted_text_and_written_back() {
     let text = blocks[0].as_para().unwrap();
     assert_eq!(text.text, "SAMPLE");
     let props = &text.runs[0].props;
-    // #C0C0C0 at half opacity over the white page.
-    assert_eq!(props.color, Some(Rgb(224, 224, 224).into()));
+    // #C0C0C0 at half opacity.
+    assert_eq!(props.color, Some(Color { alpha: Some(0.5), ..Rgb(0xC0, 0xC0, 0xC0).into() }));
     assert_eq!((props.font.as_deref(), props.bold), (Some("SimSun"), Some(true)));
 
     // Saved: the same VML, its string the story's text; no DrawingML.

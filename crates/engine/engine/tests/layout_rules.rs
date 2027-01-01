@@ -201,7 +201,7 @@ fn symbols_of_an_unnamed_east_asian_font_are_a_character_wide() {
 }
 
 #[test]
-fn closing_marks_hang_where_they_are_kerned() {
+fn closing_marks_hang_kerned_or_not() {
     // The column is 451.3 pt wide: 28 characters of 16 pt and 3.3 pt.
     let first = |mark: &str, half_points: u32, properties: &str| {
         let text = format!("{}{mark}{}", "\u{4e00}".repeat(28), "\u{4e00}".repeat(5));
@@ -211,10 +211,10 @@ fn closing_marks_hang_where_they_are_kerned() {
         para.lines[0].c1
     };
     for mark in ["）", "》", "”", "："] {
-        assert_eq!((first(mark, 2, ""), first(mark, 0, "")), (29, 27), "{mark}");
+        assert_eq!((first(mark, 2, ""), first(mark, 0, "")), (29, 29), "{mark}");
         assert_eq!(first(mark, 2, r#"<w:overflowPunct w:val="0"/>"#), 27, "{mark}");
     }
-    // A comma hangs kerned or not; a question mark, whose ink fills it, never does.
+    // So does a comma; a question mark, whose ink fills it, never does.
     assert_eq!((first("，", 2, ""), first("，", 0, "")), (29, 29));
     assert_eq!((first("？", 2, ""), first("？", 0, "")), (27, 27));
 }

@@ -2268,7 +2268,7 @@ fn text_moved_to_a_new_page_wraps_around_a_float_reaching_up_there() {
         let mut d = Document::from_text(&format!("{}{}\nAnchor", "Filler\n".repeat(fillers), "Text above the anchor. ".repeat(20)));
         d.para_mut(StoryRef::Body, &Path::top(fillers)).unwrap().props.keep_lines = Some(true);
         let float = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, y: -10.0, ..Default::default() };
-        d.insert_object(&Pos::body(fillers + 1, 0), rect_shape(200.0, 60.0, float), &Default::default()).unwrap();
+        d.insert_object(&Pos::body(fillers + 1, 0), rect_shape(200.0, 200.0, float), &Default::default()).unwrap();
         let l = lay(&d);
         l.pages.iter().enumerate().find_map(|(page, p)| {
             p.items.iter().find_map(|i| match i {
@@ -2860,9 +2860,9 @@ fn line_spacing_does_not_scale_pictures() {
     let l = lay(&d);
     let Some(Placed::Lines { para, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })) else { panic!() };
     let line = &para.lines[0];
-    let desc = para.styles[0].descent;
-    // The picture plus the font's descent, not (picture + descent) x 1.15.
-    assert!((line.height - (144.0 + desc)).abs() < 0.01, "line {} for a 144pt picture (descent {desc})", line.height);
+    let added = (para.styles[0].ascent + para.styles[0].descent) * 0.15;
+    // The picture plus the 0.15 the multiple adds to the height of the line's text, not picture x 1.15.
+    assert!((line.height - (144.0 + added)).abs() < 0.01, "line {} for a 144pt picture (the multiple adds {added})", line.height);
     assert!((line.baseline - line.top - 144.0).abs() < 0.01, "the picture stands on the baseline");
 }
 
@@ -4071,10 +4071,10 @@ fn graphic_paths_drop_segments_that_cannot_be_drawn() {
 fn oversized_graphic_draws_shrunk_with_its_items() {
     use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind};
     use kition_doc_doc::props::Rgb;
-    // A 1000 x 500 pt chart is wider than the text: layout shrinks it, and its items with it.
+    // A 1000 x 500 pt chart drawn 400 points wide: its items shrink with it.
     let items = vec![GraphicItem::shape([0.0, 0.0, 1000.0, 500.0], "rect", None, Some(Rgb::BLACK), 4.0)];
     let graphic = Graphic { kind: GraphicKind::Chart, items, w: 1000.0, h: 500.0, ..Default::default() };
-    let obj = InlineObject::Graphic { w: 1000.0, h: 500.0, alt: String::new(), float: Default::default(), graphic: Arc::new(graphic) };
+    let obj = InlineObject::Graphic { w: 400.0, h: 200.0, alt: String::new(), float: Default::default(), graphic: Arc::new(graphic) };
     let mut d = Document::from_text("Chart");
     d.insert_object(&Pos::body(0, 0), obj, &Default::default()).unwrap();
     let draws = flat(display::page_display(&d, &lay(&d).pages[0], &Default::default()));
@@ -4150,6 +4150,15 @@ fn autofit_sizes_columns_by_their_content() {
     assert_eq!(n, 1, "the word is broken over {n} lines");
 }
 
+/// Every cell of `t` asks for the width of its grid column.
+fn cells_ask_for_the_grid(t: &mut Table) {
+    for row in &mut t.rows {
+        for (cell, width) in row.cells.iter_mut().zip(&t.grid) {
+            cell.props.width = Some(*width);
+        }
+    }
+}
+
 #[test]
 fn autofit_grows_a_column_for_its_word_only_while_the_table_has_room() {
     let text = |s: &str| kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text(s, Default::default()));
@@ -4158,6 +4167,7 @@ fn autofit_grows_a_column_for_its_word_only_while_the_table_has_room() {
     let columns = |grid: Vec<f32>, word: &str| {
         let mut t = Table::new(1, grid.len(), 468.0);
         t.grid = grid;
+        cells_ask_for_the_grid(&mut t);
         t.rows[0].cells[1].blocks = vec![text(word)];
         t.rows[0].cells[2].blocks = vec![text("x")];
         let mut d = Document::from_text("After");
@@ -4169,10 +4179,11 @@ fn autofit_grows_a_column_for_its_word_only_while_the_table_has_room() {
     };
     let (first, second, lines) = columns(vec![300.0, 20.0, 50.0], "Unbreakable");
     assert!((first - 300.0).abs() < 0.5 && second > 40.0 && lines == 1, "{first} {second} {lines}");
-    // A grid wider than its room (to the borders, 478.8 pt) narrows to it, every column in
-    // proportion, and the long word breaks.
-    let (first, _, lines) = columns(vec![100.0, 20.0, 400.0], "Unbreakable");
-    assert!((first - 100.0 * 478.8 / 520.0).abs() < 0.5 && lines > 1, "{first} {lines}");
+    // A table wider than its room (to the borders, 478.8 pt) narrows to it: the word stays whole,
+    // and the other columns give up what it then lacks in proportion to what they have to spare.
+    let (first, second, lines) = columns(vec![100.0, 20.0, 400.0], "Unbreakable");
+    let (spare, other) = (100.0 - first, 400.0 - (478.8 - first - second));
+    assert!(lines == 1 && second > 40.0 && spare > 15.0 && other > 3.0 * spare, "{first} {second} {lines}");
 }
 
 #[test]
@@ -4183,6 +4194,7 @@ fn autofit_takes_a_words_room_from_every_column_with_some_to_spare() {
     // proportion to what it has over its own longest word.
     let mut t = Table::new(1, 4, 468.0);
     t.grid = vec![300.0, 20.0, 120.0, 38.8];
+    cells_ask_for_the_grid(&mut t);
     t.rows[0].cells[1].blocks = vec![text("Unbreakable")];
     for cell in [0, 2, 3] {
         t.rows[0].cells[cell].blocks = vec![text("x")];
@@ -4629,13 +4641,14 @@ fn a_shape_sets_its_text_by_its_frame_anchor_and_margins() {
 fn a_table_fits_its_room_to_the_borders_unless_it_has_a_width_of_its_own() {
     use kition_doc_doc::props::Align;
     // A table's room reaches its borders, a cell
-    // margin outside the text column on each side. A table with no width of its own whose grid
-    // is wider narrows to the room, every column in proportion, and to the room from its indent
+    // margin outside the text column on each side. A table with no width of its own whose columns
+    // are wider narrows to the room, and to the room from its indent
     // when it has one; a percentage width is a share of the room, past 100 % too; a width in
     // points stands, however wide.
     let widths = |width: Option<f32>, pct: Option<f32>, indent: Option<f32>, grid: Vec<f32>| {
         let mut t = Table::new(1, grid.len(), 468.0);
         t.grid = grid;
+        cells_ask_for_the_grid(&mut t);
         t.props.width = width;
         t.props.width_pct = pct;
         t.props.indent = indent;

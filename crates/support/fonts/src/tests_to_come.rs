@@ -431,15 +431,15 @@ fn the_host_is_asked_for_the_one_face_a_text_needs() {
     assert!(stand_in.is_none(), "nobody waits for a font between the asking and the answer");
     db.offer_host_fonts();
     let stand_in = word::regional_substitute(&db, "方正小标宋简体", '中', false, false).unwrap();
-    assert_eq!(stand_in.face.family, "STSong");
+    assert_eq!(stand_in.face.family, "Songti SC");
     word::line_metrics(&stand_in.face);
-    assert_eq!(asked(&db), [("STSong".to_owned(), false, false), ("SimSun".to_owned(), true, false)], "what was asked for stays in the answer");
+    assert_eq!(asked(&db), [("SimSun".to_owned(), true, false), ("Songti SC".to_owned(), false, false)], "what was asked for stays in the answer");
 
     // The host lends one of them. The other it turns out not to have: the next one is asked for.
     assert_eq!(lend(&db, &[TestFont::new("SimSun").named("宋体").style("Bold", 700, false).chars("中")]), 1);
     assert_eq!(db.face("宋体", "Bold").style, "Bold");
     let next = word::regional_substitute(&db, "方正小标宋简体", '中', false, false).unwrap();
-    assert_eq!(next.face.family, "Songti SC");
+    assert_eq!(next.face.family, "STSong");
 }
 
 /// A lent face draws the text that names it, not a character another document's font lacks: what a

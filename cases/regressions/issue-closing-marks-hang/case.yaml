@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-closing-marks-hang
 feature: doc.layout.punctuation-compression
 intent: >-
-  Where marks are kerned, closing brackets, closing quotation marks and colons that start inside the margin hang past it as commas do; a question mark never hangs, and nothing hangs when the paragraph turns that off.
+  Closing brackets, closing quotation marks and colons that start inside the margin hang past it as commas do, whether marks are kerned or not; a question mark never hangs, and nothing hangs when the paragraph turns that off.
 layer: gate
 source:
   kind: synthetic

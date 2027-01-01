@@ -785,13 +785,15 @@ mod tests {
 
     #[test]
     fn song_families_fall_back_to_a_song_face_with_song_metrics() {
-        // 宋体 and its relatives are drawn in a one-em Song face: the installed STSong (华文宋体)
-        // comes before the taller Songti SC.
+        // 宋体 and its relatives are drawn in the installed Songti SC, or else in STSong (华文宋体),
+        // in lines of the same height.
         for family in ["宋体", "SimSun", "simsun", "新宋体", "NSimSun", "华文中宋", "STZhongsong"] {
-            assert_eq!(substitutes(family).first(), Some(&"STSong"), "{family}");
-            assert!(substitutes(family).contains(&"Songti SC"), "{family}");
+            assert_eq!(substitutes(family)[..2], ["Songti SC", "STSong"], "{family}");
         }
-        assert_ne!(substitutes("微软雅黑").first(), Some(&"STSong"));
+        for family in ["宋体", "SimSun", "新宋体"] {
+            assert_eq!(measured_line_metrics(family), Some((0.969, 0.329)), "{family}");
+        }
+        assert_ne!(substitutes("微软雅黑").first(), Some(&"Songti SC"));
     }
 
     #[test]
@@ -815,8 +817,8 @@ mod tests {
         // 方正 and other Chinese names are drawn in
         // the Song, FangSong, Hei or Kai face their name says; macOS faces by their Chinese names.
         for (family, expected) in [
-            ("方正小标宋简体", "STSong"),
-            ("方正大标宋公文", "STSong"),
+            ("方正小标宋简体", "Songti SC"),
+            ("方正大标宋公文", "Songti SC"),
             ("方正仿宋_GBK", "STFangsong"),
             ("方正黑体_GBK", "Heiti SC"),
             ("方正楷体_GBK", "STKaiti"),
@@ -907,8 +909,6 @@ mod tests {
     }
 
     #[test]
-    fn latin_widths_are_fixed_for_missing_chinese_families() {
-    #[test]
     fn baselines_are_fixed_for_families_drawn_in_their_own_faces() {
         // 微软雅黑 stands 1.097 em above the baseline of its 1.58 em line, MS Mincho and Meiryo
         // 1.183 em of 1.603 em, Cambria Math's text 0.95 em of 1.172 em.
@@ -950,6 +950,8 @@ mod tests {
         }
     }
 
+    #[test]
+    fn latin_widths_are_fixed_for_missing_chinese_families() {
         let widths = |family: &str| ['2', ' ', 'W', '“'].map(|c| measured_advance(family, c));
         assert_eq!(widths("宋体"), [Some(0.5), Some(0.245), Some(0.887), Some(1.0)]);
         assert_eq!(widths("方正小标宋简体"), widths("SimSun"));

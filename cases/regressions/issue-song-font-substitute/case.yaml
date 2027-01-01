@@ -2,8 +2,9 @@ format: 1
 id: regressions/issue-song-font-substitute
 feature: doc.layout.font-substitution
 intent: >-
-  A missing 宋体 (SimSun) or related Song family is drawn in an installed Song face, STSong first,
-  instead of a sans face whose taller line height doubles grid-snapped lines.
+  A missing 宋体 (SimSun) or related Song family is drawn in an installed Song face, Songti SC first,
+  in lines as tall as those of 宋体, instead of a sans face whose taller line height doubles
+  grid-snapped lines.
 layer: gate
 source:
   kind: synthetic

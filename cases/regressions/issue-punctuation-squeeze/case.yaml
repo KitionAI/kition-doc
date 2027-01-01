@@ -2,9 +2,9 @@ format: 1
 id: regressions/issue-punctuation-squeeze
 feature: doc.layout.punctuation-compression
 intent: >-
-  With punctuation compression, a line's full-width marks give up at most half the largest mark's
-  size in all (one mark may give all of it) - two 20 pt marks absorb 10 pt of overflow but not 11
-  pt.
+  With punctuation compression, a line's full-width marks give up at most half the width of the
+  character before the one that doesn't fit: two 20 pt marks absorb 10 pt of overflow for the letter
+  after the second one, but not 11 pt.
 layer: gate
 source:
   kind: synthetic

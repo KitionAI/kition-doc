@@ -223,7 +223,7 @@ fn compression_takes_back_part_of_each_gap_between_chinese_and_digits() {
     assert_eq!(spaced(text, natural - 6.8, Some("compressPunctuation")).lines.len(), 1);
     assert_eq!(spaced(text, natural - 7.2, Some("compressPunctuation")).lines.len(), 2);
     // A line with full-width punctuation compresses only the punctuation: a comma's 10 pt.
-    let text = "\u{6570}\u{ff0c}\u{6570}3\u{6570}";
+    let text = "\u{6570}\u{ff0c}\u{6570}3\u{6570}\u{6570}";
     let natural = width(&spaced(text, 468.0, None));
     assert_eq!(spaced(text, natural - 9.9, Some("compressPunctuation")).lines.len(), 1);
     assert_eq!(spaced(text, natural - 10.5, Some("compressPunctuation")).lines.len(), 2);

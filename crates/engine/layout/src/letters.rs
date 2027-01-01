@@ -441,25 +441,25 @@ mod tests {
         let red = r#"<w14:srgbClr w14:val="FF0000"><w14:alpha w14:val="60000"/></w14:srgbClr>"#;
         let (letters, shadow) =
             behind(&format!(r#"<w14:shadow w14:blurRad="50800" w14:dist="127000" w14:dir="0" w14:sx="100000" w14:sy="100000">{red}</w14:shadow>"#));
-        // Ten points to the right; four points of blur, half of them outside the letters.
+        // Ten points to the right; four points of blur, half of them outside the letters: 0.665 of
+        // that for letters of 40 points.
         let cast = shadow.iter().map(|p| p.3).reduce(|a, b| a.union(b)).unwrap_or_default();
-        assert!((cast.x1 - letters.x1 - 12.0).abs() < 0.8 && (cast.y0 - letters.y0 + 2.0).abs() < 0.8, "{cast:?} {letters:?}");
+        assert!((cast.x1 - letters.x1 - 7.98).abs() < 0.5 && (cast.y0 - letters.y0 + 1.33).abs() < 0.5, "{cast:?} {letters:?}");
         assert!(shadow.len() > 1 && shadow.iter().all(|p| p.0 == Some(Rgb(255, 0, 0)) && p.1 < 0.41), "{shadow:?}");
 
         let (letters, glow) = behind(&format!(r#"<w14:glow w14:rad="101600">{red}</w14:glow>"#));
         let around = glow.iter().map(|p| p.3).reduce(|a, b| a.union(b)).unwrap_or_default();
-        assert!(around.x0 < letters.x0 - 5.0 && around.x0 > letters.x0 - 8.1 && around.y1 > letters.y1 + 5.0, "{around:?} {letters:?}");
+        assert!(around.x0 < letters.x0 - 2.5 && around.x0 > letters.x0 - 4.1 && around.y1 > letters.y1 + 2.5, "{around:?} {letters:?}");
 
         let mirror = r#"<w14:reflection w14:blurRad="0" w14:stA="50000" w14:stPos="0" w14:endA="0" w14:endPos="50000" w14:dist="0" w14:dir="5400000" w14:sx="100000" w14:sy="-100000" w14:kx="0" w14:ky="0" w14:algn="bl"/>"#;
         let (letters, mirrored) = behind(mirror);
         let [(_, _, true, image)] = mirrored.as_slice() else { panic!("one mirror image that fades: {mirrored:?}") };
         assert!(
-            image.y0 > letters.y1 && (image.height() - letters.height()).abs() < 0.1 && (image.x0 - letters.x0).abs() < 0.1,
+            (image.y0 - letters.y1).abs() < 0.1 && (image.height() - letters.height()).abs() < 0.1 && (image.x0 - letters.x0).abs() < 0.1,
             "{image:?} {letters:?}"
         );
     }
 
-    #[test]
     #[test]
     fn a_line_has_room_for_the_effects_of_its_letters() {
         // Letters of 18 points, 16.8 above their baseline and 3.84 below it: a shadow's measures
@@ -504,6 +504,7 @@ mod tests {
         assert!((glowing.0 - plain.0 - 4.98).abs() < 0.05 && (glowing.1 - plain.1 - 9.97).abs() < 0.05, "{plain:?} {glowing:?}");
     }
 
+    #[test]
     fn the_wider_a_shadow_is_blurred_the_fainter_it_is() {
         // How dark the shadow is where all its paths lie on each other.
         let darkest = |blur: u32| {
