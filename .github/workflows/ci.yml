@@ -6,7 +6,7 @@ name: CI
 
 on:
   push:
-    branches: ['ci/**']
+    branches: ['ci/**', 'engine-size-1230']
   pull_request:
   schedule:
     - cron: '9 18 * * *'

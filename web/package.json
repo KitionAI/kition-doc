@@ -7,6 +7,7 @@
   "type": "module",
   "packageManager": "pnpm@10.34.9",
   "scripts": {
+    "postinstall": "sh scripts/base-of-this-branch.sh",
     "engine": "sh scripts/build-engine.sh",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
