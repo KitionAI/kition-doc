@@ -4,6 +4,10 @@
 
 - Spreadsheet Table refuses CSV with more than 1000 rows or 63 columns and leaves the selection in place. It used to
   insert only the part that fit.
+- A style made from the selection (`style.add`) has the look of the paragraph it is made from, that of the paragraph's own
+  style too, and its outline level: a heading given such a style stays in the navigation pane, in a table of contents and
+  in the bookmarks of a PDF. The new style is based on the paragraph's own style, so it follows later changes of that one;
+  `basedOn` names another, which gives what the paragraph and its style do not set.
 - A .docx whose text is inside 250 elements (tables, tracked changes, links, content controls and the like) opens on a small
   stack too, and so does one with hundreds of headers that name one another.
 - Saving as .docx stops when a table is inside 24 others, the most a .docx is opened with, and quotes the words that table

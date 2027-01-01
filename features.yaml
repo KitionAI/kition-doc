@@ -943,7 +943,7 @@ features:
     paths: [crates/engine/engine/src/cmd/para.rs, crates/engine/engine/src/cmd/inspector.rs, crates/engine/engine/src/cmd/citations.rs]
     target: "Word"
     gap: Save and reopen as .docx is proven by command for applying Heading 1, Heading 2 and a named style (Quote); the feature's other commands are covered by engine tests only.
-    cases: [doc.styles.manage/save-reopen, regressions/issue-new-style-in-a-control]
+    cases: [doc.styles.manage/save-reopen, regressions/issue-new-style-in-a-control, regressions/issue-new-style-from-a-heading]
     since: "2026-11-17"
   - id: doc.view.navigation-pane
     title: "Navigation Pane: the document's headings on the left by level, with their numbers; a press or the arrow keys go to one, near the top of the view; it follows the caret and the text"

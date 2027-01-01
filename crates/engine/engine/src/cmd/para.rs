@@ -834,27 +834,32 @@ fn create_style(s: &mut Session, v: &Value) -> CmdResult {
     if s.doc.styles.find(&name).is_some() {
         return Err(CmdError::Failed(format!("a style named `{name}` already exists")));
     }
-    let based = p::str(v, "basedOn").map_or_else(|| Ok("Normal".to_owned()), |base| style_id(s, base))?;
+    // The paragraph whose formatting the style takes, and the paragraph style that gives it the
+    // formatting it does not have directly.
+    let source = if p::bool(v, "fromSelection").unwrap_or(true) { s.doc.para_at(&s.sel.focus).cloned() } else { None };
+    let own = source.as_ref().and_then(|para| s.doc.styles.get(para.props.style.as_deref()?)).filter(|style| style.kind == StyleKind::Paragraph);
+    let based = match p::str(v, "basedOn") {
+        Some(base) => style_id(s, base)?,
+        None => own.map_or_else(|| "Normal".to_owned(), |style| style.id.clone()),
+    };
     let id = s.doc.styles.new_id(&name);
     let mut st = Style {
         id: id.clone(),
         name,
         kind: StyleKind::Paragraph,
-        based_on: Some(based),
+        based_on: Some(based.clone()),
         next: Some(id.clone()),
         quick: true,
         priority: Some(50),
         ..Default::default()
     };
-    if p::bool(v, "fromSelection").unwrap_or(true)
-        && let Some(para) = s.doc.para_at(&s.sel.focus)
-    {
-        st.para = para.props.clone();
-        st.para.style = None;
-        st.para.numbering = None;
-        st.chr = para.props_at(s.sel.focus.off).formatting();
-        st.chr.style = None;
-        st.para = st.para.formatting();
+    if let Some(para) = source {
+        // A list the paragraph was put in stays the paragraph's own. One its style puts it in is the
+        // new style's too, and so is that the paragraph was taken out of it.
+        let direct = ParaProps { numbering: para.props.numbering.filter(|list| list.num == 0), ..para.props.clone() };
+        let (pp, chr) = s.doc.styles.formatting_over(&based, &direct, para.props_at(s.sel.focus.off));
+        st.para = ParaProps { style: None, ..pp.formatting() };
+        st.chr = kition_doc_doc::CharProps { style: None, ..chr.formatting() };
     }
     s.doc.styles.upsert(st);
     apply_style(s, &json!({"style": id}))?;

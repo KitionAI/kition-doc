@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-new-style-from-a-heading
+feature: doc.styles.manage
+intent: >-
+  A style made from the selection has the look of the paragraph it is made from, whether that has it
+  directly or from its own style, and its outline level: made from a heading, it is a heading of that
+  level, in the bookmarks of the exported PDF and after saving as .docx and opening again, whatever
+  style the call bases it on. The number the paragraph's style gives it, or that it was taken out of
+  that list, is the new style's too. Without the selection's formatting it has none of it.
+layer: gate
+source:
+  kind: issue
+  from: A heading given a style made from it left the outline and the bookmarks of the PDF (2026-12-31)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: style_from_selection }
+  - cargo-test: { package: kition-doc-kit, test: export }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-31"

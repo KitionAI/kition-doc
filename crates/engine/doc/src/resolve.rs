@@ -7,7 +7,7 @@ use crate::color::Color;
 use crate::props::{
     Align, AlignLast, Border, Borders, CharProps, Highlight, JustifyBy, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabStop, Underline, VertAlign,
 };
-use crate::styles::{StyleKind, StyleSheet};
+use crate::styles::{Style, StyleKind, StyleSheet};
 
 mod font_slots;
 
@@ -301,6 +301,29 @@ impl ResolvedPara {
     }
 }
 
+/// The formatting of `styles`, from the one the others are based on, applied over `pp` / `cp`.
+fn overlay_styles(styles: &[&Style], mut pp: ParaProps, mut cp: CharProps) -> (ParaProps, CharProps) {
+    for s in styles {
+        if s.kind == StyleKind::Paragraph {
+            overlay_with_tabs(&mut pp, &s.para);
+            cp.overlay(&s.chr);
+        }
+    }
+    pp.style = None;
+    (pp, cp)
+}
+
+/// Overlays `patch`, whose tab stops are added to those there (with Clear removing one of them).
+fn overlay_with_tabs(pp: &mut ParaProps, patch: &ParaProps) {
+    let mut patch = patch.clone();
+    if let (Some(base), Some(add)) = (pp.tabs.clone(), patch.tabs.clone()) {
+        let mut merged: Vec<TabStop> = base.into_iter().filter(|t| !add.iter().any(|a| (a.pos - t.pos).abs() < 0.5)).collect();
+        merged.extend(add);
+        patch.tabs = Some(merged);
+    }
+    pp.overlay(&patch);
+}
+
 impl StyleSheet {
     /// Paragraph properties after defaults and the style chain (without direct formatting).
     pub fn para_style_props(&self, style: &str) -> (ParaProps, CharProps) {
@@ -308,21 +331,37 @@ impl StyleSheet {
     }
 
     /// The paragraph style chain of `style` applied over `pp` / `cp`.
-    fn para_style_props_over(&self, style: &str, mut pp: ParaProps, mut cp: CharProps) -> (ParaProps, CharProps) {
-        for s in self.chain(style) {
-            if s.kind == StyleKind::Paragraph {
-                let mut sp = s.para.clone();
-                // Tabs accumulate along the chain (with Clear removing inherited stops).
-                if let (Some(base), Some(add)) = (pp.tabs.clone(), sp.tabs.clone()) {
-                    let mut merged: Vec<TabStop> = base.into_iter().filter(|t| !add.iter().any(|a| (a.pos - t.pos).abs() < 0.5)).collect();
-                    merged.extend(add);
-                    sp.tabs = Some(merged);
-                }
-                pp.overlay(&sp);
-                cp.overlay(&s.chr);
+    fn para_style_props_over(&self, style: &str, pp: ParaProps, cp: CharProps) -> (ParaProps, CharProps) {
+        overlay_styles(&self.chain(style), pp, cp)
+    }
+
+    /// The formatting a style based on `base` needs to look as text with the direct formatting
+    /// `para` and `chr` does in a paragraph of its style (`para.style`, else Normal): what that
+    /// style and those it is based on set, then the direct formatting. What `base` has already is
+    /// left out when the paragraph's style is `base` or based on it. Else what Normal sets is:
+    /// there `base` gives what the others do not set.
+    pub fn formatting_over(&self, base: &str, para: &ParaProps, chr: &CharProps) -> (ParaProps, CharProps) {
+        let mut own = self.chain(para.style.as_deref().unwrap_or("Normal"));
+        let extends = own.iter().position(|style| style.id == base);
+        match extends {
+            Some(at) => drop(own.drain(..=at)),
+            None => own.retain(|style| style.id != "Normal"),
+        }
+        let (mut pp, mut cp) = overlay_styles(&own, ParaProps::default(), CharProps::default());
+        overlay_with_tabs(&mut pp, para);
+        cp.overlay(chr);
+        if extends.is_none() {
+            // Space in lines, and automatic space, win over points a style based on them sets.
+            let (given, _) = self.para_style_props(base);
+            if pp.space_before.is_some() {
+                pp.space_before_lines = pp.space_before_lines.or(given.space_before_lines.map(|_| 0));
+                pp.space_before_auto = pp.space_before_auto.or(given.space_before_auto.map(|_| false));
+            }
+            if pp.space_after.is_some() {
+                pp.space_after_lines = pp.space_after_lines.or(given.space_after_lines.map(|_| 0));
+                pp.space_after_auto = pp.space_after_auto.or(given.space_after_auto.map(|_| false));
             }
         }
-        pp.style = None;
         (pp, cp)
     }
 
@@ -349,13 +388,7 @@ impl StyleSheet {
             defaults.overlay(&ParaProps { style: None, ..t.clone() });
         }
         let (mut base, _) = self.para_style_props_over(&style, defaults, CharProps::default());
-        let mut direct = p.clone();
-        if let (Some(b), Some(d)) = (base.tabs.clone(), direct.tabs.clone()) {
-            let mut merged: Vec<TabStop> = b.into_iter().filter(|t| !d.iter().any(|a| (a.pos - t.pos).abs() < 0.5)).collect();
-            merged.extend(d);
-            direct.tabs = Some(merged);
-        }
-        base.overlay(&direct);
+        overlay_with_tabs(&mut base, p);
         base
     }
 

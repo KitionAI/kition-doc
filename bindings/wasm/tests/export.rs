@@ -62,6 +62,30 @@ fn exports_a_landscape_page_on_its_side() {
     assert_eq!((png["pixelWidth"].as_u64(), png["pixelHeight"].as_u64()), (Some(792), Some(612)));
 }
 
+/// The bookmarks of the exported PDF are the headings. One given a style made from it was left out.
+#[test]
+fn a_heading_given_a_style_made_from_it_stays_in_the_bookmarks_of_the_pdf() {
+    let mut doc = document();
+    for name in ["Scope", "Extensions"] {
+        doc.execute("text.newParagraph", json!({})).unwrap();
+        doc.execute("text.insert", json!({ "text": name })).unwrap();
+        doc.execute("paragraph.style", json!({ "style": "Heading 1" })).unwrap();
+    }
+    let bookmarks = |doc: &mut DocDocument| {
+        let pdf = String::from_utf8_lossy(&bytes(&doc.execute("file.export", json!({ "format": "pdf" })).unwrap())).into_owned();
+        let outline = pdf.split("endobj").filter(|object| object.contains("/Parent") && object.contains("/Dest") && object.contains("/Title"));
+        let mut names: Vec<String> =
+            outline.filter_map(|item| Some(item.split_once("/Title")?.1.split_once('(')?.1.split(')').next()?.to_owned())).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(bookmarks(&mut doc), ["Extensions", "Scope"]);
+    doc.execute("style.add", json!({ "name": "Mine" })).unwrap();
+    assert_eq!(bookmarks(&mut doc), ["Extensions", "Scope"]);
+    doc.execute("style.add", json!({ "name": "Plain", "basedOn": "Normal" })).unwrap();
+    assert_eq!(bookmarks(&mut doc), ["Extensions", "Scope"]);
+}
+
 #[test]
 fn refuses_a_format_or_page_it_cannot_write() {
     let mut doc = document();
