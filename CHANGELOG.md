@@ -6,6 +6,10 @@
   link's address, which no .docx can hold, and every save was refused. The address before the break becomes the link. A
   page or column break, a space or Enter inside a link leaves its address whole, and the word after a column break is
   corrected, capitalised and quoted as one after a space. An address that begins a sentence keeps its small `http` or `www`.
+- A .kdoc an agent writes without the editor holds the pictures and Quick Parts of its document itself (`assets/<sha256>`
+  entries), and so does one made from a .docx there. It only named them, and they were gone once it was closed. Opened
+  again, in the editor too, the file brings them along and goes on holding them. Where the host keeps them, as the
+  editor's does, the file names them as before.
 - Envelopes, Labels, merged letters (Finish & Merge) and a new blank page made of an open document are one step of whoever
   made them, in a document the host saves: Undo brings the letter back, and the steps before it can still be undone. They
   used to clear the history, and Undo did nothing. An envelope of a document with a password is saved with that password.
@@ -29,7 +33,7 @@
   deleting a part is a step to undo. A selection with a footnote, an endnote, a comment or a section's header is refused, and
   so is a name the document has no part of.
 - An agent lists and deletes Quick Parts without naming a place. In a .kdoc it writes without the editor, saving one is
-  refused: such a file only names its parts, and nothing would store them. Where the parts of such a file are not at hand
+  refused, and the message names the .docx, which takes it. Where the parts of such a file are not at hand
   the message says to open it in the editor or to work in a .docx; a file without saved parts has an empty list.
 
 ## 0.2.2027010100

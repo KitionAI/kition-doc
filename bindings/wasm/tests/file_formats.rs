@@ -231,6 +231,49 @@ fn a_kdoc_keeps_entries_it_does_not_know() {
     assert_eq!(entry(&saved, "later/notes.bin"), [9, 8, 7, 0, 255]);
 }
 
+/// A `.kdoc` written where no host keeps assets carries them (`assets/<sha256>`, `kdoc_assets.rs`). The
+/// editor shows them from the file and keeps them in it while the document names them: they are no entry it
+/// does not know. Bytes that are not what their name says are no asset.
+#[test]
+fn a_kdoc_that_carries_its_picture_goes_on_carrying_it() {
+    let (doc, picture) = kdoc_document();
+    let plain = doc.save(Some("Notes.kdoc")).unwrap();
+    let name = format!("assets/{}", kition_kit::session::sha256_hex(&picture));
+    let reference = format!("kition-asset:{}", kition_kit::session::sha256_hex(&picture));
+    let with = |bytes: &[u8]| {
+        let mut container = kdm_model::kdoc::KDOC.read(&plain).unwrap();
+        container.extra.push((name.clone(), bytes.to_vec()));
+        kdm_model::kdoc::KDOC.write(&container).unwrap()
+    };
+    let file = with(&picture);
+    let snapshot = DocDocument::open("Notes.kdoc", &file).unwrap().snapshot().unwrap();
+    let mut read_again = DocDocument::open("Notes.kdoc", &plain).unwrap();
+    read_again.reconcile_reread(&DocDocument::open("Notes.kdoc", &file).unwrap()).unwrap();
+    for mut back in [
+        DocDocument::open("Notes.kdoc", &file).unwrap(),
+        DocDocument::open_with_kdm_state_keeping("Notes.kdoc", &file, &snapshot, &[], true).unwrap(),
+        read_again,
+    ] {
+        assert_eq!(back.wanted_assets(), Vec::<String>::new());
+        assert_eq!(back.asset_bytes(&reference), picture);
+        assert_eq!(back.lacking(std::slice::from_ref(&reference), false)["pictures"], 0, "the store may refuse it: the file has it");
+        let note = back.execute("file.export", json!({ "format": "docx" })).unwrap()["note"].to_string();
+        assert!(!note.contains("entry of the .kdoc"), "{note}");
+        // Another picture is the host's to keep.
+        back.execute("caret.docEnd", json!({})).unwrap();
+        let other = image::RgbaImage::from_pixel(3, 3, image::Rgba([9, 9, 9, 255]));
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        other.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        back.execute("image.insert", json!({ "data": base64(bytes.get_ref()) })).unwrap();
+        let saved = back.save(Some("Notes.kdoc")).unwrap();
+        assert_eq!(entries(&saved), ["mimetype", "meta.json", "content.json", name.as_str()]);
+        assert_eq!(entry(&saved, &name), picture);
+    }
+    let wrong = DocDocument::open("Notes.kdoc", &with(b"another file")).unwrap();
+    assert_eq!(wrong.wanted_assets(), [reference]);
+    assert_eq!(entries(&wrong.save(Some("Notes.kdoc")).unwrap()), ["mimetype", "meta.json", "content.json"]);
+}
+
 /// So are they when the document is opened with the KDM state a host stored of it, edited or not, and when
 /// its file is read again because another program changed it: then those the file has now.
 #[test]

@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-kdoc-carries-its-assets
+feature: doc.file.kdoc
+intent: >-
+  Where no host keeps a document's assets, as when an agent works without the editor, its .kdoc
+  carries the bytes of its pictures and Quick Parts itself: closed and opened again they are there, in
+  the document, in a copy of it, in a document made from it and in a .docx exported from it. They were
+  named and gone. A Word document made a .kdoc there keeps them too. The editor shows them from the
+  file and the file goes on carrying them while the document names them; what the host keeps is only
+  named, as before, and bytes that are not what their name says are no asset.
+layer: gate
+dimension: data-safety
+tags: [agents, kdoc]
+source:
+  kind: issue
+  from: a .kdoc written without the editor that lost its pictures when it was closed (2027-01-01)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: kdoc_assets }
+  - cargo-test: { package: kition-doc-kit, test: kdoc_assets }
+  - cargo-test: { package: kition-doc-kit, test: file_formats, filter: a_kdoc_that_carries_its_picture_goes_on_carrying_it }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2027-01-01"

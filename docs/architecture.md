@@ -60,9 +60,10 @@ converting it.
 A ZIP (kition-base's `kition-container`, the format `KDOC` in `crates/kdm/kdm-model/src/kdoc.rs`, MIME `application/vnd.kition.doc+zip`): a stored `mimetype` entry
 first, then `meta.json` (`format`, `formatVersion`, `kit`, `kdm`, `schemaVersion`, `docId`) and
 `content.json`, the KDM state's KDM content (state only, no history; the same state is the same
-bytes). Pictures and kept package parts are `kition-asset:` references, never bytes, and comments
-are the KDM state's threads with their authors' identities. Entries this build does not know are
-written back as they were. The reader refuses what is no `.kdoc` (`not-a-doc`), a damaged one
+bytes). Pictures and kept package parts are `kition-asset:` references in it, and comments
+are the KDM state's threads with their authors' identities. Their bytes are the host's to keep; where
+no host does, the file carries them as `assets/<sha256>` entries (below). Entries this build does not
+know are written back as they were. The reader refuses what is no `.kdoc` (`not-a-doc`), a damaged one
 (`damaged`: missing entries, unsafe or repeated names, encryption, ZIP64, the entry and size
 limits, a `meta.json` naming another document) and a newer one (`too-new`). Opened, the document
 is its KDM state, with its docId and object ids (`crates/kdm/kdm-model/src/kdoc.rs`); saved, the
@@ -284,6 +285,15 @@ a picture looks done and is not.
 A `.kdoc` alone, copied or mailed out of the workspace it was made in, comes without its pictures: they
 go along in the package the host makes (Send a Copy). Opened where the store has not got them, the
 editor says so, with the pages (`DocAssets.notHere`).
+
+A document an agent works on without the editor has no host that keeps assets, and its `.kdoc` carries
+them itself: the bytes of every picture and kept part it names, each an entry `assets/<sha256>` (the
+asset standard, K3; `DocDocument::kdoc_file`, `kdm_model::kdoc::write_carrying`). Opening a `.kdoc`
+takes the bytes from the file first. Opened in the editor, such a file shows its pictures, `wantedAssets`
+asks for none of them, and its save goes on carrying those it was opened with while the document names
+them; the editor keeps them in the host's store too, as it does those of a `.docx`. What was never in the
+file is only named. An entry whose bytes do not hash to its name is no asset and is left out. A state the
+host keeps with its blobs (an agent's draft, a shared document) names its assets, as in the editor.
 
 ## Where the hand's gestures live
 

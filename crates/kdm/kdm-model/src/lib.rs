@@ -160,11 +160,11 @@ pub struct Decoded {
 pub fn decode_noting(name: &str, bytes: &[u8]) -> Result<Decoded> {
     let ext = ext_of(name);
     let (mut unread, mut names) = (Vec::new(), None);
-    // Kition Doc's own file: the document its content holds (pictures read as empty until the
-    // editor hands their bytes over).
+    // Kition Doc's own file: the document its content holds (a picture it does not carry reads as
+    // empty until the editor hands its bytes over).
     if ext == "kdoc" || kdoc::is_kdoc(bytes) {
-        let kdm_state = kdoc::open(bytes, ActorId::random())?;
-        return read_document(&kdm_state, &kition_kit::session::MemoryBlobs::default())
+        let file = kdoc::read(bytes)?;
+        return read_document(&file.kdm_state(ActorId::random())?, &file.assets)
             .map(|(doc, _)| Decoded { doc, ..Decoded::default() })
             .map_err(kit_err);
     }
@@ -352,7 +352,11 @@ impl KitModel for DocModel {
     fn import(name: &str, bytes: &[u8], blobs: &mut dyn BlobSink, actor: ActorId) -> Result<KdmState> {
         // A `.kdoc` is the document's content: the same document, same ids.
         if ext_of(name) == "kdoc" || kdoc::is_kdoc(bytes) {
-            return kdoc::open(bytes, actor);
+            let file = kdoc::read(bytes)?;
+            for bytes in file.assets.0.values() {
+                blobs.put(bytes, "application/octet-stream");
+            }
+            return file.kdm_state(actor);
         }
         let document = decode(name, bytes)?;
         let mut ids = Ids::default();

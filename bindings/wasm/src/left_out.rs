@@ -1,8 +1,9 @@
 //! What a file of the document lacks: the pictures it shows and the package parts it keeps whose
 //! bytes the engine was not given, or that the host's store did not take (a `.kdoc` only names
-//! them). The document's own file is written all the same ([`KitDocument::save`]), so what a person
-//! wrote is never held back by a picture; the editor tells the person ([`DocDocument::lacking`])
-//! and the one line on the document tells an agent ([`KitDocument::summary`]).
+//! them, unless it carries them itself: [`DocDocument::kdoc_file`]). The document's own file is
+//! written all the same ([`KitDocument::save`]), so what a person wrote is never held back by a
+//! picture; the editor tells the person ([`DocDocument::lacking`]) and the one line on the document
+//! tells an agent ([`KitDocument::summary`]).
 //!
 //! And what could not be read of a damaged file as it was opened ([`DocDocument::unread_parts`]):
 //! the document does not have it, so neither will a file saved from it. The person and the agent are told as it opens.
@@ -71,9 +72,18 @@ impl DocDocument {
             return Ok(file);
         }
         if crate::is_kdoc(name) {
-            return self.session().kdoc_bytes(&self.kdoc_extra).map_err(|error| error.to_string());
+            return self.kdoc_file();
         }
         self.session().copy_to_keep(name, crate::files::served())
+    }
+
+    /// The document as a `.kdoc`. It names its pictures and kept parts, whose bytes the host's store
+    /// keeps. Where there is none ([`Self::no_store`]) the file carries the bytes itself, and it goes on
+    /// carrying those it was opened with (kition-base's asset standard, K3).
+    pub(crate) fn kdoc_file(&self) -> Result<Vec<u8>, String> {
+        let no_store = self.no_store();
+        let carries = |hash: &str| no_store || self.kdoc_assets.contains(hash);
+        self.session().kdoc_bytes(&self.kdoc_extra, &carries).map_err(|error| error.to_string())
     }
 
     /// What a file of the document lacks: `{"pictures", "pages", "parts", "names"}`, how many of the
@@ -84,8 +94,10 @@ impl DocDocument {
     pub fn lacking(&self, refused: &[String], written: bool) -> Value {
         let refused: BTreeSet<String> =
             refused.iter().filter_map(|reference| kition_kit::kdm::asset::asset_hash_of(reference)).map(str::to_owned).collect();
+        // One the file carries itself is in it, whatever the store did.
+        let refused: BTreeSet<String> = refused.difference(&self.kdoc_assets).cloned().collect();
         let mut lacking = if written { self.left_out.borrow().lacking.clone() } else { self.session.borrow().lacking() };
-        let held = self.with_bytes(Some(&refused));
+        let held = self.with_bytes(&refused);
         lacking.pictures.extend(held.pictures);
         lacking.parts.extend(held.parts);
         if written {
@@ -108,16 +120,16 @@ impl DocDocument {
         json!({ "pictures": lacking.pictures.len(), "pages": pages, "parts": lacking.parts.len(), "names": names })
     }
 
-    /// Whether what the document's own file only names is stored nowhere: a `.kdoc` served for agents,
-    /// for whom there is no store to keep it in.
-    fn stores_nothing(&self) -> bool {
-        self.format == "kdoc" && crate::files::served() && !self.left_out.borrow().host_keeps
+    /// Whether no host keeps assets for the document: it is served for agents, without the editor, from
+    /// a file and not from a state its host keeps.
+    fn no_store(&self) -> bool {
+        crate::files::served() && !self.left_out.borrow().host_keeps
     }
 
-    /// Refuses to save a Quick Part where it would be gone with the document ([`Self::stores_nothing`]).
+    /// Refuses to save a Quick Part in a `.kdoc` no host keeps assets for ([`Self::no_store`]).
     pub(crate) fn refuse_unstored_part(&self, command: &str, params: &Value) -> Result<(), String> {
         let saves = matches!(command, "quickPart.insert" | "autoText.insert") && params.get("save").is_some_and(Value::is_string);
-        if !saves || !self.stores_nothing() {
+        if !saves || self.format != "kdoc" || !self.no_store() {
             return Ok(());
         }
         Err(format!(
@@ -127,19 +139,19 @@ impl DocDocument {
     }
 
     /// The pictures the document shows and the parts it keeps whose bytes are here, of the assets
-    /// `of` (hashes) alone when given.
-    fn with_bytes(&self, of: Option<&BTreeSet<String>>) -> Lacking {
-        if of.is_some_and(BTreeSet::is_empty) {
+    /// `of` (hashes) alone.
+    fn with_bytes(&self, of: &BTreeSet<String>) -> Lacking {
+        if of.is_empty() {
             return Lacking::default();
         }
         let session = self.session.borrow();
         let hashes = self.asset_hashes.borrow();
         let wanted = |bytes: &std::sync::Arc<Vec<u8>>| {
             !bytes.is_empty()
-                && of.is_none_or(|of| match hashes.iter().find(|(held, _)| std::sync::Arc::ptr_eq(held, bytes)) {
+                && match hashes.iter().find(|(held, _)| std::sync::Arc::ptr_eq(held, bytes)) {
                     Some((_, hash)) => of.contains(hash),
                     None => of.contains(&kition_kit::session::sha256_hex(bytes)),
-                })
+                }
         };
         let shown = session.doc.shown_media();
         Lacking {
@@ -216,8 +228,7 @@ impl DocDocument {
         if self.format != "kdoc" {
             return said(&lacking, "could not be loaded: a file saved now lacks it", "could not be loaded: a file saved now lacks them");
         }
-        let left_out = self.left_out.borrow();
-        let unstored = if self.stores_nothing() { self.with_bytes(None) } else { self.with_bytes(Some(&left_out.refused)) };
+        let unstored = self.with_bytes(&self.left_out.borrow().refused);
         let lacking = said(&lacking, "is not loaded here: the file still names it", "are not loaded here: the file still names them");
         let unstored = said(&unstored.pictures, "could not be stored: the file only names it", "could not be stored: the file only names them");
         lacking + &unstored

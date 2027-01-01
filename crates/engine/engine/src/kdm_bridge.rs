@@ -280,12 +280,30 @@ impl Session {
         Some(self.kdm()?.doc_id().to_string())
     }
 
-    /// The document's `.kdoc` file (its KDM state's content, `kdm_model::kdoc::write`), with
-    /// `extra` (entries the file it was opened from had and this build does not know) written back.
+    /// The document's `.kdoc` file (its KDM state's content, `kdm_model::kdoc::write_carrying`),
+    /// with `extra` (entries the file it was opened from had and this build does not know) written
+    /// back, and the bytes that are here of the assets `carries` says the file holds itself, by hash.
     /// Anything not written to the KDM state yet is written first.
-    pub fn kdoc_bytes(&mut self, extra: &[(String, Vec<u8>)]) -> Result<Vec<u8>, CmdError> {
-        let kdm = self.active_kdm()?;
-        kdm_model::kdoc::write(kdm.kdm_state(), extra).map_err(kdm_error)
+    pub fn kdoc_bytes(&mut self, extra: &[(String, Vec<u8>)], carries: &dyn Fn(&str) -> bool) -> Result<Vec<u8>, CmdError> {
+        self.active_kdm()?;
+        let assets = self.assets_here(carries);
+        kdm_model::kdoc::write_carrying(self.active_kdm()?.kdm_state(), extra, &assets).map_err(kdm_error)
+    }
+
+    /// The bytes that are here of the assets the document names that `wanted` picks, by hash; none
+    /// without a KDM state.
+    pub fn assets_here(&self, wanted: &dyn Fn(&str) -> bool) -> MemoryBlobs {
+        let mut here = MemoryBlobs::default();
+        let Some(kdm) = self.kdm() else { return here };
+        let mut document = None;
+        for hash in kdm.assets().into_iter().filter(|hash| wanted(hash)) {
+            let held = kdm.blobs().0.get(&hash).cloned();
+            let bytes = held.or_else(|| document.get_or_insert_with(|| kdm_model::document_blobs(&self.doc)).0.remove(&hash));
+            if let Some(bytes) = bytes.filter(|bytes| !bytes.is_empty()) {
+                here.0.insert(hash, bytes);
+            }
+        }
+        here
     }
 
     /// The KDM state, made now if there is none yet (anything not written yet is written first).

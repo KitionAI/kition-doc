@@ -162,6 +162,9 @@ pub struct DocDocument {
     /// The entries the `.kdoc` file the document was opened from had that this build does not
     /// know, written back with it.
     kdoc_extra: Vec<(String, Vec<u8>)>,
+    /// The assets that file carried itself (their hashes). The document's `.kdoc` goes on carrying
+    /// those of them it names.
+    kdoc_assets: std::collections::BTreeSet<String>,
     /// What an input method composes at the caret (`composing`): session state, never the
     /// document. The pages are drawn with it typed in.
     preedit: Option<composing::Preedit>,
@@ -307,6 +310,7 @@ impl DocDocument {
             inserted_chart: None,
             asset_hashes: RefCell::new(Vec::new()),
             kdoc_extra: Vec::new(),
+            kdoc_assets: Default::default(),
             preedit: None,
             preedit_ended: false,
             drawn: 0,
@@ -710,13 +714,14 @@ impl KitDocument for DocDocument {
         if is_kdoc(name) || kdm_model::kdoc::is_kdoc(bytes) {
             let file = kdm_model::kdoc::read(bytes).map_err(|error| Unreadable(error.to_string()))?;
             let mut session = files::session(kition_doc_engine::doc::Document::new());
-            session.open_snapshot(&file.content, kition_doc_engine::MemoryBlobs::default()).map_err(|error| Unreadable(error.to_string()))?;
+            let kdoc_assets = file.assets.0.keys().cloned().collect();
+            session.open_snapshot(&file.content, file.assets).map_err(|error| Unreadable(error.to_string()))?;
             session.read_from(kition_doc_engine::opened::Opened::default());
             session.dirty = false;
             // Its format, which takes no password (`file.encrypt`).
             session.path = Some(name.into());
             session.unknown_entries = file.extra.len();
-            return Ok(Self { kdoc_extra: file.extra, ..Self::from_session(session).named(name) });
+            return Ok(Self { kdoc_extra: file.extra, kdoc_assets, ..Self::from_session(session).named(name) });
         }
         let Opening { doc, unread, flattened, file, encrypted } =
             kition_doc_engine::io::open_file(name, bytes, password).map_err(|message| match message {
@@ -1256,6 +1261,10 @@ impl KitDocument for DocDocument {
         let mut state = fresh.editor_state();
         let after = fresh.session.borrow().doc.clone();
         self.session().reread_document(&after).map_err(|error| error.to_string())?;
+        // A `.kdoc` brings the bytes of the assets it carries.
+        let wanted = self.session.borrow().wanted_assets();
+        let brought = fresh.session.borrow().assets_here(&|hash| wanted.iter().any(|wanted| wanted == hash));
+        self.session().add_blobs(&brought).map_err(|error| error.to_string())?;
         // A change to an unknown entry alone leaves the shared version unchanged.
         self.checkpoint_file = None;
         // What is saved next goes over the new file.
@@ -1266,6 +1275,7 @@ impl KitDocument for DocDocument {
         self.session().read_from(opened);
         // With what else it holds now that this build does not know.
         self.kdoc_extra.clone_from(&fresh.kdoc_extra);
+        self.kdoc_assets.clone_from(&fresh.kdoc_assets);
         self.session().unknown_entries = fresh.kdoc_extra.len();
         self.session().says_of_its_file_as(&fresh.session.borrow());
         // The retained KDM state follows text edits before the caret as well as paragraph moves.
@@ -1368,8 +1378,8 @@ impl KitDocument for DocDocument {
         }
         // Kition Doc's own file: the KDM state's content.
         if is_kdoc(name) {
+            let bytes = self.kdoc_file()?;
             let mut session = self.session.borrow_mut();
-            let bytes = session.kdoc_bytes(&self.kdoc_extra).map_err(|error| error.to_string())?;
             session.wrote_state();
             if own {
                 self.left_out.borrow_mut().lacking = session.lacking();

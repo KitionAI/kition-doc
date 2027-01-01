@@ -54,11 +54,13 @@ impl DocDocument {
     pub fn open_with_kdm_state_keeping(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8], file_unchanged: bool) -> Result<Self, String> {
         match restore(name, bytes, snapshot, blobs, file_unchanged) {
             Ok((mut session, is_file)) => {
-                // What a `.kdoc` holds that this build does not know, the KDM state does not say.
-                let kdoc_extra = if kdm_model::kdoc::is_kdoc(bytes) {
-                    kdm_model::kdoc::KDOC.read(bytes).map_err(|error| error.to_string())?.extra
+                // What a `.kdoc` holds that this build does not know, and which assets it carries, the
+                // KDM state does not say.
+                let (kdoc_extra, kdoc_assets) = if kdm_model::kdoc::is_kdoc(bytes) {
+                    let file = kdm_model::kdoc::read(bytes).map_err(engine_error)?;
+                    (file.extra, file.assets.0.into_keys().collect())
                 } else {
-                    Vec::new()
+                    Default::default()
                 };
                 session.unknown_entries = kdoc_extra.len();
                 // Saved with nothing new, the document writes the file's bytes again, unless the
@@ -68,7 +70,7 @@ impl DocDocument {
                 } else {
                     Some(crate::CheckpointFile { name: name.to_owned(), version: session.version().map_err(engine_error)?, bytes: bytes.to_vec() })
                 };
-                Ok(Self { checkpoint_file, kdoc_extra, ..Self::from_session(session).named(name) })
+                Ok(Self { checkpoint_file, kdoc_extra, kdoc_assets, ..Self::from_session(session).named(name) })
             }
             Err(_) => Self::open(name, bytes),
         }
@@ -606,17 +608,7 @@ impl kition_kit::session::model::KdmStatePort for DocDocument {
     /// keeps no asset store: whatever `since` held, a KDM state opened from the changes alone (an
     /// agent's draft) shows its pictures.
     fn model_blobs_since(&mut self, _since: &[u8]) -> Result<Vec<u8>, String> {
-        let session = self.session();
-        let Some(kdm) = session.kdm() else { return Ok(Vec::new()) };
-        let held = kdm.blobs();
-        let mut assets = MemoryBlobs::default();
-        for hash in kdm.assets() {
-            let bytes = held.0.get(&hash).cloned().or_else(|| kdm_model::document_blobs(&session.doc).0.remove(&hash));
-            if let Some(bytes) = bytes {
-                assets.0.insert(hash, bytes);
-            }
-        }
-        Ok(encode_assets(&assets))
+        Ok(encode_assets(&self.session().assets_here(&|_| true)))
     }
 
     /// A document with no file yet (an agent's headless draft, a server's headless kit opening a
