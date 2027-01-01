@@ -185,9 +185,9 @@ footers and the package's properties. What it does not make is kept as the file 
   own gallery, in place of the entry with the same three, and where several have one name, putting
   one in or deleting it takes the gallery or the category too. Its styles are matched with the
   glossary's by name, and its lists, pictures and charts get parts and numbers of their own there. A
-  `.kdoc` names the glossary like its other kept parts, so where no host stores their bytes (an
-  agent's run without the editor) saving one is refused (`refuse_unstored_part`,
-  `bindings/wasm/src/left_out.rs`), and the entries of a file that has a glossary cannot be listed.
+  `.kdoc` names the glossary like its other kept parts, and carries its bytes where no host stores them
+  (an agent's run without the editor). Where a file only names it and its bytes are not at hand, its
+  entries cannot be listed, and saving one is refused: it would take the place of those.
 - A limit: in the KDM state the kept parts are one value (`passthrough`, `crates/kdm/kdm-model/model/schema.json`).
   Of two people who change them at the same moment, each saving a Quick Part say, the later change
   stays and the other is lost. Two entries are text of one glossary part, so a value for each part

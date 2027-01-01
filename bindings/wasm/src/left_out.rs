@@ -23,8 +23,6 @@ pub(crate) struct LeftOut {
     pub(crate) lacking: Lacking,
     /// The assets the host's store did not take (their hashes), as the editor said after the write.
     refused: BTreeSet<String>,
-    /// The document was opened from a state (an agent's draft, a shared document), not from a file.
-    pub(crate) from_state: bool,
 }
 
 /// How many parts of a damaged file the one line on the document names, and how much of a name.
@@ -119,19 +117,6 @@ impl DocDocument {
         let pages = self.session().pages_with(&lacking.pictures);
         let names: Vec<&String> = lacking.pictures.iter().chain(&lacking.parts).collect();
         json!({ "pictures": lacking.pictures.len(), "pages": pages, "parts": lacking.parts.len(), "names": names })
-    }
-
-    /// Refuses to save a Quick Part in a `.kdoc` served for agents, without the editor, but not in a
-    /// state the document was opened from.
-    pub(crate) fn refuse_unstored_part(&self, command: &str, params: &Value) -> Result<(), String> {
-        let saves = matches!(command, "quickPart.insert" | "autoText.insert") && params.get("save").is_some_and(Value::is_string);
-        if !saves || self.format != "kdoc" || !crate::files::served() || self.left_out.borrow().from_state {
-            return Ok(());
-        }
-        Err(format!(
-            "{command}: a .kdoc only names the parts saved with it, and nothing here stores them: the part would be gone once the file is \
-             closed. Save it in a Word document (.docx), which holds its parts itself"
-        ))
     }
 
     /// The pictures the document shows and the parts it keeps whose bytes are here, of the assets

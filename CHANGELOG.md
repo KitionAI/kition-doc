@@ -42,9 +42,9 @@
   are listed with their `gallery` and `category` (`sharedNames`), which putting one in and deleting it take. Saving or
   deleting a part is a step to undo. A selection with a footnote, an endnote, a comment or a section's header is refused, and
   so is a name the document has no part of.
-- An agent lists and deletes Quick Parts without naming a place. In a .kdoc it writes without the editor, saving one is
-  refused, and the message names the .docx, which takes it. Where the parts of such a file are not at hand
-  the message says to open it in the editor or to work in a .docx; a file without saved parts has an empty list.
+- An agent lists and deletes Quick Parts without naming a place, and saves one in a .kdoc it writes without the editor
+  too: the file holds it. Where the parts of a .kdoc are not at hand the message says to open it in the editor or to work
+  in a .docx; a file without saved parts has an empty list.
 
 ## 0.2.2027010100
 

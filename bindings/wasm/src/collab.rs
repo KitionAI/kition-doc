@@ -244,7 +244,6 @@ impl DocDocument {
             params
         };
         self.refuse_unknown(command, &params)?;
-        self.refuse_unstored_part(command, &params)?;
         let params = self.comment_named(command, params)?;
         self.clipboard_gate(command, &params, agent)?;
         let params = self.resolved(command, params);
@@ -616,9 +615,7 @@ impl kition_kit::session::model::KdmStatePort for DocDocument {
     fn model_open_kdm_state(name: &str, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
         let assets = decode_assets(blobs)?;
         let (session, _) = restore_with(name, &[], snapshot, assets, false)?;
-        let doc = Self::from_session(session).named(name);
-        doc.left_out.borrow_mut().from_state = true;
-        Ok(doc)
+        Ok(Self::from_session(session).named(name))
     }
 }
 

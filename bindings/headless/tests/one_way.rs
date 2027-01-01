@@ -1012,10 +1012,10 @@ async fn saved_parts_are_the_documents_and_listing_them_needs_no_place() {
     again.close().await;
 }
 
-/// A `.kdoc` only names what it keeps of a part, and nothing stores that for an agent without the
-/// editor: saving one there is refused, not answered as if it were kept.
+/// An agent without the editor saves a part in a `.kdoc` too: the file carries it, and after the file
+/// is closed a new process lists it and puts it in.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_part_is_not_saved_where_it_would_be_gone_with_the_document() {
+async fn a_part_saved_in_a_kdoc_is_there_when_it_is_opened_again() {
     let path = "Parts.kdoc";
     let ws = Workspace::new();
     ws.ok("doc_create", json!({ "path": path })).await;
@@ -1023,10 +1023,15 @@ async fn a_part_is_not_saved_where_it_would_be_gone_with_the_document() {
     let paragraph = read["content"]["paragraphs"][0]["id"].clone();
     let place = |start: usize, end: usize| json!([{ "para": paragraph, "start": start, "end": end }]);
     ws.ok("doc_run", json!({ "path": path, "steps": [step("text.insert", json!({ "text": "Hello wide world" }), &place(0, 0))] })).await;
-    let save = json!({ "path": path, "steps": [step("quickPart.insert", json!({ "save": "greeting" }), &place(0, 5))] });
-    let Err(refused) = ws.call("doc_run", &save).await else { panic!("a part was saved that nothing keeps") };
-    assert!(refused.message.contains("nothing here stores them") && refused.message.contains(".docx"), "{}", refused.message);
-    let ran = ws.ok("doc_run", json!({ "path": path, "steps": [step("quickPart.insert", json!({}), &Value::Null)] })).await;
-    assert_eq!(ran["completed"][0]["result"], json!({ "parts": [] }), "{ran}");
-    ws.close().await;
+    let ran = ws.ok("doc_run", json!({ "path": path, "steps": [step("quickPart.insert", json!({ "save": "greeting" }), &place(0, 5))] })).await;
+    assert_eq!(ran["completed"][0]["result"], json!({ "parts": ["greeting"] }), "{ran}");
+    ws.kits.shutdown().await;
+
+    let again = Workspace { kits: kits(&ws.root), root: ws.root.clone() };
+    let ran = again.ok("doc_run", json!({ "path": path, "steps": [step("quickPart.insert", json!({}), &Value::Null)] })).await;
+    assert_eq!(ran["completed"][0]["result"], json!({ "parts": ["greeting"] }), "{ran}");
+    again.ok("doc_run", json!({ "path": path, "steps": [step("quickPart.insert", json!({ "insert": "greeting" }), &place(16, 16))] })).await;
+    let read = again.ok("doc_inspect", json!({ "path": path })).await;
+    assert!(read["content"]["paragraphs"][0].to_string().contains("Hello wide worldHello"), "{read}");
+    again.close().await;
 }
