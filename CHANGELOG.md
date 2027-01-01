@@ -3,9 +3,10 @@
 ## Unreleased
 
 - A document with a column break right after a web address, and Enter after that, can be saved: the break was taken into the
-  link's address, which no .docx can hold, and every save was refused. The address before the break becomes the link. A
-  page or column break, a space or Enter inside a link leaves its address whole, and the word after a column break is
-  corrected, capitalised and quoted as one after a space. An address that begins a sentence keeps its small `http` or `www`.
+  link's address, which no .docx can hold, and every save was refused. The address before a page or column break becomes
+  the link, all of it, whatever is typed next. A page or column break, a space or Enter inside a link leaves its address
+  whole, and the word after a column break is corrected, capitalised and quoted as one after a space. An address that
+  begins a sentence keeps its small `http` or `www`.
 - The colour of an equation is saved in a .docx, on its text and on its brackets, roots and lines, and is the equation's
   colour when the file is opened again. It was left out. Text that has a colour of its own in the file keeps it.
 - Convert to Text keeps the pictures in the table's cells and the look of their words: fonts, sizes, colours, links and

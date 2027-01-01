@@ -472,26 +472,7 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
         s.doc.format_range(&at(end - n), &at(end), &|c| c.vert_align = Some(kition_doc_doc::props::VertAlign::Superscript))?;
         return Ok(());
     }
-    // Web addresses become links (trailing punctuation stays outside).
-    let lower = word.to_ascii_lowercase();
-    if (lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("www.")) && word.len() > 8 {
-        // A link that goes on after the caret is divided here, not finished: its address stays.
-        let linked = |off: usize| s.doc.para_at(&f).filter(|p| off < p.len()).and_then(|p| p.props_of_char(off).link.as_ref());
-        if linked(caret).is_some() && linked(caret) == linked(start) {
-            return Ok(());
-        }
-        let url = word.trim_end_matches(|c: char| ".,;:!?)]\"'”’".contains(c));
-        let href = if lower.starts_with("www.") { format!("http://{url}") } else { url.to_string() };
-        let url_end = start + url.len();
-        s.doc.format_range(&at(start), &at(url_end), &|c| {
-            c.link = Some(href.clone());
-            c.style = Some("Hyperlink".into());
-        })?;
-        // Typing after the link isn't part of it (but keeps the text's other formatting).
-        let mut after = s.doc.para_at(&f).map(|p| p.props_of_char(start).clone()).unwrap_or_default();
-        after.link = None;
-        after.style = None;
-        s.pending = Some(after);
+    if link_address(s, &f, start, caret, &word)? {
         return Ok(());
     }
     if starts_sentence(text.get(..start).unwrap_or("")) && should_capitalize(&word, if on_enter { '\n' } else { last }) {
@@ -506,6 +487,51 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
         }
     }
     Ok(())
+}
+
+/// Makes `word`, which begins at byte `start` of the paragraph of `f`, a link when it is a web address
+/// (trailing punctuation stays outside). Answers whether it is one; the caret is at `caret`.
+fn link_address(s: &mut Session, f: &Pos, start: usize, caret: usize, word: &str) -> Result<bool, CmdError> {
+    let lower = word.to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("www.")) || word.len() <= 8 {
+        return Ok(false);
+    }
+    // A link that goes on after the caret is divided here, not finished: its address stays.
+    let linked = |off: usize| s.doc.para_at(f).filter(|p| off < p.len()).and_then(|p| p.props_of_char(off).link.as_ref());
+    if linked(caret).is_some() && linked(caret) == linked(start) {
+        return Ok(true);
+    }
+    let url = word.trim_end_matches(|c: char| ".,;:!?)]\"'”’".contains(c));
+    let href = if lower.starts_with("www.") { format!("http://{url}") } else { url.to_string() };
+    let at = |off: usize| Pos { off, ..f.clone() };
+    s.doc.format_range(&at(start), &at(start + url.len()), &|c| {
+        c.link = Some(href.clone());
+        c.style = Some("Hyperlink".into());
+    })?;
+    // Typing after the link isn't part of it (but keeps the text's other formatting).
+    let mut after = s.doc.para_at(f).map(|p| p.props_of_char(start).clone()).unwrap_or_default();
+    after.link = None;
+    after.style = None;
+    s.pending = Some(after);
+    Ok(true)
+}
+
+/// A page or column break a person puts in after a web address ends it: all of it is the link, where
+/// it has none or the one made as its first part was typed. The other corrections of a word wait for a
+/// space or Enter.
+pub(super) fn end_address(s: &mut Session) -> Result<(), CmdError> {
+    if !s.autocorrect_on || !s.by_person() || !s.sel.is_collapsed() {
+        return Ok(());
+    }
+    let f = s.sel.focus.clone();
+    let Some((para, before)) = s.doc.para_at(&f).and_then(|p| Some((p, p.text.get(..f.off)?))) else { return Ok(()) };
+    let start = before.trim_end_matches(|c: char| !between_words(c)).len();
+    let word = before.get(start..).unwrap_or_default().to_string();
+    let typed = |to: &String| word.starts_with(to) || format!("http://{word}").starts_with(to);
+    if word.is_empty() || para.props_of_char(start).link.as_ref().is_some_and(|to| !typed(to)) {
+        return Ok(());
+    }
+    link_address(s, &f, start, f.off, &word).map(|_| ())
 }
 
 /// Does `c` stand between two words? A page break is white space to Unicode, a column break is not.
@@ -1579,6 +1605,35 @@ mod tests {
         let s = typed("one\u{e}1st ");
         let p = s.doc.para_at(&Pos::body(0, 0)).unwrap();
         assert_eq!(p.props_of_char(5).vert_align, Some(kition_doc_doc::props::VertAlign::Superscript));
+    }
+
+    /// What is typed after the break, with no Enter in between, leaves the link the whole address.
+    #[test]
+    fn a_break_after_an_address_finishes_its_link() {
+        for (command, gap) in [("text.pageBreak", '\u{c}'), ("text.columnBreak", '\u{e}')] {
+            let mut s = Session::new(Document::new());
+            let keys = |s: &mut Session, keys: &str| keys.chars().for_each(|c| drop(s.run("text.insert", &json!({"text": c.to_string()})).unwrap()));
+            keys(&mut s, "See www.example.com");
+            s.run(command, &json!({})).unwrap();
+            keys(&mut s, " next ");
+            let p = s.doc.para_at(&Pos::body(0, 0)).unwrap();
+            assert_eq!(p.plain_text(), format!("See www.example.com{gap} next "));
+            let links: Vec<(&str, Option<&str>)> =
+                p.run_ranges().map(|(range, c)| (&p.text[range], c.link.as_deref())).filter(|(_, link)| link.is_some()).collect();
+            assert_eq!(links.iter().map(|(text, _)| *text).collect::<String>(), "www.example.com", "{links:?}");
+            assert!(links.iter().all(|(_, link)| *link == Some("http://www.example.com")), "{links:?}");
+            // A link somebody gave another address keeps it, and after another word it is only a break.
+            let mut doc = Document::from_text("www.example.com");
+            doc.format_range(&Pos::body(0, 0), &Pos::body(0, 15), &|c| c.link = Some("https://example.org/start".into())).unwrap();
+            let mut s = Session::new(doc);
+            s.run("caret.docEnd", &json!({})).unwrap();
+            s.run(command, &json!({})).unwrap();
+            assert_eq!(s.doc.para_at(&Pos::body(0, 0)).unwrap().props_of_char(0).link.as_deref(), Some("https://example.org/start"));
+            let mut s = Session::new(Document::from_text("teh"));
+            s.run("caret.docEnd", &json!({})).unwrap();
+            s.run(command, &json!({})).unwrap();
+            assert_eq!(s.doc.plain_text(StoryRef::Body), format!("teh{gap}"));
+        }
     }
 
     #[test]

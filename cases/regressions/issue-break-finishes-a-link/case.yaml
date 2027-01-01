@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-break-finishes-a-link
+feature: doc.text.typing
+intent: >-
+  A web address typed before a page or column break is a link to the whole address, whatever is typed
+  next. The link is made as the address is typed and was finished by a space or Enter alone, so text typed
+  right after the break left it leading to the first part of the address. A link that was given another
+  address keeps it.
+layer: gate
+source:
+  kind: issue
+  from: a link that led to half of the address before a column break (2027-01-01)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_break_after_an_address_finishes_its_link }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2027-01-01"

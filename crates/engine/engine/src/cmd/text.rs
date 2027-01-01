@@ -17,8 +17,8 @@ pub fn specs() -> Vec<CommandSpec> {
             .when(|s| if s.sel.is_collapsed() { Some("nothing is selected") } else { None }),
         CommandSpec::new("text.newParagraph", "New Paragraph", "Editing", new_paragraph).key("Enter"),
         CommandSpec::new("text.lineBreak", "Line Break", "Editing", |s, _| ins_char(s, '\n')).key("Shift+Enter"),
-        CommandSpec::new("text.pageBreak", "Page Break", "Insert › Pages", |s, _| ins_char(s, PAGE_BREAK)).key("Mod+Enter"),
-        CommandSpec::new("text.columnBreak", "Column Break", "Layout › Breaks", |s, _| ins_char(s, COLUMN_BREAK)).key("Mod+Shift+Enter"),
+        CommandSpec::new("text.pageBreak", "Page Break", "Insert › Pages", |s, _| ins_break(s, PAGE_BREAK)).key("Mod+Enter"),
+        CommandSpec::new("text.columnBreak", "Column Break", "Layout › Breaks", |s, _| ins_break(s, COLUMN_BREAK)).key("Mod+Shift+Enter"),
         // Tab and Shift+Tab that only go to another table cell are no undo step:
         // only the Tab that adds a row changes the document.
         CommandSpec::new("text.tab", "Tab", "Editing", tab).key("Tab").moves_only_when(tab_moves_only),
@@ -224,6 +224,11 @@ fn ins_char(s: &mut Session, c: char) -> CmdResult {
     let mut b = [0u8; 4];
     type_text(s, c.encode_utf8(&mut b))?;
     sel_result(s)
+}
+
+fn ins_break(s: &mut Session, c: char) -> CmdResult {
+    super::tools::end_address(s)?;
+    ins_char(s, c)
 }
 
 fn new_paragraph(s: &mut Session, _: &Value) -> CmdResult {
