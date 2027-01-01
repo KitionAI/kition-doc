@@ -73,16 +73,14 @@ fn a_new_document_has_the_page_it_is_given() {
             doc.execute("text.insert", json!({ "text": "Hi" })).unwrap();
         }
         let letter = common::document(&mut DocDocument::create(name, 0, 0).unwrap()).unwrap().last_section.clone();
-        for (width, height) in [(612, 792), (64, 64), (64, 40), (64, 36)] {
-            let made = common::document(&mut DocDocument::create(name, width, height).unwrap()).unwrap().last_section.clone();
-            assert_eq!(made, letter, "{name}: {width} x {height}");
-        }
+        let made = common::document(&mut DocDocument::create(name, 612, 792).unwrap()).unwrap().last_section.clone();
+        assert_eq!(made, letter, "{name}: no size is Letter");
     }
 }
 
 #[test]
 fn a_page_no_document_can_have_is_refused_with_the_sides_one_may_have() {
-    for (width, height) in [(71, 300), (300, 1585), (50, 50), (1, 1), (0, 792)] {
+    for (width, height) in [(71, 300), (300, 1585), (64, 64), (1, 1), (0, 792)] {
         let refused = DocDocument::create("Untitled.docx", width, height).err().unwrap_or_default();
         assert!(refused.contains("72 to 1584") && refused.contains(&format!("{width} x {height}")), "{width} x {height}: {refused}");
     }

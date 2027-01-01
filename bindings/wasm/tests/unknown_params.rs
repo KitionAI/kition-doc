@@ -7,7 +7,7 @@ use kition_kit::KitDocument;
 use serde_json::json;
 
 fn document() -> DocDocument {
-    DocDocument::create("Document.docx", 64, 36).unwrap()
+    DocDocument::create("Document.docx", 0, 0).unwrap()
 }
 
 #[test]

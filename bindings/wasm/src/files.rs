@@ -151,7 +151,7 @@ mod tests {
         let target = dir.join("made.docx").to_string_lossy().into_owned();
         let notes = dir.join("notes.txt");
         std::fs::write(&notes, "Lent").unwrap_or_else(|error| panic!("{error}"));
-        let mut doc = crate::DocDocument::create("Untitled.docx", 64, 64).unwrap_or_else(|error| panic!("{error}"));
+        let mut doc = crate::DocDocument::create("Untitled.docx", 0, 0).unwrap_or_else(|error| panic!("{error}"));
         let agent = kition_doc_engine::Origin::agent("agent:test");
         assert!(doc.execute_as("file.saveAs", serde_json::json!({ "path": target }), &agent).is_err());
         assert!(!std::path::Path::new(&target).exists(), "the agent's save wrote nothing");
@@ -174,7 +174,7 @@ mod tests {
 
     #[test]
     fn every_file_parameter_is_declared() {
-        let doc = crate::DocDocument::create("Untitled.docx", 64, 64).unwrap_or_else(|error| panic!("{error}"));
+        let doc = crate::DocDocument::create("Untitled.docx", 0, 0).unwrap_or_else(|error| panic!("{error}"));
         let problems = kition_kit::files::check(&doc.commands(), FILES, NOT_FILES);
         assert!(problems.is_empty(), "{problems:#?}");
     }
@@ -183,7 +183,7 @@ mod tests {
     /// the document's; the host knows it by the schema.
     #[test]
     fn the_file_of_an_inserted_picture_is_declared() {
-        let doc = crate::DocDocument::create("Untitled.docx", 64, 64).unwrap_or_else(|error| panic!("{error}"));
+        let doc = crate::DocDocument::create("Untitled.docx", 0, 0).unwrap_or_else(|error| panic!("{error}"));
         for commands in [doc.commands(), doc.agent_commands()] {
             let insert = commands.iter().find(|command| command.id == "drawing.insert").and_then(|command| command.schema.as_ref());
             let path = insert.map(|schema| schema["picture"]["properties"]["path"].clone()).unwrap_or_default();

@@ -8,7 +8,7 @@ use kition_kit::KitDocument;
 use serde_json::{Value, json};
 
 fn document() -> DocDocument {
-    let mut doc = DocDocument::create("Document.docx", 64, 36).unwrap();
+    let mut doc = DocDocument::create("Document.docx", 0, 0).unwrap();
     doc.execute("text.insert", json!({ "text": "Hello world" })).unwrap();
     doc
 }

@@ -447,7 +447,7 @@ fn act(root: &Path, port: u16) -> Vec<String> {
 
     // Every command that names a file, with that parameter outside the workspace, every way the
     // agent reaches it, and climbing out of the workspace from its folder.
-    let commands = DocDocument::create("sweep.docx", 64, 64).unwrap().commands();
+    let commands = DocDocument::create("sweep.docx", 0, 0).unwrap().commands();
     for command in &commands {
         let Some(schema) = command.schema.as_ref().and_then(Value::as_object) else { continue };
         let files: Vec<(&String, &Value)> = schema.iter().filter(|(_, node)| node["type"] == "file").collect();

@@ -811,11 +811,10 @@ impl KitDocument for DocDocument {
     }
 
     /// A new, empty document on a page `width` × `height` points: Letter, Kition Doc's default, with no
-    /// size and for the documents a host or a tool makes for itself ([`blank::NO_SIZE`]). A person's
-    /// New document is [`DocDocument::create_blank`].
+    /// size (0 × 0). A person's New document is [`DocDocument::create_blank`].
     fn create(name: &str, width: u32, height: u32) -> Result<Self, String> {
         let mut document = kition_doc_engine::doc::Document::new();
-        if !blank::NO_SIZE.contains(&(width, height)) {
+        if (width, height) != (0, 0) {
             document.last_section = kition_doc_engine::cmd::page::new_page(width as f32, height as f32)?;
         }
         Ok(Self::new_document(name, document))

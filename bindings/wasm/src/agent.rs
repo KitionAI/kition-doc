@@ -893,7 +893,7 @@ mod tests {
     /// offered.
     #[test]
     fn every_withheld_command_names_a_kept_one() {
-        let doc = crate::DocDocument::create("Untitled.docx", 64, 64).unwrap_or_else(|error| panic!("{error}"));
+        let doc = crate::DocDocument::create("Untitled.docx", 0, 0).unwrap_or_else(|error| panic!("{error}"));
         let ids: Vec<String> = doc.commands().into_iter().map(|command| command.id).collect();
         assert!(!editor_only().is_empty(), "the manifest declares the editor's commands");
         for (command, instead) in editor_only() {
@@ -915,7 +915,7 @@ mod tests {
     /// is refused.
     #[test]
     fn every_engine_command_is_in_exactly_one_list() {
-        let doc = crate::DocDocument::create("Untitled.docx", 64, 64).unwrap_or_else(|error| panic!("{error}"));
+        let doc = crate::DocDocument::create("Untitled.docx", 0, 0).unwrap_or_else(|error| panic!("{error}"));
         let engine: std::collections::BTreeSet<String> = doc.session.borrow().registry.all().iter().map(|spec| spec.id.to_owned()).collect();
         let closed: std::collections::BTreeSet<&str> = editor_only().iter().map(|(id, _)| id.as_str()).collect();
         let mut wrong = Vec::new();
@@ -961,7 +961,7 @@ mod tests {
     }
 
     fn doc_with(texts: &[&str]) -> (crate::DocDocument, Vec<String>) {
-        let mut doc = crate::DocDocument::create("Untitled.docx", 64, 64).unwrap_or_else(|error| panic!("{error}"));
+        let mut doc = crate::DocDocument::create("Untitled.docx", 0, 0).unwrap_or_else(|error| panic!("{error}"));
         for (i, text) in texts.iter().enumerate() {
             if i > 0 {
                 doc.execute("text.newParagraph", json!({})).unwrap_or_else(|error| panic!("{error}"));

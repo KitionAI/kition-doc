@@ -175,7 +175,7 @@ fn main() {
     };
     let outcome = if path == "--commands" {
         // The command catalogue with each command's parameters, for writing samples.
-        Doc::create("commands.docx", 64, 64).and_then(|doc| serde_json::to_string_pretty(&doc.commands()).map_err(|error| error.to_string()))
+        Doc::create("commands.docx", 0, 0).and_then(|doc| serde_json::to_string_pretty(&doc.commands()).map_err(|error| error.to_string()))
     } else {
         std::fs::read(&path)
             .map_err(|error| format!("{path}: {error}"))
