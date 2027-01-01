@@ -5,7 +5,8 @@ intent: >-
   Envelopes, Labels, merged letters and a blank page made of an open document are an edit of whoever
   made them. They were nobody's: no Undo brought the letter back, every earlier step was gone from
   the history, and the file of a letter with a password was written without one. A list copied in
-  either document is pasted after Undo and Redo as what it is there.
+  either document is pasted after Undo and Redo as what it is there. A blank page is refused where
+  the document takes no edits.
 layer: gate
 dimension: data-safety
 tags: [mailings, agents]

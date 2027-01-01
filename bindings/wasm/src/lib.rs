@@ -1611,7 +1611,8 @@ impl DocDocument {
         let registry = self.session.borrow().registry.clone();
         if let Some(spec) = registry.by_shortcut_on(&Self::combo(mods, &name, true), self.platform) {
             // In Read Mode a key that edits does nothing (moving and selecting still go).
-            if spec.mutates && self.session.borrow().read_mode_refuses(spec.id) {
+            let edits = spec.mutates || self.session.borrow().blanks(spec.id);
+            if edits && self.session.borrow().read_mode_refuses(spec.id) {
                 return Ok(self.respond());
             }
             // The Bullets key is a switch, as the button is.

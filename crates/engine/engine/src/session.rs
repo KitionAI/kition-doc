@@ -1461,8 +1461,16 @@ impl Session {
     /// An agent's call (an origin other than a person) is never kept: Read Mode is the person's view.
     pub fn read_mode_refuses(&self, id: &str) -> bool {
         let person = self.origin.as_ref().is_none_or(|origin| origin.kind == kdm_model::kition_kit::kdm::OriginKind::Person);
-        let family = crate::cmd::family::family(id);
-        self.view.read_mode && person && !matches!(family, "view" | "file") && !is_comment_command(id) && !matches!(id, "edit.undo" | "edit.redo")
+        let reads = matches!(crate::cmd::family::family(id), "view" | "file") && !self.blanks(id);
+        self.view.read_mode && person && !reads && !is_comment_command(id) && !matches!(id, "edit.undo" | "edit.redo")
+    }
+
+    /// Whether `id` empties the document that is open: `file.new` where a host owns every file, and the
+    /// file stays the document's ([`Session::make_over`]). What keeps an edit from the document keeps
+    /// this one from it, though elsewhere it is no edit ([`CommandSpec::mutates`]) but leaves the
+    /// document for a new one.
+    pub fn blanks(&self, id: &str) -> bool {
+        id == "file.new" && self.host_files_only()
     }
 
     /// Whether the running command is a person's (their key, or a button of the editor), not an
@@ -1571,8 +1579,10 @@ impl Session {
         // A run that only moves the selection (Tab to the next cell) is no edit: no undo step.
         let moves_only = spec.only_moves(self, params);
         let mutates = spec.mutates && !moves_only;
+        let blanks = self.blanks(id);
+        let edits = mutates || blanks;
         // Open for commenting only: comments, and taking back one's own (rule M23).
-        if mutates && self.comment_only && !is_comment_command(id) && !matches!(id, "edit.undo" | "edit.redo") {
+        if edits && self.comment_only && !is_comment_command(id) && !matches!(id, "edit.undo" | "edit.redo") {
             return Err(CmdError::Disabled(format!("{id}: the document is open for commenting only")));
         }
         if mutates && self.comment_view && is_comment_command(id) {
@@ -1580,13 +1590,13 @@ impl Session {
             return Err(CmdError::Failed(format!("read-only: {id} changes comments, and this document is open to view only")));
         }
         // Read Mode: what the person does edits nothing (the bar says so).
-        if mutates && self.depth <= 1 && self.read_mode_refuses(id) {
+        if edits && self.depth <= 1 && self.read_mode_refuses(id) {
             return Err(CmdError::Disabled(format!("{id}: Read Mode is on; the document is open for reading")));
         }
         // Restrict Editing.
         let mut forms_guard = None;
-        if mutates && let Some(mode) = self.doc.settings.protection.clone() {
-            let allowed = id == "file.restrictEditing" || family == "file" || id == "edit.undo" || id == "edit.redo";
+        if edits && let Some(mode) = self.doc.settings.protection.clone() {
+            let allowed = id == "file.restrictEditing" || (family == "file" && !blanks) || id == "edit.undo" || id == "edit.redo";
             // The comment commands.
             let comment_ok = matches!(id, "comment.add" | "comment.reply" | "comment.edit" | "comment.delete" | "comment.resolve" | "comment.move");
             // Filling in forms: the fields' values, and typing, deleting, pasting and formatting
@@ -1600,6 +1610,11 @@ impl Session {
                 "forms" => return Err(CmdError::Disabled(format!("{id}: the document is restricted to filling in its fields"))),
                 "readOnly" if !allowed => return Err(CmdError::Disabled(format!("{id}: the document is protected (read only)"))),
                 "comments" if !allowed && !comment_ok => return Err(CmdError::Disabled(format!("{id}: only comments are allowed in this document"))),
+                "trackedChanges" if blanks => {
+                    return Err(CmdError::Disabled(format!(
+                        "{id}: only tracked changes are allowed in this document, and a blank one in its place is none"
+                    )));
+                }
                 "trackedChanges" => self.doc.settings.track_changes = true,
                 _ => {}
             }

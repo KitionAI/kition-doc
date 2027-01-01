@@ -7,6 +7,7 @@
 use kition_doc_engine::Origin;
 use kition_doc_kit::DocDocument;
 use kition_kit::KitDocument;
+use kition_kit::tools::{KitTools, ToolMods};
 use serde_json::{Value, json};
 
 const NAME: &str = "Letter.docx";
@@ -254,4 +255,53 @@ fn a_list_copied_in_what_was_undone_is_not_the_letters() {
     number(&mut doc, &["Chairs", "Tables"]);
     paste(&mut doc);
     assert_eq!(lines(&mut doc), ["A. Chairs", "A. Tables", "B. Box of plates"], "in another one made of it");
+}
+
+/// A blank page in the place of what a document says is refused where an edit is: it could be saved
+/// over the document.
+#[test]
+fn a_blank_page_does_not_replace_a_document_that_takes_no_edits() {
+    let file = letter();
+    let new = |doc: &mut DocDocument, key: bool| {
+        if key {
+            doc.key("n", ToolMods { command: true, ..ToolMods::default() }, 1.0).map(|_| ())
+        } else {
+            doc.execute("file.new", json!({})).map(|_| ())
+        }
+    };
+    let locks: [(&str, &str); 6] = [
+        ("readOnly", "protected (read only)"),
+        ("forms", "restricted to filling in its fields"),
+        ("comments", "only comments are allowed"),
+        ("trackedChanges", "only tracked changes are allowed"),
+        ("commenting", "open for commenting only"),
+        ("reading", "Read Mode is on"),
+    ];
+    for (lock, why) in locks {
+        let mut doc = DocDocument::open(NAME, &file).unwrap();
+        match lock {
+            "commenting" => doc.set_comment_only(true),
+            "reading" => drop(person(&mut doc, "view.readMode", json!({}))),
+            mode => drop(person(&mut doc, "file.restrictEditing", json!({ "mode": mode }))),
+        }
+        saved(&mut doc);
+        let was = holds(&mut doc);
+        let error = new(&mut doc, false).unwrap_err();
+        assert!(error.contains("file.new") && error.contains(why), "{lock}: {error}");
+        // The key does nothing in Read Mode, as the others that edit, and says so elsewhere.
+        assert_eq!(new(&mut doc, true).is_ok(), lock == "reading", "{lock}");
+        if lock != "reading" {
+            let error = doc.execute_as("file.new", json!({}), &Origin::agent("agent:test")).unwrap_err();
+            assert!(error.contains(why), "{lock}: {error}");
+        }
+        assert_eq!(holds(&mut doc), was, "{lock}");
+        assert!(!doc.dirty(), "{lock}: there is nothing to save over the file");
+        match lock {
+            "commenting" => doc.set_comment_only(false),
+            "reading" => drop(person(&mut doc, "view.printLayout", json!({}))),
+            _ => drop(person(&mut doc, "file.restrictEditing", json!({ "mode": "none" }))),
+        }
+        new(&mut doc, true).unwrap();
+        assert_eq!(lines(&mut doc), [""; 0], "{lock}: it is a blank page again once edits are taken");
+    }
 }
