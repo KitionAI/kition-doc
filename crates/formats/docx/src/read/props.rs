@@ -533,6 +533,25 @@ pub fn look(e: &El) -> TableLook {
     l
 }
 
+/// The bands the conditional formats stored with a table's rows and cells name (`w:cnfStyle` of
+/// `w:trPr` and `w:tcPr`): whether any row or cell is in a row band, and in a column band. `None`
+/// when no row or cell names a format at all.
+pub fn named_bands<'a>(rows: impl Iterator<Item = &'a El>) -> Option<(bool, bool)> {
+    let mut found = None;
+    for row in rows {
+        let cells = row.children("w:tc").filter_map(|cell| cell.child("w:tcPr"));
+        for named in row.child("w:trPr").into_iter().chain(cells).filter_map(|props| props.child("w:cnfStyle")) {
+            // One digit for each format, the bands' after those of the first and last row and column.
+            let digit = |at: usize| named.attr("w:val").and_then(|v| v.as_bytes().get(at)) == Some(&b'1');
+            let on = |name: &str, at: usize| named.attr(name).map_or(digit(at), |v| matches!(v, "1" | "true" | "on"));
+            let (rows, columns) = found.get_or_insert((false, false));
+            *columns |= on("w:oddVBand", 4) || on("w:evenVBand", 5);
+            *rows |= on("w:oddHBand", 6) || on("w:evenHBand", 7);
+        }
+    }
+    found
+}
+
 pub fn trpr(e: &El) -> RowProps {
     let mut r = RowProps::default();
     for k in e.els() {

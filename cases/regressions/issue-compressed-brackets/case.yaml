@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-compressed-brackets
+feature: doc.layout.punctuation-compression
+intent: >-
+  With punctuation compression closing and opening brackets give up half their width as commas and
+  full stops do, an opening one the half before it; question and quotation marks keep theirs.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_line_end_marks.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: full_width_marks_give_up_half_their_width_opening_ones_too }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

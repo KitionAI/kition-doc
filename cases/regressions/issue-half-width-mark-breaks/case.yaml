@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-half-width-mark-breaks
+feature: doc.layout.line-break-opportunities
+intent: >-
+  Beside an East Asian character a line may start at or after a half-width quotation mark, slash,
+  bar, plus or hyphen, only after an exclamation or question mark, and not beside a middle dot
+  between two names.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/kinsoku.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: half_width_marks_beside_east_asian_text_part_from_it }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

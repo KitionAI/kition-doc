@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-float-paragraph-spaces
+feature: doc.layout.float-position
+intent: >-
+  A line keeps clear of a wrapped object with the space before and after its paragraph, not with its
+  own height alone.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_reaching_floats.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_line_keeps_clear_of_an_object_with_the_spaces_of_its_paragraph }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

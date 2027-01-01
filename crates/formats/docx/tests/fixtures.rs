@@ -731,6 +731,49 @@ fn anchor_alignment_reference_areas_and_distances() {
 }
 
 #[test]
+fn a_table_that_names_its_formats_and_no_band_has_no_bands() {
+    let band = |kind: &str| {
+        format!(r#"<w:tblStylePr w:type="{kind}"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="DDEEFF"/></w:tcPr></w:tblStylePr>"#)
+    };
+    let styles = format!(
+        r#"<w:styles {W_NS}><w:style w:type="table" w:styleId="Bands"><w:name w:val="Bands"/>{}</w:style><w:style w:type="table" w:styleId="Plain"><w:name w:val="Plain"/>{}</w:style></w:styles>"#,
+        band("band1Horz"),
+        band("firstRow")
+    );
+    // Three rows, each with the conditional formats `named` gives it.
+    let banded = |style: &str, named: [&str; 3]| {
+        let rows: String = named.iter().map(|named| format!("<w:tr><w:trPr>{named}</w:trPr><w:tc><w:p/></w:tc></w:tr>")).collect();
+        let body = format!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="{style}"/><w:tblLook w:val="0420" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>{rows}</w:tbl>"#
+        );
+        let d = kition_doc_docx::read(&docx(&body, &[("rId1", "styles", "styles.xml")], &[("word/styles.xml", &styles)])).unwrap();
+        d.body.iter().find_map(|b| b.as_table().map(|t| (t.props.look.header_row, t.props.look.banded_rows))).unwrap()
+    };
+    let (first, odd, none) =
+        (r#"<w:cnfStyle w:val="100000000000"/>"#, r#"<w:cnfStyle w:val="000000100000" w:oddHBand="1"/>"#, r#"<w:cnfStyle w:val="000000000000"/>"#);
+    assert_eq!(banded("Bands", [first, "", ""]), (true, false), "the first row is named, no band is");
+    assert_eq!(banded("Bands", [first, none, none]), (true, false));
+    assert_eq!(banded("Bands", [first, odd, ""]), (true, true), "a band is named");
+    assert_eq!(banded("Bands", ["", "", ""]), (true, true), "nothing is named: the look decides");
+    assert_eq!(banded("Plain", [first, "", ""]), (true, true), "the style has no bands to leave out");
+}
+
+#[test]
+fn a_horizontal_offset_from_a_paragraph_or_line_counts_from_the_page() {
+    // Neither is an area a horizontal position has: such a file's offset is from the page's edge.
+    let anchor = |from: &str| {
+        format!(
+            r#"<w:p><w:r><w:drawing><wp:anchor behindDoc="0"><wp:positionH relativeFrom="{from}"><wp:posOffset>127000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="{from}"><wp:posOffset>63500</wp:posOffset></wp:positionV><wp:extent cx="127000" cy="127000"/><wp:wrapNone/><wp:docPr id="1" name="S"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:spPr><a:prstGeom prst="rect"/></wps:spPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>"#
+        )
+    };
+    for (from, vertical) in [("paragraph", Anchor::Paragraph), ("line", Anchor::Line)] {
+        let d = read_body(&anchor(from));
+        let Some(InlineObject::Shape { float, .. }) = paras(&d)[0].objects.first() else { panic!("{from}") };
+        assert_eq!((float.h_rel, float.x, float.v_rel, float.y), (Anchor::Page, 10.0, vertical, 5.0), "{from}");
+    }
+}
+
+#[test]
 fn documents_without_a_compatibility_mode_are_laid_out_in_the_legacy_mode() {
     assert_eq!(read_body("<w:p/>").settings.compat_mode, kition_doc_doc::LEGACY_COMPAT_MODE);
 }
@@ -1941,6 +1984,16 @@ fn a_vml_word_art_watermark_is_read_as_fitted_text_and_written_back() {
     edited.parts.get_mut(&story).unwrap().blocks = vec![kition_doc_doc::para_block(Paragraph::with_text("DRAFT & COPY", props.clone()))];
     let doc = package_part(&kition_doc_docx::write(&edited).unwrap(), "word/document.xml").unwrap();
     assert!(doc.contains(r#"string="DRAFT &amp; COPY""#) && !doc.contains("SAMPLE"), "{doc}");
+}
+
+#[test]
+fn a_see_through_text_colour_is_written_as_it_shows_on_the_page() {
+    // `w:color` has no opacity: half see-through #C0C0C0 is #E0E0E0 over white.
+    let mut d = Document::from_text("Half");
+    let color = Color { alpha: Some(0.5), ..Rgb(0xC0, 0xC0, 0xC0).into() };
+    d.body = vec![kition_doc_doc::para_block(Paragraph::with_text("Half", kition_doc_doc::CharProps { color: Some(color), ..Default::default() }))];
+    let doc = package_part(&kition_doc_docx::write(&d).unwrap(), "word/document.xml").unwrap();
+    assert!(doc.contains(r#"<w:color w:val="E0E0E0"/>"#), "{doc}");
 }
 
 #[test]

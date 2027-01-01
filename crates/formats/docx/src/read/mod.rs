@@ -5,7 +5,7 @@ mod chart_paint;
 mod chart_stored;
 mod diagram;
 mod dml;
-mod drawing_color;
+pub(crate) mod drawing_color;
 pub(crate) mod embed;
 pub(crate) mod math;
 pub(crate) mod props;

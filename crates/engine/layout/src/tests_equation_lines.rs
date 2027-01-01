@@ -71,6 +71,31 @@ fn a_missing_cambria_math_sets_a_lower_line_for_digits_and_signs() {
 }
 
 #[test]
+fn an_equation_of_normal_text_has_a_line_of_its_own_font() {
+    let normal = |text: &str, math: Option<&str>| {
+        let mut d = equation_of(text, 20.0, true);
+        let run =
+            |text: &str, nor: bool| MRun { text: text.into(), nor, font: Some("Times New Roman".into()), size: Some(20.0), ..Default::default() };
+        let Some(Block::Para(p)) = d.body.get_mut(0).map(Arc::make_mut) else { panic!() };
+        let Some(InlineObject::Equation { math: m, .. }) = p.object_at_mut(0) else { panic!() };
+        m.nodes = std::iter::once(MNode::Run(run(text, true))).chain(math.map(|t| MNode::Run(run(t, false)))).collect();
+        line(&d)
+    };
+    let face = kition_doc_fonts::word::resolve("Times New Roman", false, false).face;
+    let (a, d) = kition_doc_fonts::word::line_metrics(&face);
+    let em = 20.0 / face.upem;
+    let (ascent, descent) = normal("price", None);
+    assert!((f64::from(ascent) - a * em).abs() < 0.01 && (f64::from(descent) - d * em).abs() < 0.01, "{ascent} {descent}");
+    if !kition_doc_fonts::word::resolve("Cambria Math", false, false).substituted {
+        eprintln!("skipped: Cambria Math is installed");
+        return;
+    }
+    // With a mathematical letter it is a line of that, and the letters of normal text are none.
+    assert!((normal("price", Some("=x")).0 - 22.54).abs() < 0.01);
+    assert!((normal("price", Some("=1")).0 - 19.0).abs() < 0.01);
+}
+
+#[test]
 fn the_paragraph_text_size_does_not_raise_an_equation_line() {
     if !kition_doc_fonts::word::resolve("Cambria Math", false, false).substituted {
         eprintln!("skipped: Cambria Math is installed");

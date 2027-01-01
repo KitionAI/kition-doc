@@ -35,8 +35,10 @@ pub(crate) struct Letters<'a> {
     /// Turned one by one after this: drawn as text, in one colour.
     pub turned: bool,
     /// The box of the text that shares the look, on its line: what a gradient runs across and a
-    /// reflection is mirrored under.
+    /// shadow is scaled from.
     pub area: Rect,
+    /// Where the letters stand: the line a reflection is mirrored about.
+    pub baseline: f32,
     pub palette: &'a Palette,
 }
 
@@ -82,18 +84,17 @@ impl Letters<'_> {
 
     /// The effects behind the letters, added to `out`: their reflection, shadow and glow.
     pub fn draw_behind(&self, out: &mut Vec<Draw>) {
-        let Some(look) = self.look.filter(|look| look.shadow.is_some() || look.glow.is_some() || look.reflection.is_some()) else { return };
+        let size = if let Draw::Glyphs { size, .. } = &self.run { *size } else { return };
+        let Some(look) = self.look.filter(|look| has_effects(look)).map(|look| sized(look, size)) else { return };
         let Some(path) = self.path() else { return };
         let paint = self.paint();
         let rim = self.outline.map(|o| (o.stroke.resolve(self.palette), f64::from(o.width) / 2.0));
         if let Some(reflection) = &look.reflection {
             self.reflection(&path, &paint, rim, reflection, out);
         }
-        // The colours' own limits hold here as they do for shapes.
-        let effects = sanitized(&Effects { shadow: look.shadow.clone(), glow: look.glow.clone(), ..Default::default() });
         let solid = paint.color.is_some();
         let rim = rim.map_or(0.0, |r| r.1);
-        if let Some(s) = effects.shadow
+        if let Some(s) = look.shadow
             && let Some(color) = self.palette.resolve(&s.color)
         {
             let place = shadow_place(&s, self.area);
@@ -104,7 +105,7 @@ impl Letters<'_> {
             let steps = bands(-blur / 2.0, blur / 2.0, opacity(&s.color) * left);
             self.grown(&path, solid, rim, color, &steps, place, out);
         }
-        if let Some(g) = effects.glow
+        if let Some(g) = look.glow
             && let Some(color) = self.palette.resolve(&g.color)
         {
             self.grown(&path, solid, rim, color, &bands(0.0, g.size as f32, opacity(&g.color)), Affine::IDENTITY, out);
@@ -175,12 +176,10 @@ impl Letters<'_> {
         }
     }
 
-    /// The letters mirrored under their box, fading out away from it.
+    /// The letters mirrored about their baseline, fading out away from it.
     fn reflection(&self, path: &BezPath, paint: &Paint, rim: Option<(Rgb, f64)>, r: &Reflection, out: &mut Vec<Draw>) {
-        let area = rect(self.area);
-        let turn = r.angle.to_radians();
-        let moved = Affine::translate((r.distance * turn.cos(), r.distance * turn.sin()));
-        let place = moved * about(anchor(area, r.align), r.sx, r.sy, r.kx, r.ky);
+        let area = standing(rect(self.area), self.baseline);
+        let place = mirror(r, area);
         // From the edge next to the letters to the far one.
         let (near, far) = ((place * Point::new(area.x0, area.y1)).y, (place * Point::new(area.x0, area.y0)).y);
         let span = Rect::new(self.area.x, near.min(far) as f32, self.area.w, (far - near).abs() as f32);
@@ -299,6 +298,69 @@ fn about(at: Point, sx: f64, sy: f64, kx: f64, ky: f64) -> Affine {
     Affine::translate(at.to_vec2()) * Affine::new([sx, skew(ky), skew(kx), sy, 0.0, 0.0]) * Affine::translate(-at.to_vec2())
 }
 
+/// The part of the box `area` above the baseline of its letters.
+fn standing(area: kurbo::Rect, baseline: f32) -> kurbo::Rect {
+    kurbo::Rect::new(area.x0, area.y0, area.x1, f64::from(baseline).clamp(area.y0, area.y1))
+}
+
+/// Where letters standing in `area` are mirrored to.
+fn mirror(r: &Reflection, area: kurbo::Rect) -> Affine {
+    let turn = r.angle.to_radians();
+    Affine::translate((r.distance * turn.cos(), r.distance * turn.sin())) * about(anchor(area, r.align), r.sx, r.sy, r.kx, r.ky)
+}
+
+fn has_effects(look: &TextLook) -> bool {
+    look.shadow.is_some() || look.glow.is_some() || look.reflection.is_some()
+}
+
+/// The effects `look` gives letters of `size` points. Shadows and glows are as large as they are
+/// given at 72 points and smaller for smaller letters, though less so than the letters are (a shadow
+/// of 20-point letters is 0.41 as large, a glow three quarters of that); a reflection's distance and
+/// blur go with the size. Half points don't count.
+fn sized(look: &TextLook, size: f32) -> Effects {
+    let size = f64::from(size).floor().clamp(1.0, 1638.0);
+    let cast = (size / 72.0).powf(0.695);
+    // The colours' own limits hold here as they do for shapes.
+    let mut effects =
+        sanitized(&Effects { shadow: look.shadow.clone(), glow: look.glow.clone(), reflection: look.reflection.clone(), ..Default::default() });
+    if let Some(shadow) = &mut effects.shadow {
+        (shadow.distance, shadow.blur) = (shadow.distance * cast, shadow.blur * cast);
+    }
+    if let Some(glow) = &mut effects.glow {
+        glow.size *= cast * 0.75;
+    }
+    if let Some(reflection) = &mut effects.reflection {
+        (reflection.distance, reflection.blur) = (reflection.distance * size * 0.058, reflection.blur * size * 0.058);
+    }
+    effects
+}
+
+/// How far the effects behind letters of `size` points reach above and below their line's text,
+/// `ascent` above its baseline and `descent` below: room the line has for them.
+pub(crate) fn effect_room(look: &TextLook, size: f32, ascent: f32, descent: f32) -> (f32, f32) {
+    if !has_effects(look) {
+        return (0.0, 0.0);
+    }
+    let effects = sized(look, size);
+    let (top, bottom) = (-f64::from(ascent), f64::from(descent));
+    let (mut above, mut below) = (top, bottom);
+    if let Some(shadow) = &effects.shadow {
+        let cast = shadow_place(shadow, Rect::new(0.0, -ascent, 0.0, ascent + descent));
+        let (from, to) = ((cast * Point::new(0.0, top)).y, (cast * Point::new(0.0, bottom)).y);
+        (above, below) = (above.min(from.min(to) - shadow.blur), below.max(from.max(to) + shadow.blur));
+    }
+    if let Some(glow) = &effects.glow {
+        (above, below) = (above.min(top - glow.size), below.max(bottom + glow.size));
+    }
+    if let Some(reflection) = &effects.reflection {
+        let area = kurbo::Rect::new(0.0, top, 0.0, 0.0);
+        let end = (mirror(reflection, area) * Point::new(0.0, top * reflection.end_pos.clamp(0.0, 1.0))).y;
+        below = below.max(end + reflection.blur / 4.0);
+    }
+    let room = |far: f64| if far.is_finite() { far.clamp(0.0, 1584.0) as f32 } else { 0.0 };
+    (room(top - above), room(below - bottom))
+}
+
 /// Where a shadow falls: scaled and skewed from its side or corner of the letters' box, and cast.
 fn shadow_place(s: &Shadow, area: Rect) -> Affine {
     let (dx, dy) = kition_doc_doc::effects::shadow_offset(s);
@@ -398,6 +460,50 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn a_line_has_room_for_the_effects_of_its_letters() {
+        // Letters of 18 points, 16.8 above their baseline and 3.84 below it: a shadow's measures
+        // count 0.382 there, a glow's 0.286, and a reflection's distance 1.044.
+        let room = |effect: &str| {
+            let look = TextLook::read(effect).expect(effect);
+            effect_room(&look, 18.0, 16.8, 3.84)
+        };
+        let red = r#"<w14:srgbClr w14:val="FF0000"/>"#;
+        let shadow = |rest: &str| room(&format!("<w14:shadow {rest}>{red}</w14:shadow>"));
+        let mirror = |rest: &str| {
+            room(&format!(
+                r#"<w14:reflection w14:stA="50000" w14:stPos="0" w14:endA="0" w14:dir="5400000" w14:sx="100000" w14:kx="0" w14:ky="0" w14:algn="bl" {rest}/>"#
+            ))
+        };
+        let near = |room: (f32, f32), above: f32, below: f32| {
+            assert!((room.0 - above).abs() < 0.1 && (room.1 - below).abs() < 0.1, "{room:?}: {above}, {below}")
+        };
+        // Eight points down and four of blur, up, and to the right.
+        near(shadow(r#"w14:blurRad="50800" w14:dist="101600" w14:dir="5400000" w14:sx="100000" w14:sy="100000""#), 0.0, 4.58);
+        near(shadow(r#"w14:blurRad="50800" w14:dist="101600" w14:dir="16200000" w14:sx="100000" w14:sy="100000""#), 4.58, 0.0);
+        near(shadow(r#"w14:blurRad="0" w14:dist="101600" w14:dir="0" w14:sx="100000" w14:sy="100000""#), 0.0, 0.0);
+        // Cast forward from the line's foot, half as tall.
+        near(shadow(r#"w14:blurRad="0" w14:dist="0" w14:dir="0" w14:sx="100000" w14:sy="-50000" w14:algn="bl""#), 0.0, 10.32);
+        near(room(&format!(r#"<w14:glow w14:rad="63500">{red}</w14:glow>"#)), 1.43, 1.43);
+        // The part of the letters that shows, mirrored about their baseline, and four points of distance.
+        near(mirror(r#"w14:blurRad="0" w14:endPos="85000" w14:dist="0" w14:sy="-100000""#), 0.0, 10.44);
+        near(mirror(r#"w14:blurRad="0" w14:endPos="50000" w14:dist="50800" w14:sy="-100000""#), 0.0, 8.74);
+        near(mirror(r#"w14:blurRad="0" w14:endPos="20000" w14:dist="0" w14:sy="-100000""#), 0.0, 0.0);
+
+        // The line of such letters is that much taller, above its baseline or below.
+        let line = |effects: Option<&str>| {
+            let props = CharProps { text_effects: effects.map(Into::into), size: Some(40.0), ..Default::default() };
+            let mut d = Document::new();
+            d.styles.default_para.line_spacing = Some(kition_doc_doc::props::LineSpacing::Multiple(1.0));
+            d.body = vec![para_block(Paragraph::with_text("HI", props))];
+            let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+            let Some(crate::Placed::Lines { para, .. }) = l.pages[0].items.first() else { panic!("a line") };
+            (para.lines[0].baseline - para.lines[0].top, para.lines[0].height)
+        };
+        let (plain, glowing) = (line(None), line(Some(&format!(r#"<w14:glow w14:rad="127000">{red}</w14:glow>"#))));
+        assert!((glowing.0 - plain.0 - 4.98).abs() < 0.05 && (glowing.1 - plain.1 - 9.97).abs() < 0.05, "{plain:?} {glowing:?}");
+    }
+
     fn the_wider_a_shadow_is_blurred_the_fainter_it_is() {
         // How dark the shadow is where all its paths lie on each other.
         let darkest = |blur: u32| {

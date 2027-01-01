@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-no-hanging-in-frames
+feature: doc.layout.punctuation-compression
+intent: >-
+  No mark hangs past the edge of a table cell or a text box: it starts the next line with the
+  character before it.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_line_end_marks.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: no_mark_hangs_in_a_table_cell_or_a_text_box }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

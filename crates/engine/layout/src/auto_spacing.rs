@@ -18,15 +18,15 @@ fn region(c: char, east_asian_slot: bool) -> Option<Region> {
     if matches!(c as u32, 0xff10..=0xff19 | 0xff21..=0xff3a | 0xff41..=0xff5a) {
         return None;
     }
-    // Numeric symbols such as enclosed digits and Roman numerals follow their resolved
-    // East Asian font slot, rather than gaining a gap as an ordinary digit run.
-    if c.is_numeric() && east_asian_slot {
-        return Some(Region::EastAsian);
+    // Numeric symbols such as enclosed digits, Roman numerals and fractions are no digits of a
+    // number: they gain no gap beside ideographs, and in the East Asian font slot they are as those.
+    if c.is_numeric() && !c.is_ascii_digit() {
+        return east_asian_slot.then_some(Region::EastAsian);
     }
     match c.script() {
         Script::Han | Script::Hiragana | Script::Katakana | Script::Hangul | Script::Bopomofo if c.is_alphabetic() => Some(Region::EastAsian),
         Script::Latin if c.is_alphabetic() => Some(Region::Latin),
-        _ if c.is_numeric() => Some(Region::Number),
+        _ if c.is_ascii_digit() => Some(Region::Number),
         _ => None,
     }
 }

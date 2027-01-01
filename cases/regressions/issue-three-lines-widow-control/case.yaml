@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-three-lines-widow-control
+feature: doc.layout.paragraph-spacing
+intent: >-
+  Under widow control, a paragraph of three lines with room for two of them goes on whole: neither
+  one line on the next page nor one left here is allowed.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_keep_chain.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: keep_three_lines_together_under_widow_control }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-quotation-mark-width
+feature: doc.layout.font-substitution
+intent: >-
+  Quotation marks of a Chinese font that is missing keep that font's widths where they are set in
+  the Latin font slot.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_font_slots.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: quotation_marks_in_a_missing_chinese_font_keep_its_widths }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

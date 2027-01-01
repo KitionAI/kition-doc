@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-kept-table-rows
+feature: doc.layout.table-position
+intent: >-
+  Table rows kept with the next one (the first paragraph of their first cell is) go to the page of
+  the row they are kept with, the last row to that of the paragraph after the table, and a heading
+  kept with the table goes with them. Rows kept together that are taller than a page start at the
+  top of one and flow.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_kept_rows.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: kept_rows_ }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

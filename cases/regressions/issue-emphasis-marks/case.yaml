@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-emphasis-marks
+feature: doc.layout.emphasis-marks
+intent: >-
+  East Asian emphasis marks are drawn: a dot below each character, or a comma or a circle above it,
+  in equations too, and the line has room for them; on a line grid the marks of text of the usual
+  size add to its rows.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_emphasis.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: tests_emphasis }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

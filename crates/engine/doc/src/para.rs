@@ -327,9 +327,11 @@ impl WrapPolygon {
         self.points.get(..usize::from(self.len)).unwrap_or(&[])
     }
 
-    /// Whether it covers the whole frame (the polygon of a wrap nobody edited).
+    /// Whether it covers the whole frame (the polygon of a wrap nobody edited): it goes through the
+    /// frame's four corners and nothing else.
     pub fn is_frame(&self) -> bool {
-        self.points().iter().all(|[x, y]| (*x == 0.0 || *x == 1.0) && (*y == 0.0 || *y == 1.0))
+        let corners = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+        self.points().iter().all(|point| corners.contains(point)) && corners.iter().all(|corner| self.points().contains(corner))
     }
 
     /// The left and right edges of the outline between heights `v0` and `v1` (shares of the

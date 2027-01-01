@@ -284,6 +284,13 @@ pub fn color_val(c: &Color) -> String {
 /// theme colour with other transforms is written as its value alone.
 pub fn color_attrs(c: Option<&Color>, kept: Option<&ColorKept>, val_name: &'static str, names: [&'static str; 3]) -> Vec<(&'static str, String)> {
     let Some(c) = c else { return vec![(val_name, "auto".to_string())] };
+    // The attribute has no opacity: a see-through colour is written as it shows on a white page.
+    let see_through = kition_doc_doc::effects::opacity(c);
+    if see_through < 1.0
+        && let Some(rgb) = PALETTE.with(|p| p.borrow().resolve(c))
+    {
+        return vec![(val_name, crate::read::drawing_color::over_white(rgb, f64::from(see_through)).hex())];
+    }
     let val = PALETTE.with(|p| ColorKept::val(kept, c, &p.borrow())).unwrap_or_else(|| "auto".to_string());
     let mut a = vec![(val_name, val)];
     if let ColorBase::Theme(slot) = c.base

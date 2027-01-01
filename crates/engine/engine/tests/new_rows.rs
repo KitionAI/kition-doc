@@ -94,6 +94,22 @@ fn a_row_above_and_a_column_look_as_the_one_they_go_beside() {
 }
 
 #[test]
+fn a_new_column_leaves_every_cell_the_width_of_its_columns() {
+    for command in ["table.insertColumnRight", "table.insertColumnLeft"] {
+        let mut s = session();
+        at(&mut s, 1, 0);
+        let before: f32 = table(&s).grid.iter().sum();
+        s.run(command, &json!({})).unwrap();
+        let table = table(&s);
+        assert!(table.grid.len() == 3 && (table.grid.iter().sum::<f32>() - before).abs() < 0.01, "{command}: {:?}", table.grid);
+        for row in &table.rows {
+            let widths: Vec<f32> = row.cells.iter().map(|cell| cell.props.width.unwrap()).collect();
+            assert!(widths.iter().zip(&table.grid).all(|(width, column)| (width - column).abs() < 0.01), "{command}: {widths:?} on {:?}", table.grid);
+        }
+    }
+}
+
+#[test]
 fn words_that_do_not_fit_the_row_are_refused_and_nothing_is_added() {
     let mut s = session();
     at(&mut s, 1, 0);

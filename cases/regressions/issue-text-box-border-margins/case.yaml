@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-text-box-border-margins
+feature: doc.layout.float-position
+intent: >-
+  The margins of a text box are from the inner edge of its border, which stands half inside the box,
+  drawn or not; a box as high as its text has room for the border too.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_box_margins.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: tests_box_margins }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

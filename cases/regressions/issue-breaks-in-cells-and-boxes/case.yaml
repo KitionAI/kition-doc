@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-breaks-in-cells-and-boxes
+feature: doc.layout.table-position
+intent: >-
+  A page or column break in a table cell is no break and takes no room; in a text box it ends the
+  line. Neither starts a page.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_held_breaks.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: tests_held_breaks }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

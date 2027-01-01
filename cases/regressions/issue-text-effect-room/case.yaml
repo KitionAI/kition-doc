@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-text-effect-room
+feature: doc.layout.text-outline
+intent: >-
+  A line is taller by the room the shadow, glow or reflection of its letters takes above and below
+  them; these are drawn in proportion to the size of the letters, a reflection from their baseline.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/letters.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_line_has_room_for_the_effects_of_its_letters }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

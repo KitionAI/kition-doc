@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-new-column-widths
+feature: doc.tables.edit
+intent: >-
+  A column added to a table leaves every cell with the width of the columns it covers, so the table
+  is laid out as its grid says.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/new_rows.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: new_rows, filter: a_new_column_leaves_every_cell_the_width_of_its_columns }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

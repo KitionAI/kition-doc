@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-horizontal-paragraph-offset
+feature: doc.layout.float-position
+intent: >-
+  A horizontal position a file gives from the paragraph or the line counts from the page's left
+  edge.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/formats/docx/tests/fixtures.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, test: fixtures, filter: a_horizontal_offset_from_a_paragraph_or_line_counts_from_the_page }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

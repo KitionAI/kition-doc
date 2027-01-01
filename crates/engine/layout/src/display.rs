@@ -3,11 +3,13 @@
 use kition_doc_doc::Palette;
 use kition_doc_doc::color::Color;
 use kition_doc_doc::drawing::{DrawingKind, Effects, Fill, Geom, InkStroke, Line};
+use kition_doc_doc::effects::opacity;
 use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign};
 use kition_doc_doc::outline::{shaded, shaded_gradient, with_ends};
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{Border, BorderStyle, Rgb, TabLeader, TextDirection, Underline};
 use kition_doc_doc::section::SectionStart;
+use kition_doc_doc::text_look::EmphasisMark;
 use kition_doc_doc::{Block, Document, Path, StoryRef};
 use kition_doc_fonts::{BezPath, FaceRef};
 use kition_doc_geom::{Rect, Spin};
@@ -614,7 +616,7 @@ impl Together<'_> {
     pub fn draw(&self, doc: &Document, opts: &DisplayOptions, alpha: f32, out: &mut Vec<Draw>) {
         let Some((it, inside)) = self.items.split_first() else { return };
         match it {
-            Placed::Warp { rect, warp, spin, .. } => {
+            Placed::Warp { rect, warp, spin, lines, .. } => {
                 let mut flat = Vec::new();
                 let opts = DisplayOptions { letters: LetterLook::Bent, ..opts.clone() };
                 for (it, background) in inside.iter().zip(self.backgrounds.iter().skip(1)) {
@@ -624,7 +626,13 @@ impl Together<'_> {
                     Geom::Preset { adjust, .. } => adjust.iter().map(|(k, v)| (k.clone(), *v)).collect(),
                     Geom::Custom { .. } => Vec::new(),
                 };
-                spun(*spin, *rect, warp_draws(&flat, *rect, warp.preset_name().unwrap_or(""), &adjust), out);
+                // Plain art text is as wide as its longest line, the sides of its letters with it.
+                let preset = warp.preset_name().unwrap_or("");
+                let across = (preset == "textPlain")
+                    .then_some(inside)
+                    .and_then(|inside| inside.iter().filter_map(line_ends).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))));
+                let room = Room { across, lines: *lines && preset == "textPlain" };
+                spun(*spin, *rect, warp_draws(&flat, *rect, preset, &adjust, room), out);
             }
             Placed::Flat { .. } => {
                 let mut drawn = Vec::new();
@@ -669,10 +677,47 @@ fn glyphs_only(draws: Vec<Draw>) -> Vec<Draw> {
         .collect()
 }
 
+/// Where the text of the lines `it` places starts and ends across the page.
+fn line_ends(it: &Placed) -> Option<(f64, f64)> {
+    let Placed::Lines { para, l0, l1, x, .. } = it else { return None };
+    let lines = para.lines.get(*l0..*l1)?.iter().filter(|line| line.c1 > line.c0);
+    lines
+        .map(|line| (line.xs.first().copied().unwrap_or(line.left), line.end_x()))
+        .map(|(start, end)| (f64::from(*x + start.min(end)), f64::from(*x + start.max(end))))
+        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+}
+
+/// What of its text besides the letters' ink art text stretches over its box.
+#[derive(Clone, Copy, Default)]
+struct Room {
+    /// Where its lines start and end: their letters keep the space at their sides.
+    across: Option<(f64, f64)>,
+    /// The room its lines have above and below their letters.
+    lines: bool,
+}
+
+/// How much of the room between its letters and its font's ascender a line of art text keeps.
+const ROOM_ABOVE: f64 = 0.25;
+
+/// The top and bottom of the lines of `flat` whose letters are in `ink`.
+fn line_room(flat: &[Draw], ink: kurbo::Rect) -> (f64, f64) {
+    let (mut top, mut bottom) = (ink.y0, ink.y1);
+    for draw in flat {
+        let Draw::Glyphs { face, size, glyphs, .. } = draw else { continue };
+        let (up, down) = kition_doc_fonts::word::design_metrics(face.get());
+        let k = f64::from(*size) / face.upem.max(1.0);
+        for (_, _, y) in glyphs.iter().filter(|(_, _, y)| y.is_finite()) {
+            top = top.min(f64::from(*y) - up * k);
+            bottom = bottom.max(f64::from(*y) + down * k);
+        }
+    }
+    (ink.y0 - (ink.y0 - top) * ROOM_ABOVE, bottom)
+}
+
 /// Art text (KitDrawing 1.3 DR26): the glyphs of `flat` (a text box's text as laid out) as
-/// outlines filling `rect`, bent by `preset` at its `adjust` values with the warp geometry Kition's kits share.
-/// Underlines, highlights and other marks are left out.
-pub fn warp_draws(flat: &[Draw], rect: Rect, preset: &str, adjust: &[(String, f64)]) -> Vec<Draw> {
+/// outlines filling `rect` with the `room` they keep, bent by `preset` at its `adjust` values with the
+/// warp geometry Kition's kits share. Underlines, highlights and other marks are left out.
+fn warp_draws(flat: &[Draw], rect: Rect, preset: &str, adjust: &[(String, f64)], room: Room) -> Vec<Draw> {
     // Each run's letters with how they are painted: filled in the text's colour, or (letters with
     // a look of their own, already drawn as paths) as they are.
     let runs: Vec<(Draw, Vec<BezPath>)> = flat
@@ -685,7 +730,13 @@ pub fn warp_draws(flat: &[Draw], rect: Rect, preset: &str, adjust: &[(String, f6
         })
         .collect();
     let ink = runs.iter().flat_map(|(_, ps)| ps).map(kurbo::Shape::bounding_box).reduce(|a, b| a.union(b));
-    let Some(ink) = ink.filter(|b| b.width() > 0.0 && b.height() > 0.0) else { return Vec::new() };
+    let Some(mut ink) = ink.filter(|b| b.width() > 0.0 && b.height() > 0.0) else { return Vec::new() };
+    if let Some((from, to)) = room.across.filter(|(from, to)| to > from) {
+        (ink.x0, ink.x1) = (from, to);
+    }
+    if room.lines {
+        (ink.y0, ink.y1) = line_room(flat, ink);
+    }
     let (w, h) = (f64::from(rect.w).max(1.0), f64::from(rect.h).max(1.0));
     // The ink fills the box, then bends with it.
     let fit = kurbo::Affine::scale_non_uniform(w / ink.width(), h / ink.height()) * kurbo::Affine::translate(-ink.origin().to_vec2());
@@ -1016,7 +1067,7 @@ fn lines(
                     horizontal_scale: st.width_scale,
                     glyphs: glyphs.iter().map(|g| (g.gid, gx + g.dx, base - st.shift - st.row_shift - g.dy)).collect(),
                     color: text_color(&pal, &st.rc.color, pal.opt(st.rc.shading.as_ref()).or(st.rc.highlight).or(background)),
-                    alpha,
+                    alpha: alpha * opacity(&st.rc.color),
                     synth_bold: st.synth_bold,
                     synth_italic: st.synth_italic,
                     text: lab
@@ -1042,10 +1093,27 @@ fn lines(
                 horizontal_scale: st.width_scale,
                 glyphs: vec![(gid, hx, base - st.shift - st.row_shift)],
                 color: text_color(&pal, &st.rc.color, pal.opt(st.rc.shading.as_ref()).or(st.rc.highlight).or(background)),
-                alpha,
+                alpha: alpha * opacity(&st.rc.color),
                 synth_bold: st.synth_bold,
                 synth_italic: st.synth_italic,
                 text: "-".into(),
+                link: None,
+                ranges: Vec::new(),
+            });
+        }
+        // The brackets around two lines in one.
+        for (style, c, gid, left) in crate::two_lines::brackets(pl, line) {
+            let Some(st) = pl.styles.get(style as usize) else { continue };
+            out.push(Draw::Glyphs {
+                face: st.face,
+                size: st.size,
+                horizontal_scale: st.width_scale,
+                glyphs: vec![(gid, x + left, base - st.shift)],
+                color: text_color(&pal, &st.rc.color, pal.opt(st.rc.shading.as_ref()).or(st.rc.highlight).or(background)),
+                alpha: alpha * opacity(&st.rc.color),
+                synth_bold: st.synth_bold,
+                synth_italic: st.synth_italic,
+                text: c.into(),
                 link: None,
                 ranges: Vec::new(),
             });
@@ -1064,6 +1132,8 @@ fn lines(
             let mut glyphs = Vec::new();
             let mut text = String::new();
             let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+            // The middles of the characters with an emphasis mark.
+            let mut marked: Vec<(f32, f32)> = Vec::new();
             let run_start = k;
             // An equation's underline and strikethrough follow its own text, apart from the text beside it.
             let lined = st.rc.underline != Underline::None || st.rc.strike || st.rc.double_strike;
@@ -1096,6 +1166,15 @@ fn lines(
                     }
                     let b = text.len();
                     let cg = pl.glyphs.get(c.g0 as usize..c.g1 as usize).unwrap_or(&[]);
+                    if st.rc.emphasis.is_some() && c.kind == ClKind::Text {
+                        // A field's result is one cluster of many characters.
+                        let many = shown.is_some() && cg.len() > 1;
+                        let advance =
+                            |g: &crate::para::Glyph| st.face.advance(g.gid) as f32 * st.size / st.face.upem.max(1.0) as f32 * st.width_scale;
+                        let middles =
+                            cg.iter().take(if many { cg.len() } else { 1 }).map(|g| if many { g.dx + advance(g) / 2.0 } else { c.adv / 2.0 });
+                        marked.extend(middles.map(|middle| (cx + middle, base - st.shift - st.row_shift)));
+                    }
                     if let Some(shown) = shown
                         && cg.len() > 1
                     {
@@ -1151,6 +1230,8 @@ fn lines(
                 (None, Some(r)) => m.delete_color.unwrap_or_else(|| author(r)),
                 _ => text_color(&pal, &rc.color, pal.opt(rc.shading.as_ref()).or(rc.highlight).or(background)),
             };
+            // Its letters are as see-through as its colour; an author's colour covers.
+            let ink = if ins.is_none() && del.is_none() { alpha * opacity(&rc.color) } else { alpha };
             let ins_mark = ins.map(|_| m.insert_mark);
             let del_mark = del.map(|_| m.delete_mark);
             if del_mark == Some(DeleteMark::Caret) {
@@ -1195,7 +1276,7 @@ fn lines(
                     horizontal_scale: st.width_scale,
                     glyphs,
                     color,
-                    alpha,
+                    alpha: ink,
                     synth_bold: st.synth_bold || ins_mark == Some(InsertMark::Bold),
                     synth_italic: st.synth_italic || ins_mark == Some(InsertMark::Italic),
                     text,
@@ -1205,12 +1286,13 @@ fn lines(
                 let letters = Letters {
                     run,
                     color,
-                    alpha,
+                    alpha: ink,
                     look: rc.look.as_deref().filter(|_| ins.is_none() && del.is_none()),
                     outline: rc.text_outline,
                     ink: rc.text_blur,
                     turned: opts.letters == LetterLook::Turned || set_across.is_some(),
                     area: look_area(pl, line, run_start, x, base),
+                    baseline: base - st.shift - st.row_shift,
                     palette: &pal,
                 };
                 if opts.letters == LetterLook::All && set_across.is_none() {
@@ -1224,6 +1306,9 @@ fn lines(
                         out.extend(drawn.into_iter().map(|run| across_line(run, x + line.cl_left(run_start).unwrap_or(0.0), along(r.clone()))));
                     }
                     None => letters.draw(out),
+                }
+                if let Some(mark) = rc.emphasis {
+                    crate::emphasis::draw(mark, st.size, &marked, color, ink, out);
                 }
             }
             // Decorations across the run (underline skips trailing spaces of the line). Right-to-left
@@ -1360,7 +1445,7 @@ fn lines(
                 horizontal_scale: st.width_scale,
                 glyphs,
                 color: text_color(&pal, &st.rc.color, pal.opt(st.rc.shading.as_ref()).or(st.rc.highlight).or(background)),
-                alpha,
+                alpha: alpha * opacity(&st.rc.color),
                 synth_bold: false,
                 synth_italic: false,
                 text,
@@ -1378,7 +1463,9 @@ fn lines(
             }
             let cx = x + line.cl_left(k).unwrap_or(0.0);
             let obj = para.and_then(|p| p.objects.get(oi));
-            let rect = inline_rect(obj, cx, base, c.adv, c.obj_h);
+            let style = pl.styles.get(c.style as usize);
+            let rect = inline_rect(obj, cx, base - style.map_or(0.0, |st| st.shift), c.adv, c.obj_h);
+            let base = base - style.map_or(0.0, |st| st.align);
             let spin = obj.and_then(InlineObject::frame).map(|(_, _, f)| f.spin()).unwrap_or_default();
             match obj {
                 Some(o @ (InlineObject::Image { .. } | InlineObject::Shape { .. } | InlineObject::Group { .. })) => {
@@ -1392,6 +1479,9 @@ fn lines(
                 Some(InlineObject::Equation { .. }) => {
                     if let Some((_, ml)) = pl.maths.iter().find(|(k, _)| *k == oi) {
                         equation(&ml.items, cx, base, alpha, opts.placeholders, out);
+                        if let Some(mark) = pl.styles.get(c.style as usize).and_then(|st| st.rc.emphasis) {
+                            equation_marks(&ml.items, mark, cx, base, alpha, out);
+                        }
                     }
                 }
                 Some(InlineObject::Field { .. }) => {
@@ -1586,6 +1676,19 @@ fn equation(items: &[MItem], x: f32, base: f32, alpha: f32, screen: bool, out: &
                 }
             }
         }
+    }
+}
+
+/// The emphasis marks by the characters of an equation drawn by [`equation`], its brackets left out.
+fn equation_marks(items: &[MItem], mark: EmphasisMark, x: f32, base: f32, alpha: f32, out: &mut Vec<Draw>) {
+    for it in items {
+        let MItem::Glyphs { face, size, color, glyphs, text, .. } = it else { continue };
+        if text.chars().all(|c| "()[]{}|‖⟨⟩⌊⌋⌈⌉".contains(c)) {
+            continue;
+        }
+        let half = |gid: u32| face.advance(gid) as f32 * size / face.upem.max(1.0) as f32 / 2.0;
+        let places: Vec<(f32, f32)> = glyphs.iter().map(|(gid, gx, gy)| (x + gx + half(*gid), base - gy)).collect();
+        crate::emphasis::draw(mark, *size, &places, (*color).into(), alpha, out);
     }
 }
 

@@ -69,3 +69,48 @@ fn font_hint_private_symbol_codes_keep_the_explicit_symbol_font() {
         assert_eq!(para.styles[para.clusters[0].style as usize].rc.font, family);
     }
 }
+
+#[test]
+fn math_font_text_keeps_its_line_height_for_the_signs_of_formulas() {
+    // Cambria Math missing: its text stands 0.95 em above the baseline and 0.222 em below, the signs
+    // of formulas too, whatever face draws them here.
+    if !kition_doc_fonts::word::stands_for_math_text("Cambria Math") {
+        return;
+    }
+    let mut doc = Document::from_text("x\u{2211}\u{2264}\u{2011}y");
+    doc.styles.default_chr.font = Some("Cambria Math".into());
+    doc.styles.default_chr.size = Some(20.0);
+    let layout = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+    let Placed::Lines { para, .. } = &layout.pages[0].items[0] else { panic!() };
+    assert_eq!(para.clusters.len(), 5);
+    for cluster in &para.clusters {
+        let style = &para.styles[cluster.style as usize];
+        assert!(
+            (style.ascent - 19.0).abs() < 0.01 && (style.descent - 4.44).abs() < 0.01,
+            "{}: {} {}",
+            style.face.family,
+            style.ascent,
+            style.descent
+        );
+    }
+}
+
+#[test]
+fn quotation_marks_in_a_missing_chinese_font_keep_its_widths() {
+    // A family that is missing here sets its text in a stand-in whose quotation marks are narrower.
+    // They take the widths the family has for them, in the Latin slot too: a full-width one in a
+    // Song, 0.355 em for a double and 0.221 em for a single mark in DengXian.
+    for (family, widths) in [("SimSun", [1.0; 4]), ("DengXian", [0.355, 0.355, 0.221, 0.221])] {
+        if !kition_doc_fonts::word::resolve(family, false, false).substituted {
+            continue;
+        }
+        let mut doc = Document::from_text("“”‘’");
+        doc.styles.default_chr.font = Some(family.into());
+        doc.styles.default_chr.font_ea = Some(family.into());
+        doc.styles.default_chr.size = Some(20.0);
+        let layout = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+        let Placed::Lines { para, .. } = &layout.pages[0].items[0] else { panic!() };
+        let advances: Vec<f32> = para.clusters.iter().map(|cluster| cluster.adv).collect();
+        assert!(advances.len() == 4 && advances.iter().zip(widths).all(|(adv, width)| (adv - width * 20.0).abs() < 0.01), "{family}: {advances:?}");
+    }
+}

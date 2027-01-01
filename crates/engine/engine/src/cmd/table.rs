@@ -254,7 +254,7 @@ fn autofit(s: &mut Session, v: &Value) -> CmdResult {
 pub(crate) fn sync_cell_widths(t: &mut Table) {
     let grid = t.grid.clone();
     for row in &mut t.rows {
-        let mut g = 0usize;
+        let mut g = row.props.columns_before;
         for c in &mut row.cells {
             let span = c.span();
             let w: f32 = grid.get(g..g.saturating_add(span).min(grid.len())).unwrap_or(&[]).iter().sum();
@@ -797,6 +797,7 @@ fn col(s: &mut Session, right: bool) -> CmdResult {
     if before > 0.0 {
         let k = before / total;
         t.grid.iter_mut().for_each(|w| *w *= k);
+        sync_cell_widths(t);
     }
     fix_caret(s, &tp, r, if right { c + 1 } else { c })
 }

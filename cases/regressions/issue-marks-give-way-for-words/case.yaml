@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-marks-give-way-for-words
+feature: doc.layout.punctuation-compression
+intent: >-
+  The full-width marks of a line give up their blank halves for the rest of a word that starts
+  inside the edge and the closing mark after it; a word whose first letter is past the edge goes to
+  the next line. For a character a line may start with they give up half the width of the character
+  before it at most, the automatic gap after that one counted with it, and after a space all they
+  have. The automatic gaps of the line give way with them for a mark that hangs.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_line_end_marks.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: marks_give_up_their_room_for_the_rest_of_a_word_that_starts_on_the_line }
+  - cargo-test: { package: kition-doc-layout, filter: after_a_space_marks_give_up_all_they_have }
+  - cargo-test: { package: kition-doc-layout, filter: automatic_gaps_give_way_for_a_mark_that_hangs }
+  - cargo-test: { package: kition-doc-layout, filter: the_automatic_gap_after_a_character_counts_with_it }
+  - cargo-test: { package: kition-doc-layout, filter: marks_bring_back_half_the_character_before_the_one_that_does_not_fit }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-equation-of-normal-text
+feature: doc.equations.edit
+intent: >-
+  An equation of normal text only, such as a word between two formulas, has a line of its own font, and
+  the letters of normal text do not make the line of digits and signs beside them that of mathematical letters.
+layer: gate
+source: { kind: synthetic, from: crates/engine/layout/src/tests_equation_lines.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: an_equation_of_normal_text_has_a_line_of_its_own_font }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

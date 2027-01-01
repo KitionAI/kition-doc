@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-kept-paragraph-beside-object
+feature: doc.layout.float-position
+intent: >-
+  A paragraph whose lines are kept together next to a floating object has all of them beside it or
+  none: it starts with the object, or with its first line beside it, and when it is taller than what
+  is left it goes below the object as a whole. Objects of the paragraphs after it count, and so does the
+  space after it.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_reaching_floats.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_paragraph_kept_together_has_all_its_lines_beside_an_object_or_none }
+  - cargo-test: { package: kition-doc-layout, filter: a_paragraph_kept_together_moves_for_an_object_of_a_later_one_too }
+  - cargo-test: { package: kition-doc-layout, filter: a_paragraph_kept_together_moves_for_an_object_its_space_after_reaches }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

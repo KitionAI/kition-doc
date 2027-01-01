@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-table-column-widths
+feature: doc.layout.table-position
+intent: >-
+  The columns of a table that is not fixed are as wide as their cells ask for, whatever its grid
+  says, and never narrower than their longest word; a column nobody asks a width for is as wide as
+  its widest line. A table with a width of its own widens its open columns, or all of them in
+  proportion, and narrows them by what each has to spare; a cell kept to one line keeps its width. A
+  fixed table keeps its grid.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_table_columns.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: tests_table_columns }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

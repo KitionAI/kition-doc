@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-art-text-room
+feature: doc.drawing.vml-art-text
+intent: >-
+  Plain art text fills its box with the blank sides of its letters, and a VML text path with the
+  room of its lines above and below them unless it is trimmed.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_see_through_text.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: _keeps_the_ }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

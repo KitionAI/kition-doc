@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-cell-holds-floats
+feature: doc.layout.table-position
+intent: >-
+  A table cell grows to hold a floating object its text goes around, and not one in front of its
+  text.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_reaching_floats.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_table_cell_grows_to_hold_an_object_its_text_goes_around }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

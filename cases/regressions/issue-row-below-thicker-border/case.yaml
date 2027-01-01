@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-row-below-thicker-border
+feature: doc.layout.table-position
+intent: >-
+  A table row's text starts below the thicker of the two borders it adjoins, its own top one and the
+  bottom one of the row above; a border of several lines takes the room of all of them, however
+  wide; and a cell's text starts beside the half of a thick side border that stands in the cell.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_cell_borders.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: tests_cell_borders }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

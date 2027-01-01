@@ -1479,7 +1479,7 @@ pub struct ParaProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snap_to_grid: Option<bool>,
     /// `w:textAlignment`: how characters of different heights line up on a line (`top`, `center`,
-    /// `baseline`, `bottom` or `auto`). Kept for round trip.
+    /// `baseline`, `bottom` or `auto`, by their baselines as well).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_alignment: Option<String>,
     /// The `.docx` value beside `shading` that the colour does not give back ([`ColorKept`]).

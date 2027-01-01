@@ -20,6 +20,20 @@
 - A picture somebody puts in a .kdoc with the editor while an agent has the file open stays: the agent's next save goes on
   naming it. It put the reference to an empty file in its place, and nobody found the picture again. The same goes for
   every picture and Quick Part whose bytes are not at hand when a changed file is read again or copied from.
+- Word documents are laid out closer to how their authors see them:
+  - The columns of a table that is not fixed are as wide as its cells ask for and its longest words need. A row's text starts
+    below the thicker of the borders around it, rows kept together and rows of a set height stay whole, and a cell grows to
+    hold the objects its text goes around.
+  - Full-width punctuation closes up before a mark hangs past the end of a line, for opening marks and for the rest of a
+    word too. Closing marks hang in body text, headers and notes, and stay inside table cells and text boxes.
+  - Text keeps clear of floating objects with the spaces of its paragraph, follows their outlines, and objects above their
+    paragraph are placed one after another. A paragraph kept together is beside an object as a whole.
+  - Lines of pictures, equations and letters with a shadow or a glow are as high as what they hold, and text of different
+    sizes lines up by its tops, middles or bottoms where the paragraph says so.
+  - Emphasis marks are drawn: a dot, a comma or a circle by each character.
+  - Two lines in one have their brackets, art text and watermarks keep the room around their letters, and watermarks over
+    each other are both seen.
+  - The tints, shades and hues of theme and style colours are mixed by the amount of light.
 - Envelopes, Labels, merged letters (Finish & Merge) and a new blank page made of an open document are one step of whoever
   made them, in a document the host saves: Undo brings the letter back, and the steps before it can still be undone. They
   used to clear the history, and Undo did nothing. An envelope of a document with a password is saved with that password.

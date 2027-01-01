@@ -16,6 +16,42 @@ pub struct CombinedGroup {
     pub split: usize,
     /// Horizontal position and visible advance of every source cluster, relative to the group.
     pub positions: Vec<(f32, f32)>,
+    /// The brackets around both rows.
+    pub brackets: Option<Brackets>,
+}
+
+/// The brackets around two lines in one (`w:combineBrackets`): characters of the run's East Asian
+/// font at the run's own size, on the baseline of the text around them.
+#[derive(Clone, Copy, Debug)]
+pub struct Brackets {
+    pub style: u16,
+    /// Each bracket's character, glyph and advance.
+    pub open: (char, u32, f32),
+    pub close: (char, u32, f32),
+}
+
+/// A run's setting and the brackets it names, in the run's font.
+pub(crate) type CombinedRun = (Range<usize>, EastAsianLayout, Option<Brackets>);
+
+/// The characters of a kind of bracket.
+pub(crate) fn bracket_characters(kind: Option<CombineBrackets>) -> Option<[char; 2]> {
+    match kind? {
+        CombineBrackets::None => None,
+        CombineBrackets::Round => Some(['(', ')']),
+        CombineBrackets::Square => Some(['[', ']']),
+        CombineBrackets::Angle => Some(['<', '>']),
+        CombineBrackets::Curly => Some(['{', '}']),
+    }
+}
+
+/// The brackets of a line's groups: their style, character, glyph and x in the line.
+pub(crate) fn brackets<'a>(paragraph: &'a ParaLayout, line: &'a Line) -> impl Iterator<Item = (u16, char, u32, f32)> + 'a {
+    groups_on_line(paragraph, line).iter().filter(|g| g.clusters.start >= line.c0 && g.clusters.end <= line.c1).flat_map(|group| {
+        let left = line.xs.get(group.clusters.start - line.c0).copied();
+        let right = line.xs.get(group.clusters.end - line.c0).copied();
+        let pair = group.brackets.zip(left.zip(right));
+        pair.into_iter().flat_map(|(b, (left, right))| [(b.style, b.open.0, b.open.1, left), (b.style, b.close.0, b.close.1, right - b.close.2)])
+    })
 }
 
 fn group_at(paragraph: &ParaLayout, k: usize) -> Option<&CombinedGroup> {
@@ -34,7 +70,7 @@ pub(crate) fn has_group(paragraph: &ParaLayout, line: &Line) -> bool {
 }
 
 pub(crate) fn apply(
-    runs: &[(Range<usize>, EastAsianLayout)],
+    runs: &[CombinedRun],
     paragraph: &ResolvedPara,
     styles: &mut Vec<StyleRun>,
     glyphs: &mut [Glyph],
@@ -42,22 +78,19 @@ pub(crate) fn apply(
     groups: &mut Groups,
     text: &str,
 ) -> Vec<CombinedGroup> {
-    let mut ranges: Vec<(Range<usize>, EastAsianLayout)> = Vec::new();
-    for (range, settings) in runs {
-        if settings.combine != Some(true)
-            || settings.vertical == Some(true)
-            || !matches!(settings.combine_brackets, None | Some(CombineBrackets::None))
-        {
+    let mut ranges: Vec<CombinedRun> = Vec::new();
+    for (range, settings, brackets) in runs {
+        if settings.combine != Some(true) || settings.vertical == Some(true) {
             continue;
         }
         match ranges.last_mut() {
-            Some((last, previous)) if last.end == range.start && settings.id.is_some() && previous.id == settings.id => last.end = range.end,
-            _ => ranges.push((range.clone(), *settings)),
+            Some((last, previous, _)) if last.end == range.start && settings.id.is_some() && previous.id == settings.id => last.end = range.end,
+            _ => ranges.push((range.clone(), *settings, *brackets)),
         }
     }
     let count = clusters.len();
     let mut out = Vec::new();
-    for (range, _) in ranges {
+    for (range, _, brackets) in ranges {
         if text
             .get(range.clone())
             .is_none_or(|text| text.chars().any(|c| matches!(c, '\t' | '\n' | '\u{000c}' | '\u{000e}' | kition_doc_doc::para::OBJ)))
@@ -79,8 +112,10 @@ pub(crate) fn apply(
         };
         let upper: f32 = members.iter().take(split).map(|c| c.adv * 0.5).sum();
         let lower: f32 = members.iter().skip(split).map(|c| c.adv * 0.5).sum();
-        let width = upper.max(lower);
-        if !width.is_finite() || width <= 0.0 {
+        let inner = upper.max(lower);
+        let (open, close) = brackets.map_or((0.0, 0.0), |b| (b.open.2, b.close.2));
+        let width = open + inner + close;
+        if !width.is_finite() || inner <= 0.0 {
             continue;
         }
         let (ascent, descent) = members
@@ -113,11 +148,11 @@ pub(crate) fn apply(
             continue;
         }
         let mut positions = Vec::with_capacity(members.len());
-        let mut x = (width - upper) * 0.5;
+        let mut x = open + (inner - upper) * 0.5;
         for (offset, c) in members.iter_mut().enumerate() {
             let row = usize::from(offset >= split);
             if offset == split {
-                x = (width - lower) * 0.5;
+                x = open + (inner - lower) * 0.5;
             }
             let advance = c.adv * 0.5;
             positions.push((x, advance));
@@ -133,7 +168,7 @@ pub(crate) fn apply(
                 g.dy *= 0.5;
             }
         }
-        out.push(CombinedGroup { clusters: first..end, split: first + split, positions });
+        out.push(CombinedGroup { clusters: first..end, split: first + split, positions, brackets });
     }
     out
 }

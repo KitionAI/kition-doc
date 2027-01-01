@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-compress-then-hang
+feature: doc.layout.punctuation-compression
+intent: >-
+  A line that punctuation compression can fit ends at the edge; otherwise the text before its last
+  mark does, and the mark hangs whole.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_line_end_marks.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: marks_give_up_their_room_before_one_hangs }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

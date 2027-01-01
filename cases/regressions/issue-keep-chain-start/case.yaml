@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-keep-chain-start
+feature: doc.layout.paragraph-spacing
+intent: >-
+  Paragraphs each kept with the next are moved to a new page only where they start: a chain longer
+  than a page flows from there and is not moved again further down. A paragraph that breaks
+  between its lines at the page's end is with both its neighbours, and a paragraph kept together
+  that is longer than a page starts on a new one.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_keep_chain.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: keep_chain_is_decided_where_it_starts }
+  - cargo-test: { package: kition-doc-layout, filter: keep_chain_ends_at_a_paragraph_that_breaks_between_its_lines }
+  - cargo-test: { package: kition-doc-layout, filter: keep_lines_taller_than_a_page_starts_on_a_fresh_page }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

@@ -186,3 +186,28 @@ fn two_lines_group_moves_intact_after_prefix_and_keeps_distribution_internal_wid
     let distributed = document(&run("HHHHHHHH", attrs, ""), r#"<w:jc w:val="distribute"/>"#);
     assert_eq!(glyphs(&plain, &measure(&plain)), glyphs(&distributed, &measure(&distributed)));
 }
+
+#[test]
+fn two_lines_brackets_stand_full_size_around_both_rows() {
+    let group = |brackets: &str| run("HHHHHHHH", &format!(r#"w:id="2" w:combine="1" w:combineBrackets="{brackets}""#), "");
+    let doc = |brackets: &str| document(&(run("H", "", "") + &group(brackets) + &run("H", "", "")), "");
+    let plain = doc("none");
+    let (bare, width) = (measure(&plain), |result: &layout::DocLayout| paragraph(result).lines[0].end_x());
+    for brackets in ["round", "square", "angle", "curly"] {
+        let doc = doc(brackets);
+        let result = measure(&doc);
+        let ink = glyphs(&doc, &result);
+        // Two more characters, as large as the text beside them and on its baseline.
+        let full: Vec<_> = ink.iter().filter(|g| (g.0 - 12.0).abs() < 0.001).collect();
+        assert_eq!((ink.len(), full.len()), (12, 4), "{brackets}");
+        assert!(full.iter().all(|g| (g.2 - full[0].2).abs() < 0.001), "{brackets}: {full:?}");
+        // One before the two rows and one after them, and the line no taller for them.
+        let rows: Vec<_> = ink.iter().filter(|g| (g.0 - 6.0).abs() < 0.001).collect();
+        let (first, last) = (rows.iter().map(|g| g.1).fold(f32::MAX, f32::min), rows.iter().map(|g| g.1).fold(0.0, f32::max));
+        let mut xs: Vec<f32> = full.iter().map(|g| g.1).collect();
+        xs.sort_by(f32::total_cmp);
+        assert!(xs[1] < first && xs[2] > last && xs[2] < xs[3], "{brackets}: {xs:?} around {first}..{last}");
+        assert!(width(&result) > width(&bare) + 2.0, "{brackets} take no room");
+        assert!((paragraph(&result).lines[0].height - paragraph(&bare).lines[0].height).abs() < 0.001, "{brackets}");
+    }
+}

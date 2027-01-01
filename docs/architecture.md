@@ -212,7 +212,7 @@ footers and the package's properties. What it does not make is kept as the file 
   the text, block, table row or section it belongs to (`WrapperKind`; `crates/formats/docx/src/marks.rs`),
   so an edit elsewhere never loses it: a legacy form field's and an add-in's field data, a phonetic
   guide over its text, a hyperlink's tip and target frame, the address of a linked picture, the mark
-  of a tracked row or cell, a section's note options. Emphasis marks and other run properties the
+  of a tracked row or cell, a section's note options. Emphasis marks (drawn from there) and other run properties the
   model has no member for stay with the run's `text_effects`. The ranges some people may edit, other
   files' content (`w:altChunk`) and drawings Kition Doc cannot show stand as opaque objects where
   they stood, with the parts they use. Embedded fonts and the settings' note options are kept with the

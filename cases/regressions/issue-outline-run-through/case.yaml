@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-outline-run-through
+feature: doc.layout.float-position
+intent: >-
+  Text that runs through an object's outline passes one that starts and ends inside the height of a
+  line, and a line does not start exactly where the outline does. An outline of three of the frame's
+  corners is a triangle, not the whole frame.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_outlines.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: tests_outlines }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

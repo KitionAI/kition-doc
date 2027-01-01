@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-second-hanging-mark
+feature: doc.layout.punctuation-compression
+intent: >-
+  No more than one mark of a line hangs past the edge: two that would go to the next line with the
+  character before them, or the second alone where the paragraph lets a mark start a line.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_line_end_marks.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: no_more_than_one_mark_of_a_line_hangs }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

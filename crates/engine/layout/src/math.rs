@@ -8,7 +8,7 @@ use kition_doc_fonts::math::glyph_bounds;
 use kition_doc_fonts::{FaceRef, FontDb};
 use kition_office_core::math::layout::{self, Base, MathFonts, Shaped, TextFace};
 use kition_office_core::math::table::MathTable;
-use kition_office_core::math::{Math, MathProps};
+use kition_office_core::math::{MNode, Math, MathProps};
 use std::sync::Arc;
 
 /// A laid-out equation, in Doc's faces.
@@ -109,15 +109,41 @@ pub fn text_size(math: &MathLayout) -> Option<f32> {
         .reduce(f32::max)
 }
 
-/// Whether the equation sets any letter (not only digits, operators and other signs).
-pub fn has_letters(math: &MathLayout) -> bool {
-    math.items.iter().any(|item| matches!(item, MItem::Glyphs { text, .. } if text.chars().any(char::is_alphabetic)))
+/// Whether an equation of text only has any letter in its mathematical text (not only digits,
+/// operators and other signs). The letters of normal text are its own font's. An equation known
+/// only by its linear form has the letters it sets.
+pub fn has_letters(math: &Math, laid: &MathLayout) -> bool {
+    let letters = |text: &str| text.chars().any(char::is_alphabetic);
+    if math.nodes.is_empty() {
+        return laid.items.iter().any(|item| matches!(item, MItem::Glyphs { text, .. } if letters(text)));
+    }
+    math.nodes.iter().any(|node| matches!(node, MNode::Run(run) if !run.nor && letters(&run.text)))
+}
+
+/// Whether the equation is normal text only, with no mathematical text and no structure.
+pub fn is_normal_text(math: &Math) -> bool {
+    !math.nodes.is_empty() && math.nodes.iter().all(|node| matches!(node, MNode::Run(run) if run.nor || run.text.is_empty()))
+}
+
+/// The ascent and descent, in points, of a line of the equation's text in the fonts that set it,
+/// with its box.
+pub fn text_line(math: &MathLayout) -> (f32, f32) {
+    let lines = math.items.iter().filter_map(|item| match item {
+        MItem::Glyphs { size, face, glyphs, .. } if !glyphs.is_empty() => {
+            let face = face.get();
+            let (ascent, descent) = kition_doc_fonts::word::line_metrics(face);
+            let em = f64::from(*size) / face.upem.max(1.0);
+            Some(((ascent * em) as f32, (descent * em) as f32))
+        }
+        _ => None,
+    });
+    lines.fold((math.ascent, math.descent), |(a, d), (up, down)| (a.max(up), d.max(down)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kition_office_core::math::{MNode, MRun, MScr, math_alnum};
+    use kition_office_core::math::{MRun, MScr, math_alnum};
 
     fn rc() -> ResolvedChar {
         kition_doc_doc::styles::StyleSheet::default().resolve_char(None, &Default::default())

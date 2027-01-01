@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-unnamed-table-bands
+feature: doc.tables.edit
+intent: >-
+  A table whose rows or cells name the formats of their table style that apply to them, and no band
+  among them, is drawn without bands, whatever its look says; a table that names none follows its
+  look.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/formats/docx/tests/fixtures.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, test: fixtures, filter: a_table_that_names_its_formats_and_no_band_has_no_bands }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

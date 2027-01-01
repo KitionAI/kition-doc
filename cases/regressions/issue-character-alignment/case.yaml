@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-character-alignment
+feature: doc.layout.paragraph-spacing
+intent: >-
+  A paragraph's text alignment lines up letters of different sizes and the pictures beside them by
+  their tops, their middles or their bottoms instead of their baselines.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_picture_lines.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: characters_line_up_by_their_tops_middles_or_bottoms }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

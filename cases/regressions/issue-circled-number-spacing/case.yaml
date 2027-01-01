@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-circled-number-spacing
+feature: doc.layout.east-asian-spacing
+intent: >-
+  Automatic spacing separates Chinese text from digits, not from circled and parenthesized numbers,
+  Roman numerals, fractions or superscript digits, in the Latin font slot as in the East Asian one.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_auto_spacing.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: automatic_east_asian_spacing_is_for_digits_not_for_numeric_symbols }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

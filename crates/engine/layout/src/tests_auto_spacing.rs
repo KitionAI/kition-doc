@@ -99,3 +99,23 @@ fn automatic_east_asian_spacing_respects_the_font_slot_of_numeric_symbols() {
     let text = format!("1{HAN}");
     assert!((width(&measured(&text, true)) - width(&measured(&text, false)) - 5.0).abs() < 0.01);
 }
+
+#[test]
+fn automatic_east_asian_spacing_is_for_digits_not_for_numeric_symbols() {
+    // In the Latin font slot too: a circled number before a heading's text stands right beside it.
+    let width_of = |text: &str, enabled: bool| {
+        let mut doc = Document::from_text(text);
+        doc.styles.default_chr.size = Some(20.0);
+        let props = &mut doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props;
+        (props.auto_space_dn, props.auto_space_de) = (Some(enabled), Some(enabled));
+        let result = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+        let Placed::Lines { para, .. } = &result.pages[0].items[0] else { panic!() };
+        width(para)
+    };
+    for (symbol, gap) in [('\u{2460}', 0.0), ('\u{2474}', 0.0), ('\u{2160}', 0.0), ('\u{bd}', 0.0), ('\u{b2}', 0.0), ('7', 5.0)] {
+        for text in [format!("{symbol}{HAN}"), format!("{HAN}{symbol}")] {
+            let added = width_of(&text, true) - width_of(&text, false);
+            assert!((added - gap).abs() < 0.01, "{text}: {added}, not {gap}");
+        }
+    }
+}

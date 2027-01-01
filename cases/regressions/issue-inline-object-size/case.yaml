@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-inline-object-size
+feature: doc.layout.paragraph-spacing
+intent: >-
+  A picture or shape in the text keeps its size in a column or a table cell narrower than it.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_picture_lines.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_picture_in_the_text_keeps_its_size_however_little_room_it_has }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

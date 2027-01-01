@@ -79,6 +79,9 @@ pub struct ResolvedChar {
     /// The fill, shadow, glow and reflection the run's text effects give its letters.
     #[serde(skip)]
     pub look: Option<std::sync::Arc<crate::text_look::TextLook>>,
+    /// The emphasis mark by each of its characters.
+    #[serde(skip)]
+    pub emphasis: Option<crate::text_look::EmphasisMark>,
     /// The size from which the run's text is kerned, points; 0: not at any size.
     #[serde(skip)]
     pub kern: f32,
@@ -133,6 +136,7 @@ impl ResolvedChar {
             text_outline: c.text_outline.or_else(|| look.as_ref()?.outline),
             text_blur: c.text_blur.unwrap_or_else(|| look.as_ref().is_some_and(|look| look.blur)),
             look,
+            emphasis: c.text_effects.as_deref().and_then(crate::text_look::EmphasisMark::read),
             kern: c.kern.unwrap_or(0.0).max(0.0),
         }
     }
@@ -233,6 +237,31 @@ pub struct ResolvedPara {
     /// not reported.
     #[serde(skip, default = "on")]
     pub adjust_right_ind: bool,
+    /// How the text and pictures of different heights on a line line up; not reported.
+    #[serde(skip)]
+    pub text_alignment: TextAlignment,
+}
+
+/// What the text and pictures of different heights on a line line up by
+/// ([`ParaProps::text_alignment`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextAlignment {
+    #[default]
+    Baseline,
+    Top,
+    Center,
+    Bottom,
+}
+
+impl TextAlignment {
+    fn named(name: Option<&str>) -> TextAlignment {
+        match name {
+            Some("top") => TextAlignment::Top,
+            Some("center") => TextAlignment::Center,
+            Some("bottom") => TextAlignment::Bottom,
+            _ => TextAlignment::Baseline,
+        }
+    }
 }
 
 fn on() -> bool {
@@ -298,6 +327,7 @@ impl ResolvedPara {
             auto_space_de: p.auto_space_de.unwrap_or(true),
             auto_space_dn: p.auto_space_dn.unwrap_or(true),
             adjust_right_ind: p.adjust_right_ind.unwrap_or(true),
+            text_alignment: TextAlignment::named(p.text_alignment.as_deref()),
         }
     }
 }

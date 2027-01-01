@@ -94,6 +94,46 @@ fn keep_chain_does_not_make_a_blank_page_for_leading_spacing() {
     assert_eq!(pages(&doc)[0], 0);
 }
 
+#[test]
+fn keep_chain_is_decided_where_it_starts() {
+    // A chain longer than a page starts at the top of one and then flows: its paragraphs are not
+    // moved again further down, where what is left of the chain no longer fits.
+    let mut doc = fixture("Filler\nOne\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight\nNine\nTen", 40.0);
+    for index in 1..=9 {
+        doc.para_mut(StoryRef::Body, &Path::top(index)).unwrap().props.keep_next = Some(true);
+    }
+    assert_eq!(pages(&doc), vec![0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2]);
+}
+
+#[test]
+fn keep_chain_ends_at_a_paragraph_that_breaks_between_its_lines() {
+    // The long paragraph, kept with the one after it, begins below the heading and breaks at the
+    // page's end: both paragraphs are with their neighbours, and nothing moves.
+    let mut doc = fixture("Filler\nHeading\nFirst\u{000b}Second\u{000b}Third\u{000b}Fourth\nLast", 60.0);
+    for index in 1..=2 {
+        doc.para_mut(StoryRef::Body, &Path::top(index)).unwrap().props.keep_next = Some(true);
+    }
+    assert_eq!(pages(&doc), vec![0, 0, 0, 1]);
+}
+
+#[test]
+fn keep_lines_taller_than_a_page_starts_on_a_fresh_page() {
+    let mut doc = fixture("Filler\n1\u{000b}2\u{000b}3\u{000b}4\u{000b}5\u{000b}6\u{000b}7\u{000b}8", 40.0);
+    assert_eq!(pages(&doc), vec![0, 0]);
+    doc.para_mut(StoryRef::Body, &Path::top(1)).unwrap().props.keep_lines = Some(true);
+    assert_eq!(pages(&doc), vec![0, 1]);
+}
+
+#[test]
+fn keep_three_lines_together_under_widow_control() {
+    // Two of three lines fit: one line would stand alone on the next page, and taking a second
+    // along leaves one alone here. All three go on.
+    let mut doc = fixture("Filler\nFirst\u{000b}Second\u{000b}Third", 80.0);
+    assert_eq!(pages(&doc), vec![0, 0]);
+    doc.para_mut(StoryRef::Body, &Path::top(1)).unwrap().props.widow_control = Some(true);
+    assert_eq!(pages(&doc), vec![0, 1]);
+}
+
 /// Twenty headings kept with the paragraph after them, on pages that hold about three pairs.
 fn headed(pairs: usize) -> Document {
     let text: Vec<String> = (0..pairs).flat_map(|i| [format!("Heading {i}"), format!("Body {i} with a few words on its line")]).collect();

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-set-row-height-break
+feature: doc.layout.table-position
+intent: >-
+  A row with a height set for it breaks across pages only where that height fits on the first of
+  them; with less room it goes on whole.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_kept_rows.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_row_with_a_set_height_breaks_only_where_that_height_fits }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-turned-float-alignment
+feature: doc.layout.float-position
+intent: >-
+  An aligned object turned onto its side is aligned by the frame it stands in, its width and height
+  exchanged.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_reaching_floats.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: an_object_on_its_side_is_aligned_by_the_frame_it_stands_in }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

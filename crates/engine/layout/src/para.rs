@@ -7,7 +7,7 @@ use std::sync::Arc;
 use kition_doc_doc::numbering::{Level, LevelSuffix};
 use kition_doc_doc::para::{COLUMN_BREAK, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, SOFT_HYPHEN};
 use kition_doc_doc::props::{Align, AlignLast, CharProps, JustifyBy, LineSpacing, ParaProps, TabAlign, TabLeader, TabStop};
-use kition_doc_doc::resolve::{ResolvedChar, ResolvedPara};
+use kition_doc_doc::resolve::{ResolvedChar, ResolvedPara, TextAlignment};
 use kition_doc_doc::section::CharGrid;
 use kition_doc_doc::{Document, Paragraph, Run};
 use kition_doc_fonts::FaceRef;
@@ -29,8 +29,15 @@ pub struct StyleRun {
     /// Line ascent/descent at this size, points.
     pub ascent: f32,
     pub descent: f32,
-    /// Baseline shift (superscript etc.), points, positive up.
+    /// The room the letters' shadow, glow or reflection and their emphasis marks take above and below
+    /// that, points.
+    pub effects: (f32, f32),
+    /// Baseline shift (superscript etc.), points, positive up, with `align`.
     pub shift: f32,
+    /// How far its text stands above the baseline of a line whose text is not lined up by its
+    /// baselines (`ResolvedPara::text_alignment`): that line's baseline is the edge, or the middle,
+    /// its text is lined up by. 0 in any other line.
+    pub align: f32,
     /// Sub-row baseline displacement for combined text, excluded from logical line metrics.
     pub row_shift: f32,
 }
@@ -269,6 +276,8 @@ pub struct ParaLayout {
     pub label: Option<Label>,
     /// Sum of line heights (without space before/after).
     pub height: f32,
+    /// The lines from this one on keep clear of floating objects with the space after the paragraph.
+    pub closing: usize,
     pub text_len: usize,
     /// Paragraph contains fields whose text depends on the page.
     pub has_page_fields: bool,
@@ -358,6 +367,8 @@ pub struct ParaEnv<'a> {
     pub upright: Upright,
     /// Kerned text sets neighbouring full-width marks closer ([`Document::kerns_punctuation`]).
     pub kern_marks: bool,
+    /// What holds the text.
+    pub held: Held,
     /// The lines from this one on run this wide: a paragraph continuing in a column of another
     /// width.
     pub widen: Option<(usize, f32)>,
@@ -376,6 +387,19 @@ pub enum Upright {
     None,
 }
 
+/// What holds the text being laid out. In a cell or a box no mark hangs past the edge, and breaks to
+/// another page or column do not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Held {
+    /// The columns of a page, a header, a footer or a note.
+    #[default]
+    Page,
+    /// A text box.
+    Box,
+    /// A table cell.
+    Cell,
+}
+
 /// An area text wraps around.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Exclusion {
@@ -384,10 +408,28 @@ pub struct Exclusion {
     pub left: f32,
     pub right: f32,
     pub clear: Clear,
+    /// The paragraph's space above its first line, which keeps clear of the area with the line.
+    pub above: f32,
+    /// Whether the paragraph's space after keeps clear of it too, with its last line (not where the
+    /// next paragraph closes up to it).
+    pub spaced: bool,
+}
+
+impl Exclusion {
+    /// The area as the first line of its paragraph meets it, `first`, and the last one with the
+    /// space `after` the paragraph. An outline is followed by the lines alone.
+    pub(crate) fn met_by(&self, first: bool, after: Option<f32>) -> Exclusion {
+        if self.clear.is_outline() {
+            return *self;
+        }
+        let below = after.filter(|after| self.spaced && after.is_finite()).map_or(0.0, |after| after.max(0.0));
+        let above = if first { self.above.max(0.0) } else { 0.0 };
+        Exclusion { top: self.top - below, bottom: self.bottom + above, ..*self }
+    }
 }
 
 /// How text keeps clear of a wrap area.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Clear {
     /// Beside it on either side (square wrapping): every line it meets.
     #[default]
@@ -397,10 +439,22 @@ pub enum Clear {
     /// Beside it where it meets a line's text, not just the line (a slice of a tight or through
     /// wrap's polygon): text wrapped around an outline.
     Outline,
+    /// The same around a through wrap's polygon, which reaches `above` and `below` the slice: text
+    /// runs on through an outline that is inside one line of it.
+    Through { above: f32, below: f32 },
+}
+
+impl Clear {
+    /// Whether the area is a slice of an outline.
+    pub(crate) fn is_outline(&self) -> bool {
+        matches!(self, Clear::Outline | Clear::Through { .. })
+    }
 }
 
 struct Builder<'a> {
     env: &'a ParaEnv<'a>,
+    /// What the text of the paragraph's lines is lined up by.
+    alignment: TextAlignment,
     styles: Vec<StyleRun>,
     /// Hash of a style's format → (index in `styles`, small caps), see `style`.
     style_index: std::collections::HashMap<u64, Vec<(u16, bool, bool)>>,
@@ -551,18 +605,34 @@ impl<'a> Builder<'a> {
         let size = rc.draw_size() * if small { 0.8 } else { 1.0 };
         // A missing family with a known line height of its own takes that height, whatever face
         // stands in for it here; a face filling in characters the family lacks has its own.
-        let stands_for = if face_override.is_some_and(|f| f.id() != r.face.id()) { rc.font_ea.as_str() } else { rc.font.as_str() };
+        let other = face_override.is_some_and(|f| f.id() != r.face.id()) && !kition_doc_fonts::word::stands_for_math_text(&rc.font);
+        let stands_for = if other { rc.font_ea.as_str() } else { rc.font.as_str() };
         let measured = kition_doc_fonts::word::measured_line_metrics(stands_for)
             .filter(|_| !filler && kition_doc_fonts::word::resolve(stands_for, rc.bold, rc.italic).substituted)
             .map(|(a, d)| (a * face.upem, d * face.upem));
         let (a, d) = measured.unwrap_or_else(|| kition_doc_fonts::word::line_metrics(&face));
         let k = size as f64 / face.upem.max(1.0);
+        let align = match self.alignment {
+            TextAlignment::Baseline => 0.0,
+            alignment => {
+                let em = face.upem.max(1.0);
+                let (top, middle, bottom) = kition_doc_fonts::word::alignment_edges(&face, stands_for, (a / em, d / em));
+                let above = match alignment {
+                    TextAlignment::Top => -top,
+                    TextAlignment::Bottom => bottom,
+                    _ => -middle,
+                };
+                (above * size as f64) as f32
+            }
+        };
         // A fallback face (letters the requested font lacks) is emboldened or slanted when it has
         // no bold or italic of its own.
         let (synth_bold, synth_italic) = match face_override {
             None => (r.synth_bold, r.synth_italic),
             Some(f) => (rc.bold && f.get().weight < 600.0, rc.italic && !f.get().italic),
         };
+        let (above, below) = rc.look.as_deref().map_or((0.0, 0.0), |look| crate::letters::effect_room(look, size, (a * k) as f32, (d * k) as f32));
+        let marked = rc.emphasis.map_or((0.0, 0.0), |mark| crate::emphasis::room(mark, size));
         let st = StyleRun {
             face,
             size,
@@ -572,7 +642,9 @@ impl<'a> Builder<'a> {
             rc: rc.clone(),
             ascent: (a * k) as f32,
             descent: (d * k) as f32,
-            shift: rc.baseline_shift(),
+            effects: (above.max(marked.0), below.max(marked.1)),
+            shift: rc.baseline_shift() + align,
+            align,
             row_shift: 0.0,
         };
         let i = self.styles.len().min(u16::MAX as usize) as u16;
@@ -617,6 +689,10 @@ impl<'a> Builder<'a> {
             if requested.substituted { self.east_asian_font(rc, sample, rc.bold, rc.italic).face } else { requested.face }
         });
         let primary = self.requested_font(&rc.font, rc.bold, rc.italic).face;
+        // Text in a missing math font: the signs its own face lacks are not in its stand-in either,
+        // and those it has keep its line height whatever face draws them. It has no Chinese.
+        let math = kition_doc_fonts::word::stands_for_math_text(&rc.font);
+        let math_ea = ea_sample.is_some() && kition_doc_fonts::word::stands_for_math_text(&rc.font_ea);
         let primary_cs = rc_cs.as_ref().map(|r| self.requested_font(&r.font, r.bold, r.italic).face);
         // Split by font coverage (fallback faces), small caps case, script formatting and direction.
         let mut seg_start = 0;
@@ -640,12 +716,17 @@ impl<'a> Builder<'a> {
                 primary
             };
             let emoji = as_emoji(c, text.get(i + c.len_utf8()..));
+            let in_math = math && !complex && !east_asian;
+            let own = in_math && kition_doc_fonts::word::in_math_text_face(c);
             let (face, filler) = match cur {
                 Some(k) if mark => (k.face, k.filler),
                 _ if emoji.is_some() => (emoji, true),
-                _ if prim.covers(c) || c.is_whitespace() || c.is_control() || c == SOFT_HYPHEN => (east_asian.then_some(prim), false),
+                _ if c.is_whitespace() || c.is_control() || c == SOFT_HYPHEN => (east_asian.then_some(prim), east_asian && math_ea),
+                _ if prim.covers(c) && (own || !in_math) => (east_asian.then_some(prim), east_asian && math_ea),
                 // Stay in the fallback face the word started in while it covers the letters.
-                Some(SegKey { face: Some(f), filler, default: same, .. }) if f.stands_in_for(c) && same == default => (Some(f), filler),
+                Some(SegKey { face: Some(f), filler, default: same, .. }) if f.stands_in_for(c) && same == default && (!in_math || filler != own) => {
+                    (Some(f), filler)
+                }
                 _ => {
                     let (bold, italic) = if complex { (rc.bold_cs, rc.italic_cs) } else { (rc.bold, rc.italic) };
                     let regional = east_asian.then(|| self.east_asian_font(rc, c, bold, italic).face).filter(|face| face.covers(c));
@@ -660,7 +741,7 @@ impl<'a> Builder<'a> {
                         None => {
                             let filled = symbol()
                                 .or_else(|| kition_doc_fonts::FontDb::global().fallback_styled(c, prim.id(), bold, italic).map(|f| FaceRef::of(&f)));
-                            (filled, filled.is_some())
+                            (filled, filled.is_some() && !own)
                         }
                     }
                 }
@@ -766,7 +847,12 @@ impl<'a> Builder<'a> {
                 let em = st.size * hscale;
                 let width = || {
                     let symbol = key.east_asian && is_wide_symbol(ch);
-                    if key.filler || key.complex || adv <= 0.0 || s.len() != ch.len_utf8() || !(symbol || ch.is_ascii()) {
+                    if key.filler
+                        || key.complex
+                        || adv <= 0.0
+                        || s.len() != ch.len_utf8()
+                        || !(symbol || ch.is_ascii() || matches!(ch, '“' | '”' | '‘' | '’'))
+                    {
                         return None;
                     }
                     let measured = kition_doc_fonts::word::measured_advance(&rc.font, map(ch)).map(|width| width * em);
@@ -800,6 +886,42 @@ impl<'a> Builder<'a> {
                 });
             }
         }
+    }
+
+    /// Line up the paragraph's pictures by their own edges or middle, not by those of the text of
+    /// their runs. `is_text`: whether an object is drawn as text is (an equation).
+    fn align_pictures(&mut self, is_text: impl Fn(usize) -> bool) {
+        for c in &mut self.clusters {
+            let ClKind::Object(k) = c.kind else { continue };
+            if c.obj_h <= 0.0 || is_text(k) {
+                continue;
+            }
+            let Some(mut style) = self.styles.get(c.style as usize).cloned() else { continue };
+            let Ok(index) = u16::try_from(self.styles.len()) else { break };
+            let align = match self.alignment {
+                TextAlignment::Baseline | TextAlignment::Bottom => 0.0,
+                TextAlignment::Top => -c.obj_h,
+                TextAlignment::Center => -c.obj_h / 2.0,
+            };
+            style.shift += align - style.align;
+            style.align = align;
+            self.styles.push(style);
+            c.style = index;
+        }
+    }
+
+    /// The brackets around two lines in one, in the run's East Asian font.
+    fn brackets(&mut self, [open, close]: [char; 2], rc: &Arc<ResolvedChar>) -> Option<crate::two_lines::Brackets> {
+        let rc = Arc::new(rc.east_asian());
+        let face = self.east_asian_font(&rc, open, rc.bold, rc.italic).face;
+        let style = self.style(&rc, Some(face), false, false);
+        let st = self.styles.get(style as usize)?;
+        let scale = st.size / st.face.upem.max(1.0) as f32 * st.width_scale;
+        let glyph = |c: char| {
+            let g = kition_doc_fonts::shape(&st.face, c.encode_utf8(&mut [0; 4]), &[], |c| c).into_iter().next()?;
+            Some((c, g.gid, g.x_advance as f32 * scale))
+        };
+        Some(crate::two_lines::Brackets { style, open: glyph(open)?, close: glyph(close)? })
     }
 
     /// Field tabs use the paragraph's stops, including a tab before another field.
@@ -1064,6 +1186,7 @@ pub(crate) fn want_fonts(p: &Paragraph, env: &ParaEnv) {
     let resolve = |c: &CharProps| Arc::new(doc.styles.resolve_char_in(p.props.style.as_deref(), table_chr, c));
     let mut b = Builder {
         env,
+        alignment: TextAlignment::Baseline,
         styles: Vec::new(),
         style_index: Default::default(),
         glyphs: Vec::new(),
@@ -1130,12 +1253,17 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
             rp.indent_first = -lvl.hanging;
         }
     }
+    if rp.drop_cap > 0 {
+        // A dropped capital has a place of its own.
+        rp.text_alignment = TextAlignment::Baseline;
+    }
     let para_style = p.props.style.as_deref();
     let table_chr = env.table.map(|t| &t.chr);
     let resolve = |c: &CharProps| -> Arc<ResolvedChar> { Arc::new(doc.styles.resolve_char_in(para_style, table_chr, c)) };
     let levels = bidi_levels(&p.text, rp.bidi);
     let mut b = Builder {
         env,
+        alignment: rp.text_alignment,
         styles: Vec::new(),
         style_index: Default::default(),
         glyphs: Vec::new(),
@@ -1172,7 +1300,9 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
             fit_runs.push((range.clone(), fit));
         }
         if let Some(settings) = rc.east_asian_layout {
-            combined_runs.push((range.clone(), settings));
+            let pair = crate::two_lines::bracket_characters(settings.combine_brackets).filter(|_| settings.combine == Some(true));
+            let brackets = pair.and_then(|pair| b.brackets(pair, &rc));
+            combined_runs.push((range.clone(), settings, brackets));
         }
         let Some(text) = p.text.get(range.clone()) else { continue };
         if left_out(&rc, b.env.show_hidden, b.env.hide_deleted) {
@@ -1264,6 +1394,10 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
             match c {
                 '\t' => push(&mut b, ClKind::Tab, 0.0, 0.0),
                 LINE_BREAK | '\r' => push(&mut b, ClKind::LineBreak, 0.0, 0.0),
+                // Text in a frame has no page or column of its own to end: in a table cell such a
+                // break is nothing, in a text box it ends the line.
+                PAGE_BREAK | COLUMN_BREAK if env.held == Held::Cell => push(&mut b, ClKind::Marker, 0.0, 0.0),
+                PAGE_BREAK | COLUMN_BREAK if env.held == Held::Box => push(&mut b, ClKind::LineBreak, 0.0, 0.0),
                 PAGE_BREAK => push(&mut b, ClKind::PageBreak, 0.0, 0.0),
                 COLUMN_BREAK => push(&mut b, ClKind::ColumnBreak, 0.0, 0.0),
                 _ => {
@@ -1274,14 +1408,13 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
                             if let Some((w, h, float)) = o.frame()
                                 && float.wrap == kition_doc_doc::para::Wrap::Inline
                             {
-                                let maxw = (env.width - rp.indent_left.max(0.0) - rp.indent_right.max(0.0)).max(18.0);
+                                // It keeps its size in a line or a cell narrower than it is.
                                 let (w, h) = (w.clamp(1.0, 4000.0), h.clamp(1.0, 4000.0));
-                                let s = if w > maxw { maxw / w } else { 1.0 };
                                 // The line makes room for effects (shadows) around the picture too, and
                                 // for a rotated one's bounds.
                                 let [el, et, er, eb] = float.effect_extent();
-                                let (px, py) = float.spin_pad(w * s, h * s);
-                                push(&mut b, ClKind::Object(k), w * s + el + er + 2.0 * px, h * s + et + eb + 2.0 * py);
+                                let (px, py) = float.spin_pad(w, h);
+                                push(&mut b, ClKind::Object(k), w + el + er + 2.0 * px, h + et + eb + 2.0 * py);
                             } else {
                                 push(&mut b, ClKind::Object(k), 0.0, 0.0);
                             }
@@ -1344,6 +1477,8 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
                             // The equation sets the line's height (see `equation_line_metrics`); an
                             // empty one is as tall as the text around it.
                             let (a, d) = match crate::math::text_size(&ml) {
+                                // Normal text only: a line of its own font.
+                                Some(_) if crate::math::is_normal_text(math) => crate::math::text_line(&ml),
                                 Some(size) => {
                                     let eq = kition_doc_fonts::math::EquationLine {
                                         size: size as f64,
@@ -1351,7 +1486,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
                                         base: size as f64,
                                         ascent: ml.ascent as f64,
                                         descent: ml.descent as f64,
-                                        letters: crate::math::has_letters(&ml),
+                                        letters: crate::math::has_letters(math, &ml),
                                         plain: math.nodes.iter().all(|n| matches!(n, kition_office_core::math::MNode::Run(_))),
                                     };
                                     let (a, d) = kition_doc_fonts::math::equation_line_metrics("Cambria Math", eq);
@@ -1565,6 +1700,10 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
     if env.upright == Upright::Alone {
         across = alone(&b, &p.text);
     }
+    if b.alignment != TextAlignment::Baseline {
+        let drawn = |k: usize| maths.iter().any(|(m, _)| *m == k) || eq_fields.iter().any(|(m, _)| *m == k);
+        b.align_pictures(drawn);
+    }
     let mut fit = crate::fit_text::apply(&fit_runs, &mut b.styles, &mut b.glyphs, &mut b.clusters);
     let combined = if !rp.bidi && b.levels.is_empty() && drop_cap.is_none() {
         crate::two_lines::apply(&combined_runs, &rp, &mut b.styles, &mut b.glyphs, &mut b.clusters, &mut fit, &p.text)
@@ -1583,6 +1722,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         lines: Vec::new(),
         label,
         height: 0.0,
+        closing: usize::MAX,
         text_len: p.text.len(),
         has_page_fields,
         notes,
@@ -1609,13 +1749,16 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
     }
     let mut auto_spacing = crate::auto_spacing::before(&pl.clusters, &pl.styles, &p.text, &pl.rp);
     let (gaps, reach) = crate::compression::gaps(&pl.clusters, &p.text, &auto_spacing, env.doc.settings.char_spacing.as_deref());
+    let squeeze = crate::compression::capacities(&pl.clusters, &pl.styles, &p.text, env.doc.settings.char_spacing.as_deref());
     let mut marks = crate::compression::Marks {
-        squeeze: crate::compression::capacities(&pl.clusters, &pl.styles, &p.text, env.doc.settings.char_spacing.as_deref()),
-        hang: crate::compression::hangers(&pl.clusters, &pl.styles, &p.text, pl.rp.overflow_punct, env.kern_marks.then_some(&double_byte)),
+        before: crate::compression::give_before(&pl.clusters, &p.text, &squeeze),
+        squeeze,
+        hang: crate::compression::hangers(&pl.clusters, &pl.styles, &p.text, pl.rp.overflow_punct && env.held == Held::Page),
         gaps,
         reach,
         spread: crate::compression::spreads(&pl.clusters, &pl.styles, &p.text),
         open: crate::compression::openers(&pl.clusters, &pl.styles, &p.text, pl.rp.top_line_punct),
+        previous: crate::compression::previous(&pl.clusters),
         blank_from: crate::compression::blank_end(&pl.clusters, &p.text),
         tight,
     };
@@ -1642,8 +1785,13 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
             }
         }
     }
-    break_lines(&mut pl, env, mark_style, env.label.as_ref().map(|(_, l)| l), &auto_spacing, &marks, &fit);
+    let level = env.label.as_ref().map(|(_, l)| l);
+    break_lines(&mut pl, env, mark_style, level, &auto_spacing, &marks, &fit, usize::MAX);
     crate::spacing_units::apply(&mut pl, env);
+    if let Some(row) = last_row_in_the_way(&pl, env) {
+        pl.closing = row;
+        break_lines(&mut pl, env, mark_style, level, &auto_spacing, &marks, &fit, row);
+    }
     pl
 }
 
@@ -1805,6 +1953,25 @@ fn share_slack(xs: &mut [f32], c0: usize, boundaries: &[usize], slack: f32) {
     }
 }
 
+/// The first line of the paragraph's last row when the space after the paragraph meets a floating
+/// object the row itself is clear of: the row moves aside or below with its space.
+fn last_row_in_the_way(pl: &ParaLayout, env: &ParaEnv) -> Option<usize> {
+    let last = pl.lines.last()?;
+    let (top, foot, after) = (last.top, last.top + last.height, pl.rp.space_after);
+    let (lo, hi) = (pl.rp.indent_left, env.width - pl.rp.indent_right);
+    env.exclusions
+        .iter()
+        .any(|e| {
+            let met = e.met_by(false, Some(after));
+            e.top >= foot - 0.01 && met.top < foot - 0.01 && met.bottom > top && met.right > lo && met.left < hi
+        })
+        .then(|| pl.lines.iter().position(|line| line.top == top).unwrap_or(0))
+}
+
+/// Breaks the paragraph's text into lines, around the floating objects in its way. Lines from
+/// `closing` on keep clear of them with the space after the paragraph below them
+/// ([`last_row_in_the_way`]).
+#[allow(clippy::too_many_arguments)]
 fn break_lines(
     pl: &mut ParaLayout,
     env: &ParaEnv,
@@ -1813,6 +1980,7 @@ fn break_lines(
     auto_spacing: &[f32],
     marks: &crate::compression::Marks,
     fit: &crate::inline_groups::Groups,
+    closing: usize,
 ) {
     let suffix = level.map(|l| l.suffix);
     let rp = pl.rp.clone();
@@ -1844,16 +2012,23 @@ fn break_lines(
     let mut i = 0usize;
     let mut top = 0.0f32;
     let mut first = true;
-    let natural_height = |style: u16| pl.styles.get(style as usize).map_or(14.0, |style| style.ascent + style.descent).max(1.0);
+    let natural_height = |pl: &ParaLayout, style: u16| pl.styles.get(style as usize).map_or(14.0, |style| style.ascent + style.descent).max(1.0);
     let line_height = |natural: f32| {
-        let estimate =
-            if matches!(rp.line_spacing, LineSpacing::Multiple(_)) { line_spacing_heights(natural, &rp, env.grid_pitch).0 } else { natural };
-        grid_line_height(estimate, &rp, env.grid_pitch).max(grid_multiple_floor(&rp, env.grid_pitch))
+        grid_line_height(line_spacing_heights(natural, &rp, env.grid_pitch).0, &rp, env.grid_pitch).max(grid_multiple_floor(&rp, env.grid_pitch))
     };
-    let natural = natural_height(mark_style);
+    let natural = natural_height(pl, mark_style);
     let est_h = line_height(natural);
-    // How far the text sits inside the line's height (centred in it), for outlines.
-    let text_pad = ((est_h - natural) / 2.0).max(0.0);
+    // How far the tallest text of a line that starts with cluster `k` sits inside the line's height
+    // (centred in it), for outlines.
+    let text_pad = |pl: &ParaLayout, k: usize, width: f32| {
+        let mut room = width;
+        let line = pl.clusters.get(k..).unwrap_or(&[]).iter().take_while(|c| {
+            room -= c.adv;
+            room >= 0.0
+        });
+        let tallest = line.filter(|c| c.kind == ClKind::Text).map(|c| natural_height(pl, c.style)).reduce(f32::max).unwrap_or(natural);
+        ((est_h - tallest) / 2.0).max(0.0)
+    };
     // Where a drop cap stands: at the text's edge, or before it in the margin, on the paper.
     let cap_x = match pl.drop_cap {
         Some((_, _, dw)) if rp.drop_cap_in_margin => {
@@ -1867,7 +2042,7 @@ fn break_lines(
     let cap_above = pl
         .drop_cap
         .filter(|(_, _, dw)| base_right - (cap_x + dw) < MIN_SPAN)
-        .map(|(nc, dl, _)| dl as f32 * line_height(natural_height(pl.clusters.get(nc).map_or(mark_style, |c| c.style))));
+        .map(|(nc, dl, _)| dl as f32 * line_height(natural_height(pl, pl.clusters.get(nc).map_or(mark_style, |c| c.style))));
     top += cap_above.unwrap_or(0.0);
     // Where line `k` starts: beside the drop cap while that goes on.
     let line_left = |pl: &ParaLayout, k: usize, first: bool| {
@@ -1886,6 +2061,8 @@ fn break_lines(
     // The rest of the current row: spans on the far side of floating objects, left to right.
     let mut row_rest: VecDeque<(f32, f32)> = VecDeque::new();
     let mut row_first = 0usize;
+    // The floating objects' areas as the current row meets them.
+    let mut met: Vec<Exclusion> = Vec::with_capacity(exclusions.len());
     // Rows passed over because a word didn't fit beside a floating object.
     let mut skipped_rows = 0usize;
     loop {
@@ -1897,18 +2074,23 @@ fn break_lines(
             base_right = (width - rp.indent_right).max(1.0);
         }
         let beside = !row_rest.is_empty();
+        // The first line's indent is from where the text starts, beside an object too.
+        let indent = if first && pl.label.is_none() && pl.drop_cap.is_none() { (first_left - rp.indent_left).max(0.0) } else { 0.0 };
         let (left, right_edge) = if let Some(span) = row_rest.pop_front() {
             span
         } else {
             // Flow around floating objects: the spans beside them, or below them.
             let mut guard = 0;
             loop {
-                let lo = line_left(pl, lines.len(), first);
-                match row_spans(exclusions, top, est_h, text_pad, lo, base_right).map(|mut spans| (spans.pop_front(), spans)) {
+                let lo = line_left(pl, lines.len(), first) - indent;
+                let after = (lines.len() >= closing).then_some(rp.space_after);
+                met.clear();
+                met.extend(exclusions.iter().map(|e| e.met_by(first, after)));
+                match row_spans(&met, top, est_h, text_pad(pl, i, base_right - lo), lo, base_right).map(|mut spans| (spans.pop_front(), spans)) {
                     Ok((Some((a, b)), rest)) => {
                         row_rest = rest;
                         row_first = lines.len();
-                        break (a, b.max(a + 12.0));
+                        break (a + indent, b.max(a + indent + 12.0));
                     }
                     Err(below) if below > top && guard < 50 => {
                         top = below;
@@ -1916,14 +2098,14 @@ fn break_lines(
                     }
                     Ok((None, _)) | Err(_) => {
                         row_first = lines.len();
-                        break (lo, base_right.max(lo + 12.0));
+                        break (lo + indent, base_right.max(lo + indent + 12.0));
                     }
                 }
             }
         };
         // A word that doesn't fit the room beside a floating object isn't broken there: the line
         // moves down a row and tries again.
-        let in_the_way = exclusions.iter().any(|e| e.bottom > top && e.top < top + est_h);
+        let in_the_way = met.iter().any(|e| e.bottom > top && e.top < top + est_h);
         if !beside && in_the_way && skipped_rows < 200 {
             let normal_left = line_left(pl, lines.len(), first);
             let narrowed = right_edge < base_right - 0.5 || left > normal_left.max(0.0) + 0.5;
@@ -2077,23 +2259,39 @@ fn break_lines(
             // A closing mark may hang past the right edge when it starts inside it.
             let hangs = marks.hang.get(j).copied().unwrap_or(false) && !has_tab;
             let squeezed_gap = if gap > 0.0 { marks.gaps.get(j).copied().unwrap_or(0.0) } else { 0.0 };
-            // The automatic gaps give up their share only on a line nothing else compresses on.
-            let others = punctuation_capacity + punctuation > 0.0 || (shrink_spaces && space_w > 0.0);
-            let gaps = if others { 0.0 } else { (gap_capacity + squeezed_gap).min(marks.reach.get(j).copied().unwrap_or(0.0)) };
-            let shrink = if !has_tab {
-                (punctuation_capacity + punctuation).min(punctuation_cap.max(punctuation))
-                    + if shrink_spaces { space_w * MAX_SPACE_SHRINK } else { 0.0 }
-                    + gaps
-            } else {
-                0.0
+            // All the marks give up what they can for what can't be parted from the text before it:
+            // the rest of a word that starts inside the edge, a closing mark. Where a line may start,
+            // half a character at most is brought back, but after a space whatever they can.
+            let bound = marks.bound(&pl.clusters, c0, j);
+            let parted = || {
+                let first = marks.word_start(&pl.clusters, c0, j).filter(|first| *first < j && !marks.after_space(&pl.clusters, c0, *first))?;
+                let end = xs.get(first - c0)? + pl.clusters.get(first)?.adv;
+                (end > right_edge + 0.01).then_some(())
             };
+            let most = match bound {
+                false => marks.reach_past(&pl.clusters, c0, j),
+                // A word whose first letter is past the edge goes to the next line.
+                true if x + measured > right_edge + 0.01 && parted().is_some() => 0.0,
+                true => f32::INFINITY,
+            };
+            // The automatic gaps give up their share with them, or on a line nothing else compresses on.
+            let others = punctuation_capacity + punctuation > 0.0 || (shrink_spaces && space_w > 0.0);
+            let gaps = if others && !bound { 0.0 } else { (gap_capacity + squeezed_gap).min(marks.reach.get(j).copied().unwrap_or(0.0)) };
+            let spaces = if shrink_spaces { space_w * MAX_SPACE_SHRINK } else { 0.0 };
+            let shrink = if !has_tab { (punctuation_capacity + punctuation).min(most) + spaces + gaps } else { 0.0 };
+            // A mark that hangs starts inside the edge, once the marks before it have given up what
+            // they can. Where a line may start with it, it doesn't hang after another that does.
+            let after_hung = !bound && j > c0 && x > right_edge + 0.01 && marks.hang.get(j - 1).copied().unwrap_or(false);
+            let hangs = hangs
+                && !after_hung
+                && x + gap <= right_edge + if bound { punctuation_capacity + gap_capacity } else { punctuation_cap } + spaces + 0.01;
             let fitted = fit.contains(j);
             let inside_group = j > 0 && fit.internal_after(j - 1);
             let fits = inside_group
                 || (fitted && !has_visible)
                 || absorbs
                 || x + measured <= right_edge + shrink + 0.01
-                || (hangs && x + gap <= right_edge + shrink + 0.01)
+                || hangs
                 || (!fitted && matches!(c.kind, ClKind::Space | ClKind::Marker));
             if !fits && j > c0 {
                 // Wrap: back up to the last break opportunity on this line.
@@ -2221,14 +2419,19 @@ fn break_lines(
 
         // Vertical metrics.
         let (mut asc, mut desc) = (0.0f32, 0.0f32);
-        // The tallest picture on the line (it sits on the baseline).
-        let mut obj_asc = 0.0f32;
-        // Whether the line holds text (letters, not only pictures, spaces and marks).
-        let mut texted = false;
+        // How far the line's pictures reach above and below its baseline (they sit on it, or are
+        // raised or lowered).
+        let (mut obj_asc, mut obj_desc) = (0.0f32, 0.0f32);
+        // Whether the line holds a picture, text (letters, not only pictures, spaces and marks), and
+        // an equation.
+        let (mut pictured, mut texted, mut equation) = (false, false, false);
         let mut any = false;
         let dropped = pl.drop_cap.map_or(0, |d| d.0);
         // A content control's marks on the line count like text.
         let (mut mark_asc, mut mark_desc) = (0.0f32, 0.0f32);
+        // The line without the room of its emphasis marks, and whether they are all by text of the
+        // paragraph's own size.
+        let (mut bare_asc, mut bare_desc, mut own_marks) = (0.0f32, 0.0f32, true);
         for &(at, a, d) in &pl.control_marks {
             let here = pl.text_len == 0 || pl.clusters.get(c0..c1).into_iter().flatten().any(|c| c.start <= at && at < c.end);
             if here {
@@ -2251,93 +2454,116 @@ fn break_lines(
                 continue;
             }
             if let Some(st) = pl.styles.get(c.style as usize) {
-                // A picture sits on the baseline of its run: the line keeps that font's ascent
-                // and descent, and grows above the baseline to fit a taller picture.
                 let (a, d) = if matches!(c.kind, ClKind::Object(_)) && c.obj_h > 0.0 {
                     if pl.eq_fields.iter().any(|(k, _)| c.kind == ClKind::Object(*k)) {
                         // An `EQ` field's drawing, and the field's own run around it.
-                        (c.obj_h.max(st.ascent), c.obj_d.max(st.descent))
+                        equation = true;
+                        (c.obj_h.max(st.ascent) + st.align, c.obj_d.max(st.descent) - st.align)
                     } else if pl.maths.iter().any(|(k, _)| c.kind == ClKind::Object(*k)) {
                         // An equation is text: its ascent and descent count like the text's.
-                        (c.obj_h, c.obj_d)
+                        equation = true;
+                        (c.obj_h + st.align + st.effects.0, c.obj_d - st.align + st.effects.1)
                     } else {
-                        // A raised or lowered picture takes only its own room: up to its top, and
-                        // as far below the baseline as it is lowered. Its run's font counts
-                        // through the run's text, not through the picture.
+                        // A picture takes its own room only: up to its top, and as far below the
+                        // baseline as it is lowered. The font of its run counts through the run's
+                        // text, not through the picture.
+                        pictured = true;
                         obj_asc = obj_asc.max((c.obj_h + st.shift).max(0.0));
-                        if st.shift == 0.0 { (st.ascent, st.descent) } else { (0.0, (-st.shift).max(0.0)) }
+                        obj_desc = obj_desc.max((-st.shift).max(0.0));
+                        continue;
                     }
                 } else {
                     texted |= c.kind == ClKind::Text;
                     // A character border's line stands above and below the text.
                     let border = st.rc.border.as_ref().filter(|b| b.is_visible()).map_or(0.0, |b| b.width.clamp(0.0, 100.0));
                     // Raised or lowered text moves its whole box: lowered text reaches less far up.
-                    ((st.ascent + st.shift).max(0.0) + border, (st.descent - st.shift).max(0.0) + border)
+                    let (above, below) = st.effects;
+                    ((st.ascent + above + st.shift).max(0.0) + border, (st.descent + below - st.shift).max(0.0) + border)
                 };
+                let marks = st.rc.emphasis.map_or((0.0, 0.0), |_| st.effects);
+                own_marks &= st.rc.emphasis.is_none() || pl.styles.get(mark_style as usize).is_some_and(|mark| mark.size == st.size);
+                bare_asc = bare_asc.max(a - marks.0);
+                bare_desc = bare_desc.max(d - marks.1);
                 asc = asc.max(a);
                 desc = desc.max(d);
                 any = true;
             }
         }
-        if (!any || (asc == 0.0 && desc == 0.0))
-            && let Some(st) = pl.styles.get(mark_style as usize)
-        {
-            asc = st.ascent;
-            desc = st.descent;
+        if !any || (asc == 0.0 && desc == 0.0) {
+            // A line without text is as tall as what ends it: the line break after its pictures, or
+            // the paragraph's mark. Pictures the next line follows have neither.
+            let ending = match end {
+                _ if !pictured => Some(mark_style),
+                LineEnd::LineBreak => c1.checked_sub(1).and_then(|k| pl.clusters.get(k)).map(|c| c.style),
+                LineEnd::Para => Some(mark_style),
+                _ => None,
+            };
+            if let Some(st) = ending.and_then(|style| pl.styles.get(style as usize)) {
+                asc = st.ascent + st.align;
+                desc = st.descent - st.align;
+            }
         }
         asc = asc.max(mark_asc);
         desc = desc.max(mark_desc);
+        (bare_asc, bare_desc) = (bare_asc.max(mark_asc), bare_desc.max(mark_desc));
         if first
             && let Some(lab) = &pl.label
             && let Some(st) = pl.styles.get(lab.style as usize)
         {
-            asc = asc.max(st.ascent);
-            desc = desc.max(st.descent);
+            let (a, d) = (st.ascent + st.align, st.descent - st.align);
+            (asc, desc) = (asc.max(a), desc.max(d));
+            (bare_asc, bare_desc) = (bare_asc.max(a), bare_desc.max(d));
         }
-        // Line spacing scales the text's height, never a picture's: a line is at least as tall
-        // as its tallest picture plus the descent below the baseline.
-        // shortcut: a line of only pictures should keep less than a full descent below it (0.5pt
-        // to 1.9pt in docxide-pdf's header fixtures case121/case123, where the descent is 3.3pt),
-        // and no rule tried so far (none, only the text's descent) matched both; it needs more
-        // reference cases.
-        let natural = asc + desc;
-        let pictures = if obj_asc > asc { obj_asc + desc } else { 0.0 };
-        let (text_height, baseline_height) = line_spacing_heights(natural, &rp, env.grid_pitch);
-        // A line grid spaces a line holding an inline picture, chart or diagram like a text line:
-        // it takes whole grid rows. A line of only pictures takes as many as the tallest needs,
-        // the descent below it adding none, and the picture keeps to the line's top; with text
-        // beside the pictures, the text's descent counts.
         let exact = matches!(rp.line_spacing, LineSpacing::Exactly(_));
         let gridded = rp.snap_to_grid && env.grid_pitch.is_some_and(|pitch| pitch.is_finite() && pitch > 0.0);
-        let flush = if gridded && !texted && obj_asc > asc { obj_asc } else { 0.0 };
-        let rows = if flush > 0.0 { flush } else { pictures };
-        let unsnapped = if exact { baseline_height } else { baseline_height.max(pictures) };
-        let snapped = grid_line_height(if exact { text_height } else { text_height.max(rows) }, &rp, env.grid_pitch)
-            .max(grid_multiple_floor(&rp, env.grid_pitch));
-        let height = if exact || gridded { snapped } else { snapped.max(pictures) };
-        // Off a line grid, the room multiple line spacing adds goes below the text: the baseline
-        // sits one ascent below the line's top.
-        let below = matches!(rp.line_spacing, LineSpacing::Multiple(_)) && !gridded;
-        // A gridded line held open by its "at least" height keeps its text at the bottom, as off
-        // the grid.
-        let at_least_floor =
-            matches!(rp.line_spacing, LineSpacing::AtLeast(m) if gridded && m > grid_line_height(text_height.max(rows), &rp, env.grid_pitch) + 0.01);
-        // A gridded line of only pictures has them in the middle of its rows, with nothing below
-        // them: the room the rows add below may reach into the bottom margin.
-        let centred = flush > 0.0 && !exact && !at_least_floor;
-        let baseline = if exact && texted {
+        // The room the line's text takes, and the room its content takes. Beside text, pictures
+        // reach up from the baseline and the text's descent stays below it. Pictures alone take
+        // their own height, with no descent below them: the line is no less tall than its mark,
+        // which on a line grid counts up to its ascent.
+        let natural = asc + desc;
+        let (above, below) = if pictured && !texted && !equation {
+            let tall = (obj_asc + obj_desc).max(if gridded { asc } else { natural });
+            let above = obj_asc.max(asc.min(tall - obj_desc));
+            (above, tall - above)
+        } else {
+            (asc.max(obj_asc), desc.max(obj_desc))
+        };
+        let tall = above + below;
+        // Line spacing scales the text's height, never a picture's: a multiple adds its share of
+        // the text's height to a line its pictures make taller. On a line grid the rows come from
+        // the content, and the spacing is a floor of its own (`grid_multiple_floor`).
+        let spaced = match rp.line_spacing {
+            LineSpacing::Exactly(height) => height,
+            LineSpacing::AtLeast(minimum) if !gridded => tall.max(minimum),
+            LineSpacing::Multiple(multiple) if !gridded => tall + natural * (multiple - 1.0),
+            _ => tall,
+        };
+        // A line grid spaces a line holding an inline picture, chart or diagram like a text line:
+        // it takes whole grid rows.
+        // Emphasis marks by text of the paragraph's own size are room added to the rows of that text.
+        let marked = if gridded && own_marks && any { (asc + desc - bare_asc - bare_desc).clamp(0.0, spaced) } else { 0.0 };
+        let rows = grid_line_height(spaced - marked, &rp, env.grid_pitch) + marked;
+        let height = rows.max(grid_multiple_floor(&rp, env.grid_pitch));
+        let baseline = if exact && texted && rp.text_alignment != TextAlignment::Baseline {
+            // Lined up otherwise than by its baselines, in the middle of an exact line.
+            top + (height - tall) / 2.0 + above
+        } else if exact && texted {
             // An exact line's baseline is four fifths down, whatever its font or size.
             top + height * 0.8
-        } else if below {
-            top + unsnapped.min(natural.max(pictures)) - desc
-        } else if at_least_floor {
-            top + height - desc
-        } else if centred {
-            top + flush + (height - flush).max(0.0) / 2.0
+        } else if matches!(rp.line_spacing, LineSpacing::Multiple(_)) && !gridded {
+            // Off a line grid, the room multiple line spacing adds goes below the text: the baseline
+            // sits one ascent below the line's top.
+            top + spaced.min(tall) - below
+        } else if matches!(rp.line_spacing, LineSpacing::AtLeast(m) if gridded && m > rows + 0.01) {
+            // A gridded line held open by its "at least" height keeps its text at the bottom, as off
+            // the grid.
+            top + height - below
         } else {
-            (top + unsnapped - desc + (height - unsnapped) / 2.0).max(top + flush)
+            // In the middle of the rows. Nothing is below a line of only pictures: the room the rows
+            // add there may reach into the bottom margin.
+            top + spaced - below + (height - spaced) / 2.0
         };
-        let desc = if centred { 0.0 } else { desc };
+        let desc = below;
 
         // Alignment / justification (trailing spaces hang).
         let mut content_end = xs.last().copied().unwrap_or(line_start_x);
@@ -2363,14 +2589,28 @@ fn break_lines(
             && content_end > right_edge + 0.01
         {
             let next = (k + 1..c1).map(|k| pl.clusters.get(k).map(|c| c.kind)).find(|kind| *kind != Some(ClKind::Marker));
-            to_edge = (end == LineEnd::Wrap && next == Some(Some(ClKind::Space))).then_some(k);
-            natural = to_edge.is_none();
-            if to_edge.is_some() {
-                content_end = start.min(content_end);
+            // The marks of the line give up their blank halves first, its own too. When that isn't
+            // enough, the text before it ends at the edge and the mark hangs whole.
+            let most: f32 = marks.squeeze.get(c0..c1).unwrap_or(&[]).iter().sum();
+            if most <= 0.0 || content_end - right_edge > most + 0.01 {
+                to_edge = (end == LineEnd::Wrap && next == Some(Some(ClKind::Space))).then_some(k);
+                natural = to_edge.is_none();
+                if to_edge.is_some() {
+                    content_end = start.min(content_end);
+                } else {
+                    let over = crate::compression::apply(marks, c0..k, &mut xs, start - right_edge);
+                    // The line's end has moved already.
+                    let end = xs.len().saturating_sub(1);
+                    for position in xs.iter_mut().take(end).skip(k - c0) {
+                        *position -= over;
+                    }
+                    line_gaps.retain(|(gap, _)| *gap < k);
+                    crate::compression::apply_gaps(&line_gaps, c0, &mut xs, start - right_edge - over);
+                }
             }
         }
         if !has_tab && !natural {
-            content_end -= crate::compression::apply(&marks.squeeze, c0..c1, &mut xs, content_end - right_edge);
+            content_end -= crate::compression::apply(marks, c0..c1, &mut xs, content_end - right_edge);
             line_gaps.retain(|(k, _)| *k < c1);
             content_end -= crate::compression::apply_gaps(&line_gaps, c0, &mut xs, content_end - right_edge);
         }
@@ -2514,7 +2754,7 @@ fn break_lines(
             // A paragraph ending with a line break gets an empty last line; one ending with a
             // page break keeps its mark on the break's line.
             if matches!(end, LineEnd::LineBreak | LineEnd::ColumnBreak) {
-                let (asc, desc) = pl.styles.get(mark_style as usize).map(|s| (s.ascent, s.descent)).unwrap_or((10.0, 3.0));
+                let (asc, desc) = pl.styles.get(mark_style as usize).map(|s| (s.ascent + s.align, s.descent - s.align)).unwrap_or((10.0, 3.0));
                 let natural = asc + desc;
                 let (spaced, unsnapped) = line_spacing_heights(natural, &rp, env.grid_pitch);
                 let h = grid_line_height(spaced, &rp, env.grid_pitch).max(grid_multiple_floor(&rp, env.grid_pitch));
@@ -2661,19 +2901,32 @@ fn reorder_line(pl: &ParaLayout, line: &mut Line, width: f32) {
 /// beside a floating table in a 21.3pt gap but not in an 18.6pt one.
 const MIN_SPAN: f32 = 20.0;
 
+/// How close a through outline's edge and the edge of a line's text are to be taken as one, points.
+const OUTLINE_EDGE: f32 = 0.01;
+
 /// The spans of a row at `top` (about `h` tall) between `lo` and `hi` that text can use around
 /// the exclusions, left to right (Square wrapping uses both sides of an object). `Err(y)`: none
 /// here, try again at `y` (below what's in the way).
 pub(crate) fn row_spans(exclusions: &[Exclusion], top: f32, h: f32, pad: f32, lo: f32, hi: f32) -> Result<VecDeque<(f32, f32)>, f32> {
     // An outline meets the row's text: `pad` in from its top and bottom.
-    let band = |e: &Exclusion| if e.clear == Clear::Outline { pad.clamp(0.0, h / 2.0) } else { 0.0 };
-    let here: Vec<&Exclusion> =
-        exclusions.iter().filter(|e| e.bottom > top + band(e) && e.top < top + h - band(e) && e.right > lo && e.left < hi).collect();
+    let pad = pad.clamp(0.0, h / 2.0);
+    let band = |e: &Exclusion| if e.clear.is_outline() { pad } else { 0.0 };
+    // Text runs through an outline that starts and ends inside its height.
+    let through = |e: &Exclusion| {
+        let Clear::Through { above, below } = e.clear else { return false };
+        e.top - above > top + pad + OUTLINE_EDGE && e.bottom + below < top + h - pad - OUTLINE_EDGE
+    };
+    let meets = |e: &Exclusion| e.bottom > top + band(e) && e.top < top + h - band(e) && e.right > lo && e.left < hi;
+    let here: Vec<&Exclusion> = exclusions.iter().filter(|e| meets(e) && !through(e)).collect();
     if here.is_empty() {
         return Ok(VecDeque::from([(lo, hi)]));
     }
     if let Some(below) = here.iter().filter(|e| e.clear == Clear::Below).map(|e| e.bottom).reduce(f32::max) {
         return Err(below);
+    }
+    // A line doesn't start exactly where a through outline does.
+    if here.iter().any(|e| matches!(e.clear, Clear::Through { above, .. } if (e.top - above - top - pad).abs() <= OUTLINE_EDGE)) {
+        return Err(top + h);
     }
     let mut spans = vec![(lo, hi)];
     for e in &here {
@@ -2691,6 +2944,16 @@ pub(crate) fn row_spans(exclusions: &[Exclusion], top: f32, h: f32, pad: f32, lo
         return Err(here.iter().map(|e| e.bottom - band(e)).reduce(f32::min).unwrap_or(top));
     }
     Ok(spans.into())
+}
+
+/// How far from the column's left edge the line of object `oi`'s anchor starts for the floating
+/// objects it is beside, `exclusions`, in a column `width` wide. 0 where it isn't beside one.
+pub(crate) fn pushed_aside(pl: &ParaLayout, exclusions: &[Exclusion], oi: usize, width: f32) -> f32 {
+    let Some(k) = pl.clusters.iter().position(|c| c.kind == ClKind::Object(oi)).filter(|_| !pl.rp.bidi) else { return 0.0 };
+    let Some((index, line)) = pl.lines.iter().enumerate().find(|(_, line)| (line.c0..line.c1).contains(&k)) else { return 0.0 };
+    let met: Vec<Exclusion> = exclusions.iter().map(|e| e.met_by(index == 0, None)).collect();
+    let Ok(spans) = row_spans(&met, line.top, line.height, 0.0, 0.0, width) else { return 0.0 };
+    spans.iter().rev().find(|(from, _)| *from <= line.left + 0.01).map_or(0.0, |(from, _)| *from)
 }
 
 /// The default hyphenation zone (0.25"), points.
@@ -3057,7 +3320,7 @@ mod tests {
         let outline: Vec<Exclusion> = (0..40)
             .map(|k| {
                 let (top, grown) = (k as f32 * 0.5, k as f32);
-                Exclusion { top, bottom: top + 0.5, left: 140.0 - grown, right: 260.0 + grown, clear: Clear::Outline }
+                Exclusion { top, bottom: top + 0.5, left: 140.0 - grown, right: 260.0 + grown, clear: Clear::Outline, above: 0.0, spaced: false }
             })
             .collect();
         assert_eq!(row_spans(&outline, 0.0, 20.0, 0.0, 0.0, 400.0), Ok(VecDeque::from([(0.0, 101.0), (299.0, 400.0)])));

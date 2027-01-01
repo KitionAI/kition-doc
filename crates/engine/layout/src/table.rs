@@ -177,6 +177,7 @@ pub fn measure_table_columns(doc: &kition_doc_doc::Document, t: &Table) -> Vec<(
                 vertical: false,
                 upright: crate::para::Upright::default(),
                 kern_marks,
+                held: crate::para::Held::Cell,
                 widen: None,
             };
             let (mut min, mut max) = (EMPTY_TEXT, EMPTY_TEXT);
@@ -376,21 +377,24 @@ const THIN_LINE: f32 = 0.75;
 /// How much room a cell border takes across: a thin and a thick line both of theirs and the gap.
 fn edge_extent(border: &Border) -> f32 {
     match border.style {
-        BorderStyle::ThinThick | BorderStyle::ThickThin => border.width.max(THIN_LINE) + 2.0 * THIN_LINE,
+        BorderStyle::ThinThick | BorderStyle::ThickThin => border.width.max(0.0) + 2.0 * THIN_LINE,
         _ => crate::border_extent(border),
     }
 }
 
+/// The most room a border takes, points: that of a triple line of the widest `.docx` border, 12 pt.
+const MAX_EXTENT: f32 = 60.0;
+
 /// [`edge_extent`] of a border that shows, else nothing.
 fn visible_extent(border: Option<&Border>) -> f32 {
-    border.filter(|b| b.is_visible()).map_or(0.0, |b| edge_extent(b).clamp(0.0, 12.0))
+    border.filter(|b| b.is_visible()).map_or(0.0, |b| edge_extent(b).clamp(0.0, MAX_EXTENT))
 }
 
 /// The lines a cell's border draws along its edge from `a` to `b`: one, or a thick line of the
 /// border's width and a thin one beside it, in the same order on every edge. The two start on a
 /// horizontal edge and stand about a vertical one.
 fn edge_rules(edge: Edge, a: (f32, f32), b: (f32, f32), border: Border) -> Vec<Placed> {
-    let thick = border.width.max(THIN_LINE);
+    let thick = border.width.max(0.25);
     // The widths from the top (or the left) on.
     let widths = match border.style {
         BorderStyle::ThinThick => [thick, THIN_LINE],
@@ -445,39 +449,28 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
         (_, Some(w)) if w > 0.0 => Some(w),
         _ => None,
     };
-    if let Some(tw) = target {
+    // The columns of a fixed table are its grid's, whatever width the table asks for in points.
+    if let Some(tw) = target.filter(|_| !t.props.fixed || t.props.width_pct.is_some()) {
         let k = tw / total.max(1.0);
         grid.iter_mut().for_each(|w| *w *= k);
         total = tw;
-    }
-    if total > avail * 1.5 && !t.props.fixed {
-        let k = avail / total.max(1.0);
-        grid.iter_mut().for_each(|w| *w *= k);
-        total = avail;
     }
     if !t.props.fixed {
         // Measuring lays paragraphs out once more; it mustn't count their equations twice.
         let eq_count = ctx.eq_count;
         let content = column_content(ctx, t, style.as_ref(), depth);
         ctx.eq_count = eq_count;
-        let room = target.is_none().then_some(room - indent);
-        if content.is_none()
-            && !is_automatic(t)
-            && let Some(room) = room
-        {
-            narrow(&mut grid, room);
-            total = grid.iter().sum();
-        }
-        if let Some(content) = content {
-            autofit(&mut grid, &content, t, avail, room);
-            // Never wider than the room it had, however long an unbreakable word.
-            let fitted: f32 = grid.iter().sum();
-            let cap = room.unwrap_or(avail).max(total);
-            if fitted > cap {
-                grid.iter_mut().for_each(|w| *w *= cap / fitted);
+        if is_automatic(t) {
+            if let Some(content) = content {
+                share_room(&mut grid, &content, avail);
+                // Never wider than the room it had, however long an unbreakable word.
+                narrow(&mut grid, (room - indent).max(total), outside);
             }
-            total = grid.iter().sum();
+        } else {
+            let content = content.unwrap_or_else(|| vec![(outside, outside); ncols]);
+            fit_columns(&mut grid, &content, t, (room - indent, outside), target);
         }
+        total = grid.iter().sum();
     }
     let mut colx = Vec::with_capacity(ncols + 1);
     let mut acc = 0.0;
@@ -521,7 +514,10 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
     let mut heights: Vec<f32> = Vec::with_capacity(nrows);
     // The room each row's bottom borders take at its foot (without space between rows, the last row's).
     let mut ends = vec![0.0f32; nrows];
+    // The room the bottom borders of the row above take: the grid columns each runs from and to.
+    let mut borders_above: Vec<(usize, usize, f32)> = Vec::new();
     for (ri, row) in t.rows.iter().enumerate() {
+        let mut borders_below = Vec::new();
         let mut g = row.props.columns_before;
         let mut cells = Vec::with_capacity(row.cells.len());
         // A deleted row is not in the document without markup, as deleted text is not.
@@ -609,21 +605,24 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
                 borders.top = Some(b);
             }
             // A cell of its own stands inside its columns, its borders inside it.
+            let halves = [borders.left.as_ref(), borders.right.as_ref()].map(|b| visible_extent(b) / 2.0);
             let (x0, x1, margins) = if spaced {
                 let (left, right) = column_spacing(t, (first_g, last_g));
-                let halves = [borders.left.as_ref(), borders.right.as_ref()].map(|b| visible_extent(b) / 2.0);
                 let (left, right) = (left + halves[0], right + halves[1]);
                 // Columns too narrow for the space keep a little of the cell.
                 let k = ((x1 - x0 - 4.0).max(0.0) / (left + right).max(0.01)).min(1.0);
                 (x0 + left * k, x1 - right * k, [margins[0], margins[1] + halves[0], margins[2], margins[3] + halves[1]])
             } else {
-                (x0, x1, margins)
+                // The half of a border that stands in the cell is part of its margin.
+                (x0, x1, [margins[0], margins[1].max(halves[0]), margins[2], margins[3].max(halves[1])])
             };
             let cw = (x1 - x0 - margins[1] - margins[3]).max(4.0);
             // The cell's text keeps clear of its top border (and the last row's, or that of any
             // row standing apart, of its bottom border): the border sits on top of the cell margin, a double or triple line taking
             // its whole extent (a double-bordered table ends 1.5 pt lower).
+            // The wider of its top border and the bottom borders above it shows.
             let band_t = visible_extent(borders.top.as_ref());
+            let band_t = borders_above.iter().filter(|(from, to, _)| *from < g + span && g < *to).fold(band_t, |band, above| band.max(above.2));
             let band_b = if spaced || ri + 1 == nrows { visible_extent(borders.bottom.as_ref()) } else { 0.0 };
             let insets = top + margins[2] + band_t + band_b;
             let turn = cell.props.text_direction;
@@ -662,6 +661,9 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             }
             row_insets = row_insets.max(insets);
             row_end = row_end.max(band_b);
+            if !spaced {
+                borders_below.push((g, g + span, visible_extent(borders.bottom.as_ref())));
+            }
             cells.push(CellBox {
                 items,
                 h,
@@ -688,6 +690,7 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
         heights.push(rh);
         ends[ri] = row_end;
         rows.push(cells);
+        borders_above = borders_below;
     }
     // Vertically merged cells: grow the last row of the merge if the content is taller.
     for ri in 0..rows.len() {
@@ -1137,13 +1140,19 @@ fn column_content(ctx: &mut Ctx, t: &Table, style: Option<&TableStyleProps>, dep
             g += span;
         }
     }
+    // What a cell needs more than its columns have goes to them in proportion to the widths they ask
+    // for, or in equal parts.
+    let wanted = if spanning.is_empty() { Vec::new() } else { wanted_widths(t, 0.0) };
     for (g, span, need) in spanning {
-        let Some(cs) = cols.get_mut(g..(g + span).min(t.cols())) else { continue };
-        let n = cs.len().max(1) as f32;
+        let columns = g..(g + span).min(t.cols());
+        let (Some(cs), Some(wanted)) = (cols.get_mut(columns.clone()), wanted.get(columns)) else { continue };
+        let asked: f32 = wanted.iter().filter_map(|w| w.width).sum();
+        let equal = 1.0 / cs.len().max(1) as f32;
         let (have_lo, have_hi) = cs.iter().fold((0.0, 0.0), |(l, h), c| (l + c.0, h + c.1));
-        for c in cs {
-            c.0 += (need.0 - have_lo).max(0.0) / n;
-            c.1 += (need.1 - have_hi).max(0.0) / n;
+        for (c, wanted) in cs.iter_mut().zip(wanted) {
+            let share = if asked > 0.0 { wanted.width.unwrap_or(0.0) / asked } else { equal };
+            c.0 += (need.0 - have_lo).max(0.0) * share;
+            c.1 += (need.1 - have_hi).max(0.0) * share;
         }
     }
     any.then_some(cols)
@@ -1221,10 +1230,18 @@ fn para_content(pl: &ParaLayout) -> (f32, f32) {
     (lo.max(word) + indents, hi.max(line) + indents)
 }
 
-/// Narrow a grid wider than `room` to it, every column in proportion.
-fn narrow(grid: &mut [f32], room: f32) {
+/// Narrow a grid wider than `room` to it, every column in proportion to what it has between its cells'
+/// margins (`outside`, left and right together).
+fn narrow(grid: &mut [f32], room: f32, outside: f32) {
     let sum = grid.iter().sum::<f32>();
-    if room.is_finite() && room > 0.0 && sum > room + 0.01 {
+    if !room.is_finite() || room <= 0.0 || sum <= room + 0.01 {
+        return;
+    }
+    let inside: f32 = grid.iter().map(|w| (w - outside).max(0.0)).sum();
+    if inside > sum - room && grid.iter().all(|w| *w >= outside) {
+        let k = 1.0 - (sum - room) / inside;
+        grid.iter_mut().for_each(|w| *w = outside + (*w - outside) * k);
+    } else {
         grid.iter_mut().for_each(|w| *w *= room / sum);
     }
 }
@@ -1237,53 +1254,126 @@ fn is_automatic(t: &Table) -> bool {
         && t.rows.iter().all(|r| r.cells.iter().all(|c| c.props.width.is_none() && c.props.width_pct.is_none()))
 }
 
-/// Autofit for a table whose widths may follow its content (`tblLayout` not fixed).
-/// - With no preferred width anywhere (the table's and every cell's automatic) the columns come
-///   from their content alone: each its widest line if they all fit in `avail`, else shared out
-///   between narrowest and widest in proportion to how much each can give.
-/// - Otherwise the grid stands: a column narrower than its longest word grows to it, widening
-///   the table, unless the table is already wider than the room it has. A table with no width
-///   of its own and a grid wider than its `room` (to its borders, from its indent) narrows to
-///   it, every column in proportion; one whose words widen it past the room gives up the
-///   excess from all its columns, in proportion to what each has to spare over its longest word.
-fn autofit(grid: &mut [f32], content: &[(f32, f32)], t: &Table, avail: f32, room: Option<f32>) {
+/// The columns of a table with no preferred width anywhere (the table's and every cell's
+/// automatic): they come from their content alone, each its widest line if they all fit in
+/// `avail`, else shared out between narrowest and widest in proportion to how much each can give.
+fn share_room(grid: &mut [f32], content: &[(f32, f32)], avail: f32) {
     if grid.len() != content.len() || !avail.is_finite() {
         return;
     }
-    let room = room.filter(|room| room.is_finite() && *room > 0.0);
-    if is_automatic(t) {
-        let (lo, hi) = content.iter().fold((0.0f32, 0.0f32), |(l, h), c| (l + c.0, h + c.1.max(c.0)));
-        let k = if hi <= avail {
-            1.0
-        } else if lo >= avail || hi - lo < 0.01 {
-            0.0
-        } else {
-            (avail - lo) / (hi - lo)
-        };
-        for (w, c) in grid.iter_mut().zip(content) {
-            *w = (c.0 + (c.1.max(c.0) - c.0) * k).max(4.0);
-        }
-        return;
-    }
-    let sum = grid.iter().sum::<f32>();
-    if sum <= room.unwrap_or(avail).max(avail) + 0.01 {
-        for (w, c) in grid.iter_mut().zip(content) {
-            *w = w.max(c.0);
-        }
+    let (lo, hi) = content.iter().fold((0.0f32, 0.0f32), |(l, h), c| (l + c.0, h + c.1.max(c.0)));
+    let k = if hi <= avail {
+        1.0
+    } else if lo >= avail || hi - lo < 0.01 {
+        0.0
     } else {
-        // A width of its own stands, however wide; without one the grid narrows to its room.
-        if let Some(room) = room {
-            narrow(grid, room);
+        (avail - lo) / (hi - lo)
+    };
+    for (w, c) in grid.iter_mut().zip(content) {
+        *w = (c.0 + (c.1.max(c.0) - c.0) * k).max(4.0);
+    }
+}
+
+/// What the cells of a grid column ask for.
+#[derive(Clone, Copy, Debug, Default)]
+struct Wanted {
+    /// The widest width a cell of it sets; `None`: every cell leaves it to the content.
+    width: Option<f32>,
+    /// The widest width of its cells whose text keeps to one line: it gets no narrower.
+    firm: f32,
+    /// A cell whose text keeps to one line leaves its width to it: the column gets no narrower than its
+    /// widest line.
+    whole: bool,
+}
+
+/// What the cells of `t` ask for, by grid column; a percentage is of `base`. The cells in one column
+/// say it themselves; one spanning several gives what its columns lack to the last of them nothing
+/// is said of, or to its last one.
+fn wanted_widths(t: &Table, base: f32) -> Vec<Wanted> {
+    let mut wanted = vec![Wanted::default(); t.cols().max(1)];
+    let mut spanning = Vec::new();
+    for row in &t.rows {
+        let mut g = row.props.columns_before;
+        for cell in &row.cells {
+            let span = cell.span();
+            if cell.props.no_wrap
+                && span == 1
+                && cell.props.width.is_none()
+                && let Some(column) = wanted.get_mut(g)
+            {
+                column.whole = true;
+            }
+            let width = cell.props.width.or(cell.props.width_pct.map(|p| base * p / 100.0)).filter(|w| w.is_finite() && *w > 0.0);
+            if let Some(width) = width {
+                match wanted.get_mut(g) {
+                    Some(column) if span == 1 => {
+                        column.width = Some(column.width.map_or(width, |w| w.max(width)));
+                        if cell.props.no_wrap {
+                            column.firm = column.firm.max(width);
+                        }
+                    }
+                    _ => spanning.push((g, span, width)),
+                }
+            }
+            g += span;
         }
+    }
+    let count = wanted.len();
+    for (g, span, width) in spanning {
+        let Some(columns) = wanted.get_mut(g..(g + span).min(count)) else { continue };
+        let lacking = width - columns.iter().filter_map(|c| c.width).sum::<f32>();
+        let at = columns.iter().rposition(|c| c.width.is_none()).or(columns.len().checked_sub(1));
+        if lacking > 0.0
+            && let Some(column) = at.and_then(|at| columns.get_mut(at))
+        {
+            column.width = Some(column.width.unwrap_or(0.0) + lacking);
+        }
+    }
+    wanted
+}
+
+/// The columns of a table that is not fixed and whose own width or a cell's is set (in points, or of
+/// `room`, the room it has from its indent, its cells' margins taking `outside` of each column): each as wide as its cells ask for, or as its longest
+/// word if that is wider, or as its widest line if they ask for nothing. Then the table takes the
+/// width it asks for (`target`), or without one fits in its room:
+/// - columns nothing is asked for take what is left, or without any the columns widen in proportion;
+/// - a table too wide takes the excess from what the columns have to spare over their longest words,
+///   those nothing is asked for first. When that is not enough it stays wider than it asks for, but no
+///   wider than its room.
+fn fit_columns(grid: &mut [f32], content: &[(f32, f32)], t: &Table, (room, outside): (f32, f32), target: Option<f32>) {
+    let room = room.max(4.0);
+    let wanted = wanted_widths(t, target.unwrap_or(room));
+    if grid.len() != content.len() || grid.len() != wanted.len() || !room.is_finite() {
         return;
     }
-    let excess = grid.iter().sum::<f32>() - room.unwrap_or(avail);
-    let spare = |w: f32, c: &(f32, f32)| (w - c.0.max(4.0)).max(0.0);
-    let all: f32 = grid.iter().zip(content).map(|(w, c)| spare(*w, c)).sum();
-    if excess > 0.01 && all > 0.0 {
-        let share = (excess / all).min(1.0);
-        for (w, c) in grid.iter_mut().zip(content) {
-            *w -= spare(*w, c) * share;
+    let least = |(c, w): (&(f32, f32), &Wanted)| c.0.max(w.firm).max(if w.whole { c.1 } else { 4.0 });
+    let least: Vec<f32> = content.iter().zip(&wanted).map(least).collect();
+    for (((w, c), wanted), least) in grid.iter_mut().zip(content).zip(&wanted).zip(&least) {
+        *w = wanted.width.unwrap_or(c.1).max(*least);
+    }
+    let sum: f32 = grid.iter().sum();
+    let goal = target.unwrap_or(sum.min(room));
+    if sum < goal {
+        let open: f32 = grid.iter().zip(&wanted).filter(|(_, wanted)| wanted.width.is_none()).map(|(w, _)| *w).sum();
+        for (w, wanted) in grid.iter_mut().zip(&wanted) {
+            if open <= 0.0 {
+                *w *= goal / sum;
+            } else if wanted.width.is_none() {
+                *w += (goal - sum) * *w / open;
+            }
         }
+    } else if sum > goal {
+        for open in [true, false] {
+            let excess = grid.iter().sum::<f32>() - goal;
+            let giving = |wanted: &Wanted| wanted.width.is_none() == open;
+            let spare: f32 = grid.iter().zip(&least).zip(&wanted).filter(|(_, wanted)| giving(wanted)).map(|((w, least), _)| w - least).sum();
+            if excess > 0.0 && spare > 0.0 {
+                let share = (excess / spare).min(1.0);
+                for ((w, least), _) in grid.iter_mut().zip(&least).zip(&wanted).filter(|(_, wanted)| giving(wanted)) {
+                    *w -= (*w - least) * share;
+                }
+            }
+        }
+        narrow(grid, goal.max(room), outside);
     }
 }

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-float-group-place
+feature: doc.layout.float-position
+intent: >-
+  When one of a paragraph's objects reaches above it and moves its text, the paragraph's other
+  objects stay in place too.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_reaching_floats.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_paragraphs_objects_stay_where_one_of_them_moves_its_text }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

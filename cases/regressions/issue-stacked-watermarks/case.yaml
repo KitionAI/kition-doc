@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-stacked-watermarks
+feature: doc.drawing.vml-art-text
+intent: >-
+  Art text at an opacity is drawn see-through: of two watermarks in one place both are drawn, and
+  the page is darker where they meet. A file's text colour, which has no opacity, is written as it
+  shows on a white page.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_see_through_text.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: letters_in_a_see_through_colour_are_drawn_at_its_opacity }
+  - cargo-test: { package: kition-doc-layout, filter: art_texts_over_each_other_are_each_drawn_see_through }
+  - cargo-test: { package: kition-doc-docx, test: fixtures, filter: a_see_through_text_colour_is_written_as_it_shows_on_the_page }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

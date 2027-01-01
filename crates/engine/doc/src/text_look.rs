@@ -65,6 +65,33 @@ impl TextLook {
     }
 }
 
+/// The mark by each character of a run that is emphasized the East Asian way (`w:em`), read from the
+/// kept XML too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmphasisMark {
+    /// A dot below the character (`dot`, `underDot`).
+    Dot,
+    /// A comma above it (`comma`).
+    Comma,
+    /// A circle above it (`circle`).
+    Circle,
+}
+
+impl EmphasisMark {
+    /// The mark the kept effects `xml` give; `None` without one or with one of another kind.
+    pub fn read(xml: &str) -> Option<EmphasisMark> {
+        let (_, from) = xml.split_once("<w:em ")?;
+        let (tag, _) = from.split_once('>')?;
+        let (_, value) = tag.split_once("w:val=\"")?;
+        match value.split_once('"')?.0 {
+            "dot" | "underDot" => Some(EmphasisMark::Dot),
+            "comma" => Some(EmphasisMark::Comma),
+            "circle" => Some(EmphasisMark::Circle),
+            _ => None,
+        }
+    }
+}
+
 /// The kept effects `xml` without a fill (`w14:textFill`), so that letters take their colour again;
 /// `None` when nothing is left.
 pub fn without_fill(xml: &str) -> Option<String> {

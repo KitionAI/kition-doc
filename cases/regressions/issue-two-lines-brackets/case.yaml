@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-two-lines-brackets
+feature: doc.layout.two-lines
+intent: >-
+  The brackets around two lines in one (round, square, angle and curly) are characters of the full
+  size on the baseline of the text beside them, one before both rows and one after them, and leave
+  the line as tall as it is without them.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/two_lines.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: two_lines_brackets_stand_full_size_around_both_rows }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

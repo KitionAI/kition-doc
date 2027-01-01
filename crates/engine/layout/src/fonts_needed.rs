@@ -61,6 +61,7 @@ impl Walk<'_> {
                         vertical: false,
                         upright: para::Upright::default(),
                         kern_marks: false,
+                        held: crate::para::Held::Page,
                         widen: None,
                     };
                     para::want_fonts(p, &env);

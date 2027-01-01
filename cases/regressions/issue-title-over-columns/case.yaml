@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-title-over-columns
+feature: doc.layout.table-position
+intent: >-
+  A cell over several columns that needs more room than they have widens them in proportion to the
+  widths they ask for.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_table_columns.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_title_too_long_for_its_columns_widens_them_by_what_they_ask_for }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-paragraph-shading-reach
+feature: doc.layout.paragraph-spacing
+intent: >-
+  A paragraph's shading covers its space before and after, except above the first and below the last
+  paragraph of a cell or text box; indented from either side it covers only the lines, and with
+  borders the box, which two paragraphs with the same borders share without a gap.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_paragraph_shading.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: tests_paragraph_shading }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-float-beside-float
+feature: doc.layout.float-position
+intent: >-
+  An object that counts from the column or the character starts where its line does when an earlier
+  object pushes the line aside; one that counts from the margin or the page stays.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_reaching_floats.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: an_object_placed_in_its_column_starts_beside_an_earlier_one }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

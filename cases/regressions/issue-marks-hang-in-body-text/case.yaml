@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-marks-hang-in-body-text
+feature: doc.layout.punctuation-compression
+intent: >-
+  In body text every closing mark a line ends with hangs past the edge, full width or half width,
+  kerned or not; question marks, dashes, middle dots and straight quotation marks don't, nor does
+  any where the paragraph has that off.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_line_end_marks.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: every_closing_mark_hangs_past_the_edge_of_body_text }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

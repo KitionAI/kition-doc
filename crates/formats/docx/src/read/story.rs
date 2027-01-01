@@ -6,6 +6,7 @@ use std::sync::Arc;
 /// ever given it (`Document::add_part` counts up from 1).
 const MISSING_NOTE: u32 = u32::MAX;
 
+use kition_doc_doc::color::Color;
 use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, Line};
 use kition_doc_doc::fields::is_ref_instr;
 use kition_doc_doc::graphic::{Embedded, Graphic, GraphicItem, GraphicKind};
@@ -1861,7 +1862,8 @@ impl Reader<'_> {
     }
 
     /// A VML art text drawing (`v:textpath`, as text watermarks are): a text box
-    /// holding its string in its font and fill colour (over the page at the fill's opacity),
+    /// holding its string in its font and fill colour (at the fill's opacity: a second drawing over it
+    /// shows darker where they meet),
     /// stretched to fill the shape as art text's plain text warp is. `None` without a string or a
     /// fill to see.
     fn read_vml_art_text(&mut self, shape: &El, w: f32, h: f32, float: Float) -> Option<InlineObject> {
@@ -1873,14 +1875,14 @@ impl Reader<'_> {
         }
         let (fill, _, _) = vml_paint(shape);
         let opacity = shape.child("v:fill").and_then(|f| f.attr("opacity")).map_or(1.0, vml_fraction);
-        let color = fill.filter(|_| opacity > 0.0).map(|c| super::drawing_color::over_white(c, opacity))?;
+        let color = fill.filter(|_| opacity > 0.0).map(|c| Color { alpha: (opacity < 1.0).then_some(opacity), ..c.into() })?;
         let style = path.attr("style").unwrap_or("");
         let font = vml_style(style, "font-family").map(|f| f.trim().trim_matches(|c| c == '"' || c == '\'').to_string()).filter(|f| !f.is_empty());
         let bold = vml_style(style, "font-weight").map(|v| v.eq_ignore_ascii_case("bold") || v.parse::<u32>().is_ok_and(|n| n >= 600));
         let italic = vml_style(style, "font-style").map(|v| v.eq_ignore_ascii_case("italic"));
         // The text is stretched to the shape, so its size only has to keep it on one line.
         let size = (w / string.chars().count().max(1) as f32 * 0.8).clamp(1.0, 12.0);
-        let props = CharProps { font: font.clone(), font_ea: font, size: Some(size), bold, italic, color: Some(color.into()), ..Default::default() };
+        let props = CharProps { font: font.clone(), font_ea: font, size: Some(size), bold, italic, color: Some(color), ..Default::default() };
         let mut p = Paragraph::with_text(string, props.clone());
         p.mark = props;
         p.props = kition_doc_doc::props::ParaProps {
@@ -1935,6 +1937,7 @@ impl Reader<'_> {
             self.limit("a table", MAX_ROWS, "rows");
             return None;
         }
+        self.drop_unnamed_bands(&mut table, rows.iter().map(|(tr, _)| *tr));
         for (tr, wrap) in rows {
             self.row_start(tr, wrap, &mut table.rows);
             let mut tcs = Vec::new();
@@ -1989,6 +1992,27 @@ impl Reader<'_> {
             table.grid = g.children("w:gridCol").map(|c| crate::units::tw(c, "w:w").unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT)).collect();
         }
         Some(table)
+    }
+
+    /// A table whose rows or cells name the conditional formats they have, none of them a band, shows
+    /// no bands, whatever its look allows. One that names none is left as its look has it.
+    #[inline(never)]
+    fn drop_unnamed_bands<'a>(&self, table: &mut Table, rows: impl ExactSizeIterator<Item = &'a El>) {
+        let look = table.props.look;
+        if !(look.banded_rows || look.banded_columns) || rows.len() < 2 {
+            return;
+        }
+        let Some(style) = table.props.style.as_deref().and_then(|id| self.doc.styles.table_style(id)).map(|s| s.parts) else { return };
+        let plain = CharProps::default();
+        let has_rows = style.band_fill.is_some() || style.band_borders.is_some() || style.band_chr != plain;
+        let has_columns = style.col_band_fill.is_some() || style.col_band_borders.is_some() || style.col_band_chr != plain;
+        if !(has_rows || has_columns) {
+            return;
+        }
+        if let Some((rows, columns)) = super::props::named_bands(rows) {
+            table.props.look.banded_rows &= rows || !has_rows;
+            table.props.look.banded_columns &= columns || !has_columns;
+        }
     }
 
     /// The margins of `table`'s cells: a cell that sets only some of its own has these on the other sides.
@@ -2187,6 +2211,8 @@ fn anchor_float(c: &El) -> Float {
                     ("bottomMargin", false) => Anchor::BottomMargin,
                     ("line", false) => Anchor::Line,
                     ("paragraph", false) => Anchor::Paragraph,
+                    // Not an area a horizontal position has: the offset counts from the page's edge.
+                    ("paragraph" | "line", true) => Anchor::Page,
                     (_, true) => Anchor::Column,
                     (_, false) => Anchor::Paragraph,
                 };

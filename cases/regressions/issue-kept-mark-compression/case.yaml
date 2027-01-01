@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-kept-mark-compression
+feature: doc.layout.punctuation-compression
+intent: >-
+  All the marks of a line give up their blank halves for a mark that can't start the next line, and
+  only as much as half a character for one that can.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_line_end_marks.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_mark_kept_with_the_text_before_it_takes_all_the_room_the_marks_give }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

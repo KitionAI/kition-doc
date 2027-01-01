@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-narrowed-column-margins
+feature: doc.layout.table-position
+intent: >-
+  Columns narrowed to the page's room shrink by what they have between their cells' margins: the
+  margins keep their width.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_table_columns.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: columns_narrowed_to_the_page_keep_their_cells_margins }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

@@ -8,11 +8,19 @@ use unicode_script::{Script, UnicodeScript};
 
 use crate::para::{ClKind, Cluster, StyleRun};
 
-/// The share of a full-width mark's size it gives up to fit a line: half, and a line gives up no
-/// more than its largest mark's half in all ([`apply`]) (calibrated: one 10.5 pt comma absorbs
-/// 4.7 pt, four absorb 4.7 pt but not 5.7 pt, two 20 pt marks absorb 10 pt but not 11 pt).
+/// The share of a full-width mark's size it gives up to fit a line: half. What they give up it for,
+/// the character that doesn't fit, says how much of it a line takes ([`Marks::bound`],
+/// [`Marks::reach_past`]).
 const SQUEEZE: f32 = 0.5;
 
+/// Full-width marks that give up the blank half after their ink.
+const GIVES_AFTER: &str = "、。，．：；！）》〉」』】〕］｝〗";
+
+/// Full-width marks that give up the blank half before their ink, so they move closer to the text
+/// before them themselves. Quotation marks and the question mark keep their width.
+const GIVES_BEFORE: &str = "（《〈「『【〔［｛〖";
+
+/// What each cluster gives up to fit a line ([`SQUEEZE`]). Empty without character compression.
 pub(super) fn capacities(clusters: &[Cluster], styles: &[StyleRun], text: &str, mode: Option<&str>) -> Vec<f32> {
     if !matches!(mode, Some("compressPunctuation" | "compressPunctuationAndJapaneseKana")) {
         return Vec::new();
@@ -21,9 +29,7 @@ pub(super) fn capacities(clusters: &[Cluster], styles: &[StyleRun], text: &str, 
         .iter()
         .map(|cluster| {
             let character = text.get(cluster.start..cluster.end).and_then(|text| text.chars().next());
-            if cluster.kind != ClKind::Text
-                || !character.is_some_and(|c| matches!(c as u32, 0x3001 | 0x3002 | 0xff01 | 0xff0c | 0xff0e | 0xff1a | 0xff1b | 0xff1f))
-            {
+            if cluster.kind != ClKind::Text || !character.is_some_and(|c| GIVES_AFTER.contains(c) || GIVES_BEFORE.contains(c)) {
                 return 0.0;
             }
             let size = styles.get(cluster.style as usize).map_or(0.0, |style| style.size);
@@ -91,24 +97,25 @@ pub(super) fn apply_gaps(gaps: &[(usize, f32)], first: usize, positions: &mut [f
     removed
 }
 
-/// Remove only the overflow, distributed proportionally across punctuation whitespace, up to the
-/// largest mark's capacity in all. Glyph advances stay intact; line positions carry the reduced
-/// character boxes.
-pub(super) fn apply(capacities: &[f32], range: Range<usize>, positions: &mut [f32], overflow: f32) -> f32 {
+/// Remove only the overflow, distributed proportionally across punctuation whitespace, as far as it
+/// goes. Glyph advances stay intact; line positions carry the reduced character boxes. An opening
+/// mark moves itself.
+pub(super) fn apply(marks: &Marks, range: Range<usize>, positions: &mut [f32], overflow: f32) -> f32 {
     if !overflow.is_finite() || overflow <= 0.0 {
         return 0.0;
     }
-    let capacities = capacities.get(range).unwrap_or(&[]);
+    let before = marks.before.get(range.clone()).unwrap_or(&[]);
+    let capacities = marks.squeeze.get(range).unwrap_or(&[]);
     let total: f32 = capacities.iter().sum();
     if total <= 0.0 {
         return 0.0;
     }
-    let cap = capacities.iter().copied().fold(0.0f32, f32::max);
-    let ratio = (overflow.min(cap) / total).min(1.0);
+    let ratio = (overflow / total).min(1.0);
     let mut removed = 0.0;
     for (index, capacity) in capacities.iter().enumerate() {
+        let own = if before.get(index) == Some(&true) { capacity * ratio } else { 0.0 };
         if let Some(position) = positions.get_mut(index) {
-            *position -= removed;
+            *position -= removed + own;
         }
         removed += capacity * ratio;
     }
@@ -118,10 +125,21 @@ pub(super) fn apply(capacities: &[f32], range: Range<usize>, positions: &mut [f3
     removed
 }
 
+/// Which clusters give up the blank half before their ink. Empty when nothing is squeezed.
+pub(super) fn give_before(clusters: &[Cluster], text: &str, squeeze: &[f32]) -> Vec<bool> {
+    if squeeze.is_empty() {
+        return Vec::new();
+    }
+    let mark = |cluster: &Cluster| text.get(cluster.start..cluster.end).and_then(|text| text.chars().next());
+    clusters.iter().map(|cluster| mark(cluster).is_some_and(|c| GIVES_BEFORE.contains(c))).collect()
+}
+
 /// What full-width punctuation does at a line's end: how much each cluster can give up
 /// ([`capacities`]) and whether it may hang past the right edge.
 pub(super) struct Marks {
     pub squeeze: Vec<f32>,
+    /// Whether each cluster gives up the blank half before its ink ([`give_before`]).
+    pub before: Vec<bool>,
     pub hang: Vec<bool>,
     /// What the automatic gap before each cluster gives up, and how far past the edge the
     /// cluster may reach for the gaps to bring it back ([`gaps`]).
@@ -131,11 +149,76 @@ pub(super) struct Marks {
     pub spread: Vec<bool>,
     /// Whether each cluster gives up its blank left half at a line's start ([`openers`]).
     pub open: Vec<bool>,
+    /// The last cluster before each one that is no marker ([`previous`]).
+    pub previous: Vec<Option<usize>>,
     /// The first cluster of the paragraph's blank end ([`blank_end`]).
     pub blank_from: usize,
     /// Whether each cluster is a mark set closer to the next one ([`tighten`]). Empty when no
     /// text is kerned.
     pub tight: Vec<bool>,
+}
+
+impl Marks {
+    /// Whether cluster `k` can't be parted from the text before it on the line from `c0` on: a letter
+    /// inside a word, a closing mark, the character after an opening one.
+    pub(super) fn bound(&self, clusters: &[Cluster], c0: usize, k: usize) -> bool {
+        if clusters.get(k).is_none_or(|cluster| cluster.kind == ClKind::Marker) {
+            return false;
+        }
+        let before = clusters.get(c0..k).unwrap_or(&[]);
+        // Markers between the two take no room, but a line may end at one.
+        let parted = before.iter().rev().find_map(|cluster| (cluster.break_after || cluster.kind != ClKind::Marker).then_some(cluster.break_after));
+        parted == Some(false)
+    }
+
+    /// The first letter of the word (not an East Asian one) cluster `k` is a letter of, on the line from
+    /// `c0` on.
+    pub(super) fn word_start(&self, clusters: &[Cluster], c0: usize, k: usize) -> Option<usize> {
+        let letter = |k: &usize| {
+            clusters.get(*k).is_some_and(|cluster| cluster.kind == ClKind::Text)
+                && self.spread.get(*k) != Some(&true)
+                && self.squeeze.get(*k).is_none_or(|squeeze| *squeeze <= 0.0)
+                && self.hang.get(*k) != Some(&true)
+        };
+        (c0..=k).rev().take_while(letter).last()
+    }
+
+    /// How far past the right edge cluster `k`, which a line may start with, may reach for the marks
+    /// before it to bring it back: half the width of the character before it with the automatic gap
+    /// after that, and no further than it is wide itself. After a space they give all they can for it.
+    pub(super) fn reach_past(&self, clusters: &[Cluster], c0: usize, k: usize) -> f32 {
+        let advance = |cluster: &Cluster| if cluster.adv.is_finite() { cluster.adv.max(0.0) } else { 0.0 };
+        let gap = self.gaps.get(k).map_or(0.0, |squeeze| squeeze / GAP_SQUEEZE);
+        match clusters.get(k).zip(self.text_before(clusters, c0, k)) {
+            Some((_, before)) if before.kind == ClKind::Space => f32::INFINITY,
+            Some((cluster, before)) if cluster.kind == ClKind::Text => ((advance(before) + gap) * SQUEEZE).min(advance(cluster)),
+            _ => 0.0,
+        }
+    }
+
+    /// Whether a space is before cluster `k` on the line from `c0` on.
+    pub(super) fn after_space(&self, clusters: &[Cluster], c0: usize, k: usize) -> bool {
+        self.text_before(clusters, c0, k).is_some_and(|before| before.kind == ClKind::Space)
+    }
+
+    /// The cluster before `k` on the line from `c0` on that is no marker.
+    fn text_before<'a>(&self, clusters: &'a [Cluster], c0: usize, k: usize) -> Option<&'a Cluster> {
+        clusters.get((*self.previous.get(k)?).filter(|before| *before >= c0)?)
+    }
+}
+
+/// The last cluster before each one that is no marker.
+pub(super) fn previous(clusters: &[Cluster]) -> Vec<Option<usize>> {
+    let mut last = None;
+    (clusters.iter().enumerate())
+        .map(|(k, cluster)| {
+            let before = last;
+            if cluster.kind != ClKind::Marker {
+                last = Some(k);
+            }
+            before
+        })
+        .collect()
 }
 
 /// Full-width marks whose blank half comes after their ink.
@@ -241,32 +324,27 @@ pub(super) fn spreads(clusters: &[Cluster], styles: &[StyleRun], text: &str) -> 
         .collect()
 }
 
+/// Closing marks a line may end with past its right edge: full-width ones, except a question mark,
+/// whose ink fills it, and a full-width full stop, and half-width ones, straight quotation marks not.
+const HANGS: &str = "、。，：；！）》〉」』】〕］｝〗”’.,:;!?)]}";
+
 /// Whether each cluster is a closing mark that may hang past the right edge at a line's end
-/// (ideographic comma and full stop, full-width comma and full stop), when the paragraph lets
-/// punctuation overflow and the mark's East Asian language is Chinese, Japanese or Korean (nothing
-/// hangs in text of another East Asian language, or none). Where marks are kerned (`kerned`: which
-/// clusters are double-byte), every closing mark whose blank half comes after its ink hangs:
-/// brackets, quotation marks, colons and exclamation marks too, a question mark not. Empty when the
-/// paragraph doesn't let punctuation overflow.
-pub(super) fn hangers(clusters: &[Cluster], styles: &[StyleRun], text: &str, overflow: bool, kerned: Option<&[bool]>) -> Vec<bool> {
+/// ([`HANGS`]), when the paragraph lets punctuation overflow (`overflow`) and the mark's East Asian
+/// language is Chinese, Japanese or Korean (nothing hangs in text of another East Asian language,
+/// or none). Empty when the paragraph doesn't let punctuation overflow.
+pub(super) fn hangers(clusters: &[Cluster], styles: &[StyleRun], text: &str, overflow: bool) -> Vec<bool> {
     if !overflow {
         return Vec::new();
     }
-    let closes = |k: usize, cluster: &Cluster, mark: char| {
-        mark != '·' && BLANK_AFTER.contains(mark) && kerned.is_some_and(|wide| wide.get(k) == Some(&true)) && is_kerned(cluster, styles)
-    };
     clusters
         .iter()
-        .enumerate()
-        .map(|(k, cluster)| {
+        .map(|cluster| {
             let character = text.get(cluster.start..cluster.end).and_then(|text| text.chars().next());
             let east_asian = styles.get(cluster.style as usize).and_then(|style| style.rc.lang_ea.as_deref()).is_some_and(|lang| {
                 let lang = lang.get(..2).unwrap_or("");
                 lang.eq_ignore_ascii_case("zh") || lang.eq_ignore_ascii_case("ja") || lang.eq_ignore_ascii_case("ko")
             });
-            east_asian
-                && cluster.kind == ClKind::Text
-                && character.is_some_and(|c| matches!(c as u32, 0x3001 | 0x3002 | 0xff0c | 0xff0e) || closes(k, cluster, c))
+            east_asian && cluster.kind == ClKind::Text && character.is_some_and(|c| HANGS.contains(c))
         })
         .collect()
 }
