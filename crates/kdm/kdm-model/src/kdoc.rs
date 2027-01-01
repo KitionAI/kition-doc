@@ -5,13 +5,14 @@
 //! itself is kition-sdk's `kition-container` (`KitModel` M25 to M27, bytes only), for the format
 //! [`KDOC`].
 //!
-//! Where no host keeps assets the file carries the bytes itself ([`write_carrying`]), as entries
+//! Where nobody else keeps the bytes the file carries them itself ([`write_carrying`]), as entries
 //! `assets/<sha256>` beside the content. An entry counts only while its bytes hash to its name: any
 //! other is dropped, and what the content names by it is missing.
 
 use kition_container::{ASSETS, ContainerError, Format, Meta, Parts};
 use kition_kit::kdm::asset::is_asset_hash;
-use kition_kit::kdm::{ActorId, KDM_VERSION, KdmError, KdmState};
+use kition_kit::kdm::list::sync_set;
+use kition_kit::kdm::{ActorId, KDM_VERSION, KdmError, KdmState, ObjectId};
 use kition_kit::session::{KitError, KitModel, MemoryBlobs, Result, sha256_hex};
 
 use crate::{DocModel, SCHEMA_VERSION};
@@ -122,11 +123,18 @@ pub fn write_carrying(kdm_state: &KdmState, extra: &[(String, Vec<u8>)], assets:
 }
 
 /// `bytes` (a `.kdoc` file) holding the document `snapshot` holds instead of its own (`file.fork`):
-/// its content and `meta.json`'s docId the snapshot's; its other entries kept, the assets it carries too.
+/// its content and `meta.json`'s docId the snapshot's; its other entries kept, and of the assets it
+/// carries those the document uses still (one without the comments has no use for their pictures).
 pub fn replace_kdm_state(bytes: &[u8], snapshot: &[u8]) -> Result<Vec<u8>> {
     let parts = KDOC.read(bytes).map_err(container_error)?;
     let kdm_state = KdmState::load(DocModel::schema(), snapshot, ActorId::random()).map_err(refused)?;
-    write(&kdm_state, &parts.extra)
+    let (mut assets, extra) = apart(parts.extra);
+    if !assets.0.is_empty() {
+        let (document, ids) = crate::read_document(&kdm_state, &assets).map_err(crate::kit_err)?;
+        let used = crate::assets_in_use(&kdm_state, &document, &ids)?;
+        assets.0.retain(|hash, _| used.contains(hash));
+    }
+    write_carrying(&kdm_state, &extra, &assets)
 }
 
 /// What [`with_new_properties`] wrote of the properties it was given.
@@ -139,8 +147,10 @@ pub struct WrittenProperties {
 /// `bytes` (a `.kdoc` file) as a new document made from it (`KitTemplates 1.0` TI4, TI5): its
 /// document properties' created and modified times `now`, a revision number started again at 1,
 /// who saved it last the person named by `author` (nobody without one), and `author` and `title`
-/// written as its author and title. Everything else, the document id included, stays as it is;
-/// a file is the same bytes for the same arguments.
+/// written as its author and title. A picture the document no longer shows, kept for undo, is none of
+/// the new document's, which has nothing to undo: it is not named, and nobody looks for its bytes.
+/// Everything else, the document id included, stays as it is; a file is the same bytes for the same
+/// arguments.
 pub fn with_new_properties(bytes: &[u8], now: &str, author: Option<&str>, title: Option<&str>) -> Result<(Vec<u8>, WrittenProperties)> {
     let file = read(bytes)?;
     let mut kdm_state = file.kdm_state(ActorId::random())?;
@@ -166,9 +176,22 @@ pub fn with_new_properties(bytes: &[u8], now: &str, author: Option<&str>, title:
     if let Some(title) = title {
         properties.insert("title".into(), title.into());
     }
+    let (document, ids) = crate::read_document(&kdm_state, &file.assets).map_err(crate::kit_err)?;
+    let shown = document.shown_media();
+    let (left, gone): (Vec<_>, Vec<_>) = ids.media.iter().partition(|(key, _)| shown.contains(key.as_str()));
+    let left: Vec<ObjectId> = left.into_iter().map(|(_, object)| object.clone()).collect();
     kdm_state.transact(&kition_kit::kdm::Origin::system("template.instantiate"), |tx| {
+        for (_, object) in &gone {
+            tx.delete(object)?;
+        }
+        if !gone.is_empty() {
+            sync_set(tx, &root, "media", &left)?;
+        }
         tx.set(&root, "properties", serde_json::Value::Object(properties))
     })?;
-    let bytes = write_carrying(&kdm_state, &file.extra, &file.assets)?;
+    let used = crate::assets_in_use(&kdm_state, &document, &ids)?;
+    let mut assets = file.assets;
+    assets.0.retain(|hash, _| used.contains(hash));
+    let bytes = write_carrying(&kdm_state, &file.extra, &assets)?;
     Ok((bytes, WrittenProperties { author: author.is_some(), title: title.is_some() }))
 }

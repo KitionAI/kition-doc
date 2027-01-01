@@ -1,0 +1,30 @@
+format: 1
+id: regressions/issue-kdoc-carries-what-it-shows
+feature: doc.file.kdoc
+intent: >-
+  A .kdoc written without the editor carries the bytes of the pictures the document shows, however the
+  document came to be open. The merge of an agent's draft wrote the file without the pictures it had
+  carried, and said it was merged; so did every file written from a state. A picture that was deleted or
+  replaced stayed in the file, which grew when its picture was compressed, and whoever was given the file
+  could take it out: it is in the file no more. Undo after the save brings the picture back, into the next
+  file too. The pictures of headers and footers, notes, comments, text boxes and tracked deletions are
+  carried like those of the text. A document made from such a file misses nothing, and one made without the
+  comments holds none of their pictures.
+layer: gate
+dimension: data-safety
+tags: [agents, kdoc, drafts]
+source:
+  kind: issue
+  from: a merged draft that left the .kdoc without its pictures, and deleted pictures that stayed in it (2027-01-01)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: kdoc_assets, filter: a_merged_draft_leaves_the_pictures_in_the_kdoc }
+  - cargo-test: { package: kition-doc, test: kdoc_assets, filter: a_deleted_picture_leaves_the_kdoc }
+  - cargo-test: { package: kition-doc-kit, test: kdoc_assets, filter: a_kdoc_written_from_a_state_carries_the_pictures }
+  - cargo-test: { package: kition-doc-kit, test: kdoc_assets, filter: a_kdoc_carries_no_picture_that_was_deleted }
+  - cargo-test: { package: kition-doc-kit, test: kdoc_assets, filter: a_kdoc_carries_the_pictures_of_every_place }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2027-01-01"

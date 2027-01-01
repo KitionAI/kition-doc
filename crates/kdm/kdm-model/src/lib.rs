@@ -132,6 +132,23 @@ pub fn document_blobs(document: &Document) -> kition_kit::session::MemoryBlobs {
     out
 }
 
+/// The assets (by hash) a file of `document`, which `kdm_state` holds under `ids`, needs: the
+/// pictures it shows ([`Document::shown_media`]) and the package parts it keeps. A picture deleted
+/// or replaced stays in the KDM state, where undo finds it, but whoever is given the file is not
+/// given that.
+pub fn assets_in_use(kdm_state: &KdmState, document: &Document, ids: &Ids) -> Result<BTreeSet<String>> {
+    let hash =
+        |reference: Option<&serde_json::Value>| reference.and_then(|r| r.as_str()).and_then(kition_kit::kdm::asset::asset_hash_of).map(str::to_owned);
+    let mut out = BTreeSet::new();
+    for object in document.shown_media().into_iter().filter_map(|key| ids.media.get(key)) {
+        out.extend(hash(Some(&kdm_state.get(object, "asset")?)));
+    }
+    if let serde_json::Value::Object(parts) = kdm_state.get(&root_id(), "passthrough")? {
+        out.extend(parts.values().filter_map(|part| hash(part.get("asset"))));
+    }
+    Ok(out)
+}
+
 fn ext_of(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
     if lower.contains('.') { lower.rsplit('.').next().unwrap_or("").to_owned() } else { String::new() }

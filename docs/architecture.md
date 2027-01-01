@@ -61,8 +61,9 @@ A ZIP (kition-base's `kition-container`, the format `KDOC` in `crates/kdm/kdm-mo
 first, then `meta.json` (`format`, `formatVersion`, `kit`, `kdm`, `schemaVersion`, `docId`) and
 `content.json`, the KDM state's KDM content (state only, no history; the same state is the same
 bytes). Pictures and kept package parts are `kition-asset:` references in it, and comments
-are the KDM state's threads with their authors' identities. Their bytes are the host's to keep; where
-no host does, the file carries them as `assets/<sha256>` entries (below). Entries this build does not
+are the KDM state's threads with their authors' identities. Their bytes are entries `assets/<sha256>`
+beside the content where whoever opens the file would not find them otherwise (see "Which bytes a
+`.kdoc` carries"). Entries this build does not
 know are written back as they were. The reader refuses what is no `.kdoc` (`not-a-doc`), a damaged one
 (`damaged`: missing entries, unsafe or repeated names, encryption, ZIP64, the entry and size
 limits, a `meta.json` naming another document) and a newer one (`too-new`). Opened, the document
@@ -282,18 +283,34 @@ file lacks is said and not hidden: the engine keeps what it wrote the file witho
 document's summary tells an agent. A copy, an export and a print are refused instead: one that lacks
 a picture looks done and is not.
 
-A `.kdoc` alone, copied or mailed out of the workspace it was made in, comes without its pictures: they
+A `.kdoc` the editor wrote, copied or mailed out of the workspace on its own, comes without its pictures: they
 go along in the package the host makes (Send a Copy). Opened where the store has not got them, the
 editor says so, with the pages (`DocAssets.notHere`).
 
-A document an agent works on without the editor has no host that keeps assets, and its `.kdoc` carries
-them itself: the bytes of every picture and kept part it names, each an entry `assets/<sha256>` (the
-asset standard, K3; `DocDocument::kdoc_file`, `kdm_model::kdoc::write_carrying`). Opening a `.kdoc`
-takes the bytes from the file first. Opened in the editor, such a file shows its pictures, `wantedAssets`
-asks for none of them, and its save goes on carrying those it was opened with while the document names
-them; the editor keeps them in the host's store too, as it does those of a `.docx`. What was never in the
-file is only named. An entry whose bytes do not hash to its name is no asset and is left out. A state the
-host keeps with its blobs (an agent's draft, a shared document) names its assets, as in the editor.
+### Which bytes a `.kdoc` carries
+
+A `.kdoc` carries the bytes whoever opens it next would not find otherwise, and no others (the asset
+standard, K3). Who writes the file decides, never how the document came to be open, nor which command
+writes it: a save, a save under another name, a copy, a merged draft, a fork, a state or a shared
+document written to a file.
+
+- **The editor** puts every asset in the host's store, so its file names them; of one the store does not
+  take the person is told (above). Those the file was opened with are the exception: it goes on carrying
+  them.
+- **The kit served over the Kit Process Protocol** (an agent without the editor, a server) has no store
+  to put them in, whether or not its host keeps one. Its file carries all it has the bytes of.
+
+Either way only for what the document shows, wherever that is (the text, headers and footers of every
+kind, notes, comments, text boxes, tracked deletions: `Document::shown_media`), and for the package parts
+it keeps, saved Quick Parts among them. A picture deleted or replaced stays in the KDM state and in the
+session, so Undo brings it back and the next save carries it again; the file does not hold it for whoever
+it is given to. An asset named and not here is only named, and the document says so.
+
+The rule is in `DocDocument::kdoc_file` and `kdm_model::assets_in_use`; the entries are written and read
+by `kdm_model::kdoc`. Opening takes the bytes from the file first, so the editor asks for none of them
+(`wantedAssets`) and keeps them in the host's store too, as it does those of a `.docx`. An entry whose
+bytes do not hash to its name is no asset and is left out. A file made from another (`file.fork`, a new
+document from a template) carries what that one did of what it still uses.
 
 ## Where the hand's gestures live
 

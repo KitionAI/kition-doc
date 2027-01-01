@@ -282,16 +282,17 @@ impl Session {
 
     /// The document's `.kdoc` file (its KDM state's content, `kdm_model::kdoc::write_carrying`),
     /// with `extra` (entries the file it was opened from had and this build does not know) written
-    /// back, and the bytes that are here of the assets `carries` says the file holds itself, by hash.
-    /// Anything not written to the KDM state yet is written first.
+    /// back, and the bytes that are here of the assets `carries` says the file holds itself, by hash:
+    /// of the pictures the document shows and the parts it keeps alone
+    /// ([`DocSession::assets_in_use`]). Anything not written to the KDM state yet is written first.
     pub fn kdoc_bytes(&mut self, extra: &[(String, Vec<u8>)], carries: &dyn Fn(&str) -> bool) -> Result<Vec<u8>, CmdError> {
-        self.active_kdm()?;
-        let assets = self.assets_here(carries);
+        let used = self.active_kdm()?.assets_in_use().map_err(kdm_error)?;
+        let assets = self.assets_here(&|hash| used.contains(hash) && carries(hash));
         kdm_model::kdoc::write_carrying(self.active_kdm()?.kdm_state(), extra, &assets).map_err(kdm_error)
     }
 
-    /// The bytes that are here of the assets the document names that `wanted` picks, by hash; none
-    /// without a KDM state.
+    /// The bytes that are here of the assets the document names that `wanted` picks, by hash, those
+    /// of a deleted picture too (undo brings it back); none without a KDM state.
     pub fn assets_here(&self, wanted: &dyn Fn(&str) -> bool) -> MemoryBlobs {
         let mut here = MemoryBlobs::default();
         let Some(kdm) = self.kdm() else { return here };

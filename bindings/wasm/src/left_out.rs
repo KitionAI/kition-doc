@@ -1,6 +1,6 @@
 //! What a file of the document lacks: the pictures it shows and the package parts it keeps whose
-//! bytes the engine was not given, or that the host's store did not take (a `.kdoc` only names
-//! them, unless it carries them itself: [`DocDocument::kdoc_file`]). The document's own file is
+//! bytes the engine was not given, or that the host's store did not take (the editor's `.kdoc` only
+//! names them, unless it carries them itself: [`DocDocument::kdoc_file`]). The document's own file is
 //! written all the same ([`KitDocument::save`]), so what a person wrote is never held back by a
 //! picture; the editor tells the person ([`DocDocument::lacking`]) and the one line on the document
 //! tells an agent ([`KitDocument::summary`]).
@@ -23,8 +23,8 @@ pub(crate) struct LeftOut {
     pub(crate) lacking: Lacking,
     /// The assets the host's store did not take (their hashes), as the editor said after the write.
     refused: BTreeSet<String>,
-    /// The document is a state its host keeps with the bytes of its assets, not a file.
-    pub(crate) host_keeps: bool,
+    /// The document was opened from a state (an agent's draft, a shared document), not from a file.
+    pub(crate) from_state: bool,
 }
 
 /// How many parts of a damaged file the one line on the document names, and how much of a name.
@@ -77,12 +77,13 @@ impl DocDocument {
         self.session().copy_to_keep(name, crate::files::served())
     }
 
-    /// The document as a `.kdoc`. It names its pictures and kept parts, whose bytes the host's store
-    /// keeps. Where there is none ([`Self::no_store`]) the file carries the bytes itself, and it goes on
-    /// carrying those it was opened with (kition-base's asset standard, K3).
+    /// The document as a `.kdoc`, with the bytes whoever opens it next would not find otherwise (the
+    /// rule: `docs/architecture.md`, "Which bytes a `.kdoc` carries"). Served for agents and servers
+    /// there is no store to hand them to, so the file carries all that are here; the editor hands them
+    /// to the host's store, and its file goes on carrying those it was opened with. However the document
+    /// came to be open makes no difference.
     pub(crate) fn kdoc_file(&self) -> Result<Vec<u8>, String> {
-        let no_store = self.no_store();
-        let carries = |hash: &str| no_store || self.kdoc_assets.contains(hash);
+        let carries = |hash: &str| crate::files::served() || self.kdoc_assets.contains(hash);
         self.session().kdoc_bytes(&self.kdoc_extra, &carries).map_err(|error| error.to_string())
     }
 
@@ -120,16 +121,11 @@ impl DocDocument {
         json!({ "pictures": lacking.pictures.len(), "pages": pages, "parts": lacking.parts.len(), "names": names })
     }
 
-    /// Whether no host keeps assets for the document: it is served for agents, without the editor, from
-    /// a file and not from a state its host keeps.
-    fn no_store(&self) -> bool {
-        crate::files::served() && !self.left_out.borrow().host_keeps
-    }
-
-    /// Refuses to save a Quick Part in a `.kdoc` no host keeps assets for ([`Self::no_store`]).
+    /// Refuses to save a Quick Part in a `.kdoc` served for agents, without the editor, but not in a
+    /// state the document was opened from.
     pub(crate) fn refuse_unstored_part(&self, command: &str, params: &Value) -> Result<(), String> {
         let saves = matches!(command, "quickPart.insert" | "autoText.insert") && params.get("save").is_some_and(Value::is_string);
-        if !saves || self.format != "kdoc" || !self.no_store() {
+        if !saves || self.format != "kdoc" || !crate::files::served() || self.left_out.borrow().from_state {
             return Ok(());
         }
         Err(format!(

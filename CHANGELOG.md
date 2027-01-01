@@ -11,9 +11,10 @@
 - Convert to Text keeps the pictures in the table's cells and the look of their words: fonts, sizes, colours, links and
   the paragraphs' styles. Only the bare words were left. One Undo brings the table back.
 - A .kdoc an agent writes without the editor holds the pictures and Quick Parts of its document itself (`assets/<sha256>`
-  entries), and so does one made from a .docx there. It only named them, and they were gone once it was closed. Opened
-  again, in the editor too, the file brings them along and goes on holding them. Where the host keeps them, as the
-  editor's does, the file names them as before.
+  entries), and so does one made from a .docx there and the one an agent's draft is merged into. It only named them, and
+  they were gone once it was closed. Opened again, in the editor too, the file brings them along and goes on holding
+  them. It holds what the document shows: a picture that is deleted, replaced or compressed leaves the file, and Undo
+  brings it back. Where the host keeps them, as the editor's does, the file names them as before.
 - Envelopes, Labels, merged letters (Finish & Merge) and a new blank page made of an open document are one step of whoever
   made them, in a document the host saves: Undo brings the letter back, and the steps before it can still be undone. They
   used to clear the history, and Undo did nothing. An envelope of a document with a password is saved with that password.

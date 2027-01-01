@@ -617,7 +617,7 @@ impl kition_kit::session::model::KdmStatePort for DocDocument {
         let assets = decode_assets(blobs)?;
         let (session, _) = restore_with(name, &[], snapshot, assets, false)?;
         let doc = Self::from_session(session).named(name);
-        doc.left_out.borrow_mut().host_keeps = true;
+        doc.left_out.borrow_mut().from_state = true;
         Ok(doc)
     }
 }

@@ -481,6 +481,11 @@ impl DocSession {
         out
     }
 
+    /// Those of them a file of the document needs ([`crate::assets_in_use`]).
+    pub fn assets_in_use(&self) -> Result<BTreeSet<String>> {
+        crate::assets_in_use(&self.kdm_state, &self.model.document, self.model.ids())
+    }
+
     /// The hashes of the assets the view read as empty bytes because the engine was not given
     /// them yet (the editor reads them from the host, [`DocSession::add_blobs`]).
     pub fn missing_assets(&self) -> Vec<String> {

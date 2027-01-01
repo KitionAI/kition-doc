@@ -22,12 +22,21 @@ Kition Doc edits two kinds of file:
   | `mimetype` | stored, first, no extra field | `application/vnd.kition.doc+zip` |
   | `meta.json` | DEFLATE | `format` (`kition.doc`), `formatVersion` (1), `kit` (`kit.doc`), `kdm` (1), `schemaVersion` (the document's minimum schema version), `docId` |
   | `content.json` | DEFLATE, level 6 | the document's content in the KDM content encoding: the objects below, their state and nothing else |
+  | `assets/<sha256>`, any number, sorted by name | stored or DEFLATE | the bytes of one asset the content names, `<sha256>` being their SHA-256 in 64 small hexadecimal digits |
 
-  The file holds no history, no view of the document (the page shown, the zoom) and no picture
-  bytes: a picture is a `Media` object holding an asset reference (`asset`, `mime`, `KitModel`
-  M30), and a package part kept from a `.docx` is one too; the host keeps the bytes. Any other
-  entry with a safe name is kept byte for byte and written back after these, and the same content
-  is the same bytes.
+  The file holds no history and no view of the document (the page shown, the zoom). A picture is a
+  `Media` object holding an asset reference (`asset`, which is `kition-asset:<sha256>`, and `mime`,
+  `KitModel` M30), and so is a package part kept from a `.docx`, in `passthrough`. The bytes are in the
+  `assets/` entries where whoever opens the file would not find them otherwise, as in every file an
+  agent or a server writes; a file the editor writes names them, and its host keeps them
+  (`docs/architecture.md`, "Which bytes a `.kdoc` carries"). So a reader takes an asset from the file
+  first, then from its host, and shows a placeholder for one that is in neither: an asset without an
+  entry is no damage. An entry whose bytes do not have the hash it is named by is not that asset; it is
+  passed over and not written back. The content may name pictures the document no longer shows, kept for
+  Undo; the file holds no bytes of those.
+
+  Any other entry with a safe name is kept byte for byte and written back after these, and the same
+  content with the same assets is the same bytes.
 
   A reader refuses a file, opening nothing, with one of three codes: `not-a-doc` (no stored
   `mimetype` first entry naming the document's media type, or a `meta.json` or content that names
