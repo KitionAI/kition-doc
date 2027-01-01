@@ -141,7 +141,7 @@ const LIST_SWITCHES: ReadonlySet<string> = new Set(['paragraph.bullets', 'paragr
 export function copyRows(path: string, t: (key: string) => string): FileMenuRow[] {
   const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
   if (['docx', 'docm', 'dotx', 'dotm'].includes(ext)) return [{ label: t('saveAsKdoc'), command: 'file.saveAsKdoc' }]
-  if (ext === 'kdoc') return [{ label: t('exportAs'), rows: [{ label: t('wordDocument'), command: 'file.exportDocx' }] }]
+  if (ext === 'kdoc') return [{ menu: 'Export', label: t('exportAs'), rows: [{ label: t('wordDocument'), command: 'file.exportDocx' }] }]
   return []
 }
 
@@ -161,7 +161,7 @@ function ownFileRows(commands: readonly { id: string; title: string; menu?: stri
     if (!submenus.has(under)) {
       const inner: FileMenuRow[] = []
       submenus.set(under, inner)
-      rows.push({ label: phrase(under), rows: inner })
+      rows.push({ menu: under, label: phrase(under), rows: inner })
     }
     submenus.get(under)?.push(row)
   }
