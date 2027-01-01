@@ -1,6 +1,7 @@
 //! What `doc_query` reads of the document's structured values (sections, styles, lists, tables,
-//! comments, tracked changes, fields) goes back through a batch's `set` unchanged: each value
-//! written at the path it was read from leaves the document as it was.
+//! tracked changes, fields) goes back through a batch's `set` unchanged: each value written at the
+//! path it was read from leaves the document as it was. Comments are written by the comment commands
+//! alone: a `set` of any value of them is refused, and leaves the document as it was too.
 
 use serde_json::{Value, json};
 
@@ -16,7 +17,7 @@ fn bytes() -> Vec<u8> {
         doc.execute(command, params.clone()).unwrap_or_else(|error| panic!("{command} {params}: {error}"))
     };
     run(&mut doc, "select.range", json!({ "anchor": { "block": 0, "off": 0 }, "focus": { "block": 0, "off": 5 } }));
-    run(&mut doc, "comment.add", json!({ "body": "Check this" }));
+    run(&mut doc, "comment.add", json!({ "body": "Check this", "name": "Ann Lee" }));
     run(&mut doc, "style.add", json!({ "name": "Quote Box" }));
     run(&mut doc, "caret.set", json!({ "pos": { "block": 1, "off": 0 } }));
     run(&mut doc, "paragraph.bullets", json!({}));
@@ -76,6 +77,30 @@ async fn back(f: &Fixture, ask: Value, fields: &[&str], map_fields: &[&str]) -> 
     problems
 }
 
+/// Reads `fields` of the comment objects `ask` names and writes each value back with `set`: every one
+/// is refused as read-only, and the document stays at its revision. Answers what went wrong.
+async fn refused(f: &Fixture, mut ask: Value, fields: &[&str]) -> Vec<String> {
+    ask["fields"] = json!(fields);
+    let read = f.call("query", ask.clone()).await.unwrap_or_else(|error| panic!("query {ask}: {error}"));
+    let objects = read["objects"].as_array().cloned().unwrap_or_default();
+    assert!(!objects.is_empty(), "nothing read for {ask}");
+    let before = f.basis().await;
+    let mut problems = Vec::new();
+    for object in &objects {
+        for field in fields {
+            let op = json!({ "op": "set", "target": object["id"], "field": field, "value": object["fields"][*field] });
+            match f.batch(json!({ "ops": [op.clone()] })).await {
+                Err(error) if error["error"]["code"] == "read-only" => {}
+                other => problems.push(format!("{op} is not refused as read-only: {other:?}")),
+            }
+        }
+    }
+    if f.basis().await != before {
+        problems.push(format!("{ask}: a refused write changed the document"));
+    }
+    problems
+}
+
 #[tokio::test]
 async fn structured_values_go_back_through_set_unchanged() {
     let f = Fixture::with(Guard::Premise, &bytes());
@@ -104,7 +129,7 @@ async fn structured_values_go_back_through_set_unchanged() {
         .find_map(|run| run["attributes"]["object"].as_str().map(str::to_owned))
         .unwrap();
     problems.extend(back(&f, json!({ "objects": [field] }), &["value"], &[]).await);
-    // The comment thread and its comment.
+    // The comment thread and its comment, which a batch only reads.
     let listed = f.run(None, json!([{ "command": "comment.list", "params": {} }])).await.unwrap();
     let threads: Vec<Value> = listed["completed"][0]["result"]["threads"]
         .as_array()
@@ -114,12 +139,11 @@ async fn structured_values_go_back_through_set_unchanged() {
         .filter_map(|thread| thread["id"].as_str().map(|id| json!(id)))
         .collect();
     assert!(!threads.is_empty(), "comment.list: {listed}");
-    problems.extend(back(&f, json!({ "objects": threads }), &["anchor", "resolved", "props"], &[]).await);
-    problems.extend(
-        back(&f, json!({ "objects": threads, "follow": "comments" }), &["author", "name", "body", "created", "initials", "props"], &[]).await,
-    );
+    problems.extend(refused(&f, json!({ "objects": threads }), &["anchor", "resolved", "props"]).await);
+    problems
+        .extend(refused(&f, json!({ "objects": threads, "follow": "comments" }), &["author", "name", "body", "created", "initials", "props"]).await);
     assert!(problems.is_empty(), "{}", problems.join("\n"));
-    // Nothing changed: the file's text is as it was (each write's revision is checked in `back`).
+    // Nothing changed: the file's text is as it was (each write's revision is checked in `back` and `refused`).
     assert_eq!(f.texts(), texts);
     f.close().await;
 }

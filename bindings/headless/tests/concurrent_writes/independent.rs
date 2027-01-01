@@ -1231,24 +1231,26 @@ async fn deleting_a_reply_rests_on_its_discarded_initials() {
         for relevant in [true, false] {
             let f = Fixture::with(Guard::Premise, &bytes);
             let basis = f.basis().await;
-            if relevant {
+            if relevant && outside {
+                f.rewrite(&with_part_xml(&bytes, "word/comments.xml", |xml| {
+                    // The reply names nobody, so its initials are empty; the thread's first comment has Ann's.
+                    assert_eq!(xml.matches(r#"w:initials="""#).count(), 1, "{xml}");
+                    xml.replace(r#"w:initials="""#, r#"w:initials="ZZ""#)
+                }));
+            } else if relevant {
+                // No writer in Kition changes the initials alone: a batch that would is refused.
                 let input = json!({ "path": FILE, "ops": [{ "op": "set", "target": reply, "field": "initials", "value": "ZZ" }] });
-                if outside {
-                    let other = Fixture::with(Guard::Premise, &bytes);
-                    other.batch(input).await.unwrap();
-                    f.rewrite(&std::fs::read(other.root.join(FILE)).unwrap());
-                    other.close().await;
-                } else {
-                    let answer = tools::call_as_environment(&f.kits, "doc_batch", &input, f.options, "test-colleague").await;
-                    assert!(matches!(answer, Some(Ok(_))), "{answer:?}");
-                }
+                let answer = tools::call_as_environment(&f.kits, "doc_batch", &input, f.options, "test-colleague").await;
+                let Some(Err(error)) = answer else { panic!("a batch wrote a comment: {answer:?}") };
+                assert_eq!(error.structured()["error"]["code"], "read-only", "{error:?}");
+                assert!(std::fs::read(f.root.join(FILE)).unwrap() == bytes, "the refused batch wrote the file");
             } else if outside {
                 f.colleague(&[("file.properties", json!({ "set": { "title": "Unrelated" } }))]);
             } else {
                 same_server(&f, &[("file.properties", json!({ "set": { "title": "Unrelated" } }))]).await;
             }
             let result = f.run(Some(basis), json!([{ "command": "comment.delete", "params": { "id": thread, "comment": reply } }])).await;
-            if relevant {
+            if relevant && outside {
                 conflict(&result.unwrap_err(), "changed");
             } else {
                 result.unwrap();
@@ -2384,6 +2386,11 @@ async fn header_controls_rest_on_the_section_that_shows_the_header() {
 
 /// The Word file `bytes` with `edit` applied to its body's XML.
 fn with_body_xml(bytes: &[u8], edit: impl Fn(String) -> String) -> Vec<u8> {
+    with_part_xml(bytes, "word/document.xml", edit)
+}
+
+/// The Word file `bytes` with `edit` applied to the XML of its part `part`.
+fn with_part_xml(bytes: &[u8], part: &str, edit: impl Fn(String) -> String) -> Vec<u8> {
     use std::io::{Read, Write};
     let mut from = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     let mut to = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -2391,7 +2398,7 @@ fn with_body_xml(bytes: &[u8], edit: impl Fn(String) -> String) -> Vec<u8> {
         let mut entry = from.by_index(at).unwrap();
         let (name, mut content) = (entry.name().to_owned(), Vec::new());
         entry.read_to_end(&mut content).unwrap();
-        if name == "word/document.xml" {
+        if name == part {
             content = edit(String::from_utf8(content).unwrap()).into_bytes();
         }
         to.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
