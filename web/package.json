@@ -7,7 +7,6 @@
   "type": "module",
   "packageManager": "pnpm@10.34.9",
   "scripts": {
-    "postinstall": "sh scripts/base-of-this-branch.sh",
     "engine": "sh scripts/build-engine.sh",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -41,7 +40,7 @@
     "test:contract": "node ../../kition-base/tools/check-manifest.mjs ../kit.json --module public/engine"
   },
   "dependencies": {
-    "@kition/base": "0.2.2026123020",
+    "@kition/base": "0.2.2026123120",
     "@kition/tessera": "0.2.2026123015",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
