@@ -2,7 +2,7 @@
 //! all beside an object or none of them is: it starts where the object does, and when it is taller
 //! than what is left beside the object it goes below it as a whole.
 
-use crate::para::{Clear, Exclusion, ParaLayout};
+use crate::para::{ALL_LINES, Clear, Exclusion, ParaLayout};
 
 /// How often a paragraph is moved past an object before it stays where it is.
 const TRIES: usize = 16;
@@ -33,6 +33,7 @@ pub(crate) fn lay_out<P: std::ops::Deref<Target = ParaLayout>>(areas: &mut Vec<E
                 clear: Clear::Below,
                 above,
                 spaced: false,
+                lines: ALL_LINES,
             });
         } else if !pass_below(&pl, areas, width) {
             break;

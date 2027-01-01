@@ -3,13 +3,14 @@ id: regressions/issue-apart-stays-on-its-page
 feature: doc.layout.float-position
 intent: >-
   An object that may not overlap another as large as its page stays where it is put, and is not moved
-  below the end of the page.
+  below the end of the page. Two objects that may not overlap each other are apart over such a one too.
 layer: gate
 dimension: fidelity
 source: { kind: synthetic, from: crates/engine/layout/src/tests_reaching_floats.rs, license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-doc-layout, filter: an_object_that_may_not_overlap_stays_on_its_page }
+  - cargo-test: { package: kition-doc-layout, filter: objects_that_may_not_overlap_are_apart_over_one_as_large_as_the_page }
 expected:
   - { actual: exit, compare: exit, value: 0 }
 since: "2027-01-01"

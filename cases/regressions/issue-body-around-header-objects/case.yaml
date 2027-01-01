@@ -12,6 +12,8 @@ input: []
 steps:
   - cargo-test: { package: kition-doc-layout, filter: the_body_goes_around_the_objects_of_headers_and_footers }
   - cargo-test: { package: kition-doc-layout, filter: the_rest_of_a_paragraph_goes_around_the_objects_of_its_page }
+  - cargo-test: { package: kition-doc-layout, filter: the_rest_of_a_paragraph_with_a_taller_mark_goes_around_the_objects_of_its_page }
+  - cargo-test: { package: kition-doc-layout, filter: a_very_long_paragraph_is_laid_out_a_bounded_number_of_times }
   - cargo-test: { package: kition-doc-layout, filter: an_object_below_the_body_moves_no_line_of_the_next_page }
 expected:
   - { actual: exit, compare: exit, value: 0 }

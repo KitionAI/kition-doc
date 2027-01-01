@@ -412,7 +412,12 @@ pub struct Exclusion {
     /// Whether the paragraph's space after keeps clear of it too, with its last line (not where the
     /// next paragraph closes up to it).
     pub spaced: bool,
+    /// The lines of the paragraph it is in the way of: from the first up to the second (see [`ALL_LINES`]).
+    pub lines: (usize, usize),
 }
+
+/// Every line of a paragraph.
+pub const ALL_LINES: (usize, usize) = (0, usize::MAX);
 
 impl Exclusion {
     /// The area as the first line of its paragraph meets it, `first`, and the last one with the
@@ -2089,7 +2094,8 @@ fn break_lines(
                 let lo = line_left(pl, lines.len(), first) - indent;
                 let after = (lines.len() >= closing).then_some(rp.space_after);
                 met.clear();
-                met.extend(exclusions.iter().map(|e| e.met_by(first, after)));
+                let here = exclusions.iter().filter(|e| (e.lines.0..e.lines.1).contains(&lines.len()));
+                met.extend(here.map(|e| e.met_by(first, after)));
                 match row_spans(&met, top, est_h, text_pad(pl, i, base_right - lo), lo, base_right).map(|mut spans| (spans.pop_front(), spans)) {
                     Ok((Some((a, b)), rest)) => {
                         row_rest = rest;
@@ -3353,7 +3359,16 @@ mod tests {
         let outline: Vec<Exclusion> = (0..40)
             .map(|k| {
                 let (top, grown) = (k as f32 * 0.5, k as f32);
-                Exclusion { top, bottom: top + 0.5, left: 140.0 - grown, right: 260.0 + grown, clear: Clear::Outline, above: 0.0, spaced: false }
+                Exclusion {
+                    top,
+                    bottom: top + 0.5,
+                    left: 140.0 - grown,
+                    right: 260.0 + grown,
+                    clear: Clear::Outline,
+                    above: 0.0,
+                    spaced: false,
+                    lines: ALL_LINES,
+                }
             })
             .collect();
         assert_eq!(row_spans(&outline, 0.0, 20.0, 0.0, 0.0, 400.0), Ok(VecDeque::from([(0.0, 101.0), (299.0, 400.0)])));

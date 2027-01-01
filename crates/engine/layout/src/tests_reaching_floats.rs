@@ -451,6 +451,59 @@ fn the_rest_of_a_paragraph_goes_around_the_objects_of_its_page() {
     }
 }
 
+/// Lines lower than the paragraph's mark keep clear of the next page's objects by their own height: none is
+/// beside one it meets, and the first under one starts where that ends.
+#[test]
+fn the_rest_of_a_paragraph_with_a_taller_mark_goes_around_the_objects_of_its_page() {
+    let lay = |wrap: Wrap| {
+        let mut anchor = paragraph("Letterhead", 0.0, 0.0);
+        anchor.insert_object(0, object(90.0, 30.0, Anchor::Page, 100.0, wrap), &Default::default()).unwrap();
+        let mut body = Paragraph::with_text(&"One line after the other. ".repeat(600), CharProps { size: Some(10.0), ..Default::default() });
+        body.mark = CharProps { size: Some(24.0), ..Default::default() };
+        let mut doc = Document::new();
+        let id = doc.add_part(kition_doc_doc::PartKind::Header, vec![para_block(anchor)]);
+        let section = &mut doc.last_section;
+        (section.margin_top, section.header, section.headers.default) = (100.0, 30.0, Some(id));
+        doc.body = vec![para_block(body)];
+        let laid = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+        let lines = |page: &Page| -> Vec<(f32, f32, f32)> {
+            let placed = page.items.iter().filter_map(|item| match item {
+                Placed::Lines { story: StoryRef::Body, y, para, l0, l1, .. } => {
+                    let lines = &para.lines[*l0..*l1];
+                    // (The first line of a piece stands at its `y`, or below it where an object pushes it down.)
+                    Some(lines.iter().map(|line| (y + line.top - lines[0].top, line.height, line.left)).collect::<Vec<_>>())
+                }
+                _ => None,
+            });
+            placed.flatten().collect()
+        };
+        laid.pages.iter().map(lines).collect::<Vec<_>>()
+    };
+    let pages = lay(Wrap::Square);
+    assert!(pages.len() > 2);
+    for lines in &pages {
+        assert!(lines[0].0 == 100.0 && lines[0].2 >= 90.0, "{lines:?}");
+        assert!(lines.iter().all(|(top, _, left)| *left >= 90.0 || *top >= 130.0), "{lines:?}");
+    }
+    let pages = lay(Wrap::TopAndBottom);
+    assert!(pages.len() > 2 && pages.iter().all(|lines| lines[0].0 == 130.0), "{:?}", pages.iter().map(|lines| lines[0]).collect::<Vec<_>>());
+}
+
+/// A paragraph as long as a book is not laid out anew for each of its pages.
+#[test]
+fn a_very_long_paragraph_is_laid_out_a_bounded_number_of_times() {
+    let mut anchor = paragraph("Letterhead", 0.0, 0.0);
+    anchor.insert_object(0, object(90.0, 30.0, Anchor::Page, 100.0, Wrap::Square), &Default::default()).unwrap();
+    let mut doc = Document::new();
+    let id = doc.add_part(kition_doc_doc::PartKind::Header, vec![para_block(anchor)]);
+    (doc.last_section.margin_top, doc.last_section.headers.default) = (100.0, Some(id));
+    doc.body = vec![para_block(paragraph(&"One line after the other. ".repeat(6000), 0.0, 0.0))];
+    let mut cache = LayoutCache::new();
+    let pages = layout(&doc, &mut cache, &LayoutOptions::default()).pages.len();
+    // 156,000 characters: the paragraph three times more, and the header.
+    assert!(pages > 40 && cache.misses < 10, "{pages} pages, {} layouts", cache.misses);
+}
+
 /// An object that may not overlap one as large as the page is where it is put, not below the page.
 #[test]
 fn an_object_that_may_not_overlap_stays_on_its_page() {
@@ -478,6 +531,30 @@ fn an_object_that_may_not_overlap_stays_on_its_page() {
     assert_eq!(top(height - 50.0), [100.0]);
     // Where there is room below, it stands there.
     assert_eq!(top(300.0), [300.0]);
+}
+
+/// Two objects that may not overlap each other do not, over one as large as the page too.
+#[test]
+fn objects_that_may_not_overlap_are_apart_over_one_as_large_as_the_page() {
+    let mut anchor = paragraph("Title", 0.0, 0.0);
+    let height = Document::new().last_section.page_height;
+    let boxes = [(200.0, 80.0, Wrap::InFrontOfText, true), (400.0, 60.0, Wrap::InFrontOfText, true), (595.0, height, Wrap::BehindText, false)];
+    for (w, h, wrap, apart) in boxes {
+        let mut shape = object(w, h, Anchor::Page, if apart { 100.0 } else { 0.0 }, wrap);
+        if let InlineObject::Shape { float, .. } = &mut shape {
+            (float.keep_apart, float.h_rel) = (apart, Anchor::Page);
+        }
+        anchor.insert_object(0, shape, &Default::default()).unwrap();
+    }
+    let laid = laid(vec![anchor]);
+    let top = |width: f32| {
+        laid.pages[0].items.iter().find_map(|item| match item {
+            Placed::Shape { rect, .. } if rect.w == width => Some(rect.y),
+            _ => None,
+        })
+    };
+    // The one that comes first in the paragraph stays, the other one is below it.
+    assert_eq!((top(400.0), top(200.0)), (Some(100.0), Some(160.0)));
 }
 
 #[test]

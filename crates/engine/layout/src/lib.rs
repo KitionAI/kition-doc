@@ -2672,39 +2672,44 @@ impl Apart {
     }
 
     /// `r` moved off the objects it may not overlap (other than `key`'s own): every one when it may not
-    /// overlap another itself (`kept`), else those that may not. To the right of them while it ends at or
-    /// before `right`, else below them, and where it is when that would put it over the end of the page at
-    /// `foot`.
+    /// overlap another itself (`kept`), and where the page has no such place, as for all others, those that
+    /// may not. To the right of them while it ends at or before `right`, else below them, and where it is
+    /// when that would put it over the end of the page at `foot`.
     fn clear_of(&self, r: Rect, kept: bool, key: (usize, usize), right: f32, foot: f32) -> Rect {
-        let on = |r: &Rect, o: &Rect| o.x < r.right() - 0.01 && r.x < o.right() - 0.01 && o.y < r.bottom() - 0.01 && r.y < o.bottom() - 0.01;
-        if !kept && self.kept.is_empty() {
-            return r;
-        }
-        let others: Vec<&Rect> = self.kept.iter().chain(self.free.iter().filter(|_| kept)).filter(|(k, _)| **k != key).map(|(_, o)| o).collect();
-        let in_the_way = |r: &Rect| others.iter().find(|o| on(r, o));
-        // What a page with thousands of objects in one place costs is bounded.
-        let mut moves = 20_000 / others.len().max(1);
-        let mut down = r;
-        while moves > 0 {
-            let mut beside = down;
-            while let Some(o) = in_the_way(&beside).filter(|_| moves > 0) {
-                moves -= 1;
-                beside.x = o.right();
-                if beside.right() > right + 0.01 {
-                    break;
-                }
-            }
-            if in_the_way(&beside).is_none() && (beside.x == down.x || beside.right() <= right + 0.01) {
-                return beside;
-            }
-            let Some(bottom) = others.iter().filter(|o| on(&down, o)).map(|o| o.bottom()).reduce(f32::min) else { break };
-            down.y = bottom;
-            if down.bottom() > foot + 0.01 {
+        let own = |objects: &BTreeMap<(usize, usize), Rect>| objects.iter().filter(|(k, _)| **k != key).map(|(_, o)| *o).collect::<Vec<_>>();
+        let held = own(&self.kept);
+        let free = if kept { own(&self.free) } else { Vec::new() };
+        let of_all = || if free.is_empty() { None } else { clear_place(r, &[held.as_slice(), &free].concat(), right, foot) };
+        of_all().or_else(|| clear_place(r, &held, right, foot)).unwrap_or(r)
+    }
+}
+
+/// `r` moved off `others`: to the right of them while it ends at or before `right`, else below them. `None`
+/// where that is over the end of the page at `foot`.
+fn clear_place(r: Rect, others: &[Rect], right: f32, foot: f32) -> Option<Rect> {
+    let on = |r: &Rect, o: &Rect| o.x < r.right() - 0.01 && r.x < o.right() - 0.01 && o.y < r.bottom() - 0.01 && r.y < o.bottom() - 0.01;
+    let in_the_way = |r: &Rect| others.iter().find(|o| on(r, o));
+    // What a page with thousands of objects in one place costs is bounded.
+    let mut moves = 20_000 / others.len().max(1);
+    let mut down = r;
+    while moves > 0 {
+        let mut beside = down;
+        while let Some(o) = in_the_way(&beside).filter(|_| moves > 0) {
+            moves -= 1;
+            beside.x = o.right();
+            if beside.right() > right + 0.01 {
                 break;
             }
         }
-        r
+        if in_the_way(&beside).is_none() && (beside.x == down.x || beside.right() <= right + 0.01) {
+            return Some(beside);
+        }
+        down.y = others.iter().filter(|o| on(&down, o)).map(|o| o.bottom()).reduce(f32::min)?;
+        if down.bottom() > foot + 0.01 {
+            break;
+        }
     }
+    None
 }
 
 /// The box around wrap areas, and how text keeps clear of it.
@@ -2730,6 +2735,7 @@ fn rel_exclusions(excl: &[(Rect, para::Clear)], x0: f32, (top, y0): (f32, f32), 
             clear: *clear,
             above,
             spaced,
+            lines: para::ALL_LINES,
         })
         .filter(|e| e.bottom > -above)
         .collect()
@@ -3364,9 +3370,9 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
     // lines still to place.
     let (mut base_width, mut laid_width) = (anchor_col.1, anchor_col.1);
     let mut widths = Vec::new();
-    // How far objects push down the first of the lines that go on in a column, and how often the rest was
-    // laid out around the objects of another one.
-    let (mut pushed_down, mut rounds) = (0.0, 0);
+    // How far objects push down the first of the lines that go on in a column, and how much was laid out
+    // anew so that the rest goes around the objects of another one.
+    let (mut pushed_down, mut anew) = (0.0, 0);
     while l0 < n {
         // Leading spacing does not occupy an otherwise empty column. An oversized
         // first line must overflow here instead of manufacturing a blank page.
@@ -3598,11 +3604,11 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
             n = pl.lines.len();
         }
         // And around the objects that stand there.
-        if l0 < n && rounds < MOST_ROUNDS {
+        if l0 < n && anew + pl.clusters.len() <= MOST_ANEW {
             let end = pl.lines.iter().take(l0).map(|line| line.top + line.height).fold(0.0, f32::max);
             let spaced = after > 0.0 && keeps_space_after(ctx.doc, p, neighbors.1);
-            if let Some(rel) = around_next(&pb.para_excl, rel_exclusions(&pb.excl, pb.col_x(), (pb.y, pb.y), spaced), end, pb.col_w()) {
-                rounds += 1;
+            if let Some(rel) = around_next(&pb.para_excl, rel_exclusions(&pb.excl, pb.col_x(), (pb.y, pb.y), spaced), (l0, end), pb.col_w()) {
+                anew += pl.clusters.len();
                 (ctx.margins, ctx.eq_count) = (Some(pb.margins()), first_equation);
                 let next = ctx.para_of_widths(p, ctx.line_width(p, base_width), None, &rel, label.clone(), &widths);
                 ctx.margins = None;
@@ -3623,26 +3629,26 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
     pb.prev = Some((pl.rp.style.clone(), pl.rp.contextual_spacing, after));
 }
 
-/// How often the rest of one paragraph is laid out around the objects of the next page.
-const MOST_ROUNDS: usize = 64;
+/// How many characters of one paragraph are laid out anew at most, over all the pages it goes on to: a
+/// paragraph as long as a book goes around the objects of its first pages.
+const MOST_ANEW: usize = 500_000;
 
-/// What the lines of a paragraph keep clear of when those from `end` down, in its own heights, go on in
-/// another column `width` wide: `before` above that, and `next`, the areas in that column from its top
-/// on, below it. `None` where nothing is in the way of those lines and nothing was.
-fn around_next(before: &[para::Exclusion], next: Vec<para::Exclusion>, end: f32, width: f32) -> Option<Vec<para::Exclusion>> {
-    // (Just below the last line above, which it must not touch.)
-    let from = end + 0.02;
-    let below = next.into_iter().filter(|area| area.bottom > 0.02 && area.right > 0.0 && area.left < width).map(|area| para::Exclusion {
-        top: (area.top + end).max(from),
+/// What the lines of a paragraph keep clear of when those from line `from` on, which starts at `end` in its
+/// own heights, go on in another column `width` wide: the lines above of `before`, those of `next`, the areas
+/// in that column from its top on. `None` where nothing is in the way of those lines and nothing was.
+fn around_next(before: &[para::Exclusion], next: Vec<para::Exclusion>, (from, end): (usize, f32), width: f32) -> Option<Vec<para::Exclusion>> {
+    let here = next.into_iter().filter(|area| area.bottom > 0.01 && area.right > 0.0 && area.left < width).map(|area| para::Exclusion {
+        top: area.top + end,
         bottom: area.bottom + end,
+        lines: (from, usize::MAX),
         ..area
     });
-    let below: Vec<para::Exclusion> = below.collect();
-    if below.is_empty() && before.iter().all(|area| area.bottom <= from) {
+    let here: Vec<para::Exclusion> = here.collect();
+    if here.is_empty() && before.iter().all(|area| area.lines.1 <= from || area.bottom <= end + 0.01) {
         return None;
     }
-    let above = before.iter().filter(|area| area.top < end).map(|area| para::Exclusion { bottom: area.bottom.min(end), ..*area });
-    Some(above.chain(below).collect())
+    let above = before.iter().map(|area| para::Exclusion { lines: (area.lines.0, area.lines.1.min(from)), ..*area });
+    Some(above.chain(here).collect())
 }
 
 /// Whether the block before `block`, a paragraph or a table's last row, is kept with it.
