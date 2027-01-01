@@ -11,6 +11,8 @@
   alone, and `edit.paste` lists no `text` (`text.insert` types it).
 - `image.altText`, `arrange.rotate` and `arrange.rotation` say which objects they are for, and which command the others take.
 - `equation.convert {"all": true}` needs no place named: it takes every equation of the document.
+- A new document made with a `size` has a page of that size, in points, with margins that leave room for text. A side is 72
+  to 1584 points; another size is refused, and no file is made. The size used to be ignored. Without one the page is Letter.
 ## 0.2.2027010100
 
 - Changes since 0.2.2026123020.

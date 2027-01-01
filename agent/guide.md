@@ -84,7 +84,7 @@ The kit's prefix is `doc`. Its tools are:
 | `doc_commands` | Finds commands by keywords, each with its parameter schema |
 | `doc_run` | Runs a list of command steps |
 | `doc_check` | What is wrong with the document, as diagnostics |
-| `doc_create` | Makes a new `.docx` document (a `.kdoc`, Kition Doc's own format, only when the person asks for it) |
+| `doc_create` | Makes a new `.docx` document (a `.kdoc`, Kition Doc's own format, only when the person asks for it), its page Letter or the `size` you give, in points, each side 72 to 1584 |
 | `doc_export` | Writes the document to a new PDF or PNG file, or a `.kdoc` to a `.docx` |
 | `doc_draft_ready`, `doc_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 

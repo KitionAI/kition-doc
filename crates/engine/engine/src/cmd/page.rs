@@ -275,6 +275,38 @@ fn margins(s: &mut Session, v: &Value) -> CmdResult {
     })
 }
 
+/// How long a side of a page may be, in points: 1 to 22 inches.
+const PAGE_SIDE: std::ops::RangeInclusive<f32> = 72.0..=1584.0;
+
+/// The page of a new document made `width` × `height` points: the default one (Letter, its margins an
+/// inch, headers and footers half an inch from the edge) on that paper. A margin is at most a quarter
+/// of the side it is taken from, so a small page keeps room for text, and half of it is the distance
+/// of a header or footer.
+pub fn new_page(width: f32, height: f32) -> Result<SectionProps, String> {
+    if !PAGE_SIDE.contains(&width) || !PAGE_SIDE.contains(&height) {
+        return Err(format!(
+            "a new document's `size` is its page in points, each side {} to {} (1 to 22 inches); got {width} x {height}",
+            PAGE_SIDE.start(),
+            PAGE_SIDE.end()
+        ));
+    }
+    let page = SectionProps::default();
+    let across = page.margin_left.min(width / 4.0);
+    let down = page.margin_top.min(height / 4.0);
+    Ok(SectionProps {
+        page_width: width,
+        page_height: height,
+        landscape: width > height,
+        margin_top: down,
+        margin_bottom: down,
+        margin_left: across,
+        margin_right: across,
+        header: down / 2.0,
+        footer: down / 2.0,
+        ..page
+    })
+}
+
 fn size(s: &mut Session, v: &Value) -> CmdResult {
     let (w, h) = if let Some(n) = p::str(v, "name") {
         let (_, w, h) = kition_doc_geom::PAPER_SIZES.iter().find(|(name, _, _)| *name == n).ok_or_else(|| {
@@ -285,7 +317,7 @@ fn size(s: &mut Session, v: &Value) -> CmdResult {
     } else {
         (p::req_f32(v, "width")?, p::req_f32(v, "height")?)
     };
-    if !(72.0..=1584.0).contains(&w) || !(72.0..=1584.0).contains(&h) {
+    if !PAGE_SIDE.contains(&w) || !PAGE_SIDE.contains(&h) {
         return Err(CmdError::Params("page size must be 1\"–22\"".into()));
     }
     // A named paper keeps the section's orientation; a width and height are the page as given.

@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-new-document-size
+feature: doc.editor.new-document
+intent: >-
+  A new document has the page it is given, in points, with margins that leave room for its text;
+  without one it is a Letter page, as before. A page no document can have is refused with the sides
+  one may have. The size used to be taken and ignored.
+layer: gate
+dimension: function
+tags: [agents]
+source: { kind: probe, from: "an agent's work in a document", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: blank_document, filter: a_new_document_has_the_page_it_is_given }
+  - cargo-test: { package: kition-doc-kit, test: blank_document, filter: a_page_no_document_can_have_is_refused_with_the_sides_one_may_have }
+  - cargo-test: { package: kition-doc, test: one_way, filter: a_new_document_is_made_the_size_asked_for }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2027-01-01"

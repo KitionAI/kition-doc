@@ -8,6 +8,11 @@ use crate::{DocDocument, files, is_kdoc};
 /// A4, in points.
 const A4: (f32, f32) = (595.3, 841.9);
 
+/// The sizes that ask for no page of their own: none given, and those a host and its tools give a
+/// document they make only to ask the kit something (its commands, whether it opens what it saves).
+/// Each is smaller than a page can be.
+pub(crate) const NO_SIZE: [(u32, u32); 4] = [(0, 0), (64, 64), (64, 40), (64, 36)];
+
 /// The font and the language of the Chinese text of a document a person starts, for the person's
 /// `language` (BCP 47). Japanese and Korean text keeps the fonts the layout picks for it.
 fn chinese_text(language: &str) -> Option<(&'static str, &'static str)> {

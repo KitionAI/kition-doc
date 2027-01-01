@@ -53,3 +53,37 @@ fn the_document_agents_make_stays_letter() {
     let mut doc = DocDocument::create("Untitled.kdoc", 0, 0).unwrap();
     assert_eq!(made(&mut doc), ((612.0, 792.0), None, None));
 }
+
+/// A size given for a new document is its page, in points, and the file holds it; with the size its
+/// kind has, or none, it is Letter. A host's own small sizes ask for no page.
+#[test]
+fn a_new_document_has_the_page_it_is_given() {
+    for name in ["Untitled.kdoc", "Untitled.docx"] {
+        for (width, height, landscape) in [(400, 300, true), (595, 842, false), (72, 72, false), (1584, 1584, false)] {
+            let mut doc = DocDocument::create(name, width, height).unwrap();
+            assert!(!doc.dirty(), "{name}: nothing to save yet");
+            for _ in 0..2 {
+                let section = common::document(&mut doc).unwrap().last_section.clone();
+                assert_eq!((section.page_width, section.page_height, section.landscape), (width as f32, height as f32, landscape), "{name}");
+                assert!(section.text_width() >= 36.0 && section.text_height() >= 36.0, "{name}: room for text: {section:?}");
+                assert!(section.header < section.margin_top && section.footer < section.margin_bottom, "{name}: {section:?}");
+                let bytes = doc.save(Some(name)).unwrap();
+                doc = DocDocument::open(name, &bytes).unwrap();
+            }
+            doc.execute("text.insert", json!({ "text": "Hi" })).unwrap();
+        }
+        let letter = common::document(&mut DocDocument::create(name, 0, 0).unwrap()).unwrap().last_section.clone();
+        for (width, height) in [(612, 792), (64, 64), (64, 40), (64, 36)] {
+            let made = common::document(&mut DocDocument::create(name, width, height).unwrap()).unwrap().last_section.clone();
+            assert_eq!(made, letter, "{name}: {width} x {height}");
+        }
+    }
+}
+
+#[test]
+fn a_page_no_document_can_have_is_refused_with_the_sides_one_may_have() {
+    for (width, height) in [(71, 300), (300, 1585), (50, 50), (1, 1), (0, 792)] {
+        let refused = DocDocument::create("Untitled.docx", width, height).err().unwrap_or_default();
+        assert!(refused.contains("72 to 1584") && refused.contains(&format!("{width} x {height}")), "{width} x {height}: {refused}");
+    }
+}

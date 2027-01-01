@@ -961,3 +961,23 @@ async fn converting_every_equation_needs_no_place() {
     assert!(listed.unwrap()["description"].as_str().unwrap().contains("every equation of the document, which needs no place"));
     ws.close().await;
 }
+
+/// `doc_create {"size"}` is the new document's page, in points; one out of range makes no file, and
+/// the refusal says the range.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_document_is_made_the_size_asked_for() {
+    let ws = Workspace::new();
+    ws.ok("doc_create", json!({ "path": FILE, "size": { "width": 400, "height": 300 } })).await;
+    let section = ws.step("page.section", json!({}), &Value::Null).await;
+    let section = section.get("section").unwrap_or(&section);
+    assert!(holds(section, &json!({ "pageSize": { "width": 400, "height": 300 }, "orientation": "landscape" })), "{section}");
+    ws.ok("doc_create", json!({ "path": "Plain.docx" })).await;
+    let plain = ws.ok("doc_run", json!({ "path": "Plain.docx", "steps": [{ "command": "page.section" }] })).await;
+    assert!(plain["completed"][0]["result"].to_string().contains("792"), "{plain}");
+    let Err(refused) = ws.call("doc_create", &json!({ "path": "Small.docx", "size": { "width": 40, "height": 300 } })).await else {
+        panic!("a page 40 points wide was made")
+    };
+    assert!(refused.message.contains("72 to 1584"), "{}", refused.message);
+    assert!(!ws.root.join("Small.docx").exists());
+    ws.close().await;
+}

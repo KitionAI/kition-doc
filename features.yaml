@@ -344,7 +344,7 @@ features:
     status: has
     paths: [bindings/wasm/src/blank.rs, bindings/wasm/src/lib.rs, bindings/wasm/tests/blank_document.rs]
     gap: "Agents and scripts still start from US Letter without a Chinese font. The Latin text of a new document stays in Aptos at 12 pt. Japanese and Korean text has no font of its own in a new document."
-    cases: [regressions/issue-new-document-paper-and-font]
+    cases: [regressions/issue-new-document-paper-and-font, regressions/issue-new-document-size]
     since: "2026-12-27"
   - id: doc.editor.page-view
     title: Document pages open at a readable scale with corner guides at their body margins
