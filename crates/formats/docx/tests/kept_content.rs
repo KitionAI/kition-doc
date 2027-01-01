@@ -457,6 +457,55 @@ fn an_equation_has_the_marks_its_text_and_structures_have() {
 }
 
 #[test]
+fn an_equation_is_written_in_the_colour_it_is_given() {
+    use kition_doc_doc::Color;
+    use kition_doc_doc::props::Rgb;
+    use kition_office_core::math::{Math, parse_linear};
+    /// `doc` with its first paragraph in the colour `to`, saved and read: the document, and what the file says.
+    fn given(doc: &Document, to: Option<Rgb>) -> (Document, String) {
+        let mut doc = doc.clone();
+        let Block::Para(p) = std::sync::Arc::make_mut(&mut doc.body[0]) else { panic!("no paragraph") };
+        p.runs.iter_mut().for_each(|r| r.props.color = to.map(Color::from));
+        let (read, written) = round_trip(&kition_doc_docx::write(&doc).unwrap());
+        let Block::Para(p) = &*read.body[0] else { panic!("no paragraph") };
+        assert_eq!(p.run_ranges().next().unwrap().1.color, to.map(Color::from), "the colour reads back");
+        (read, part(&written, "word/document.xml"))
+    }
+    let nodes = |doc: &Document| {
+        let Block::Para(p) = &*doc.body[0] else { panic!("no paragraph") };
+        let Some(InlineObject::Equation { math, .. }) = p.object_at(0) else { panic!("no equation") };
+        math.nodes.clone()
+    };
+    let count = |xml: &str, piece: &str| xml.matches(piece).count();
+    let (red, blue) = (Rgb(0xC0, 0, 0), Rgb(0, 0, 0xC0));
+    // Made here: its text, its bar, its brackets and its root.
+    let mut made = Document::default();
+    let math = Math { nodes: parse_linear("(a/b)+\u{221A}(c)"), ..Default::default() };
+    let mut p = Paragraph::new();
+    p.insert_object(0, InlineObject::Equation { linear: String::new(), display: false, math: math.clone(), uid: 0 }, &Default::default()).unwrap();
+    made.body = vec![kition_doc_doc::para_block(p)];
+    let (made, xml) = given(&made, Some(red));
+    let all = count(&xml, "<m:r>") + count(&xml, "<m:ctrlPr>");
+    assert!(all > 5 && count(&xml, r#"<w:color w:val="C00000"/>"#) == all, "{xml}");
+    assert_eq!(nodes(&made), math.nodes, "its text has no colour of its own");
+    // Another colour, and none, once it came from a file.
+    let (_, xml) = given(&made, Some(blue));
+    assert_eq!((count(&xml, r#"<w:color w:val="0000C0"/>"#), count(&xml, "C00000")), (all, 0), "{xml}");
+    let (_, xml) = given(&made, None);
+    assert_eq!(count(&xml, "<w:color"), 0, "{xml}");
+    // What has a colour of its own keeps it; all else the file says stays, in its order.
+    let (kept, _) = body(
+        r#"<w:p><m:oMath><m:d><m:e><m:r><w:rPr><w:color w:val="00C000"/></w:rPr><m:t>x</m:t></m:r></m:e></m:d><m:r><m:rPr><m:sty m:val="b"/></m:rPr><w:rPr><w:b/><w:sz w:val="28"/></w:rPr><m:t>+1</m:t></m:r><m:f><m:fPr><m:type m:val="skw"/><m:ctrlPr><w:ins w:id="7" w:author="Ann"><w:rPr><w:i/></w:rPr></w:ins></m:ctrlPr></m:fPr><m:num/><m:den/></m:f></m:oMath></w:p>"#,
+    );
+    let (_, xml) = given(&kept, Some(blue));
+    let coloured = r#"<w:color w:val="0000C0"/>"#;
+    has(&xml, &format!("<m:d><m:dPr><m:ctrlPr><w:rPr>{coloured}</w:rPr></m:ctrlPr></m:dPr><m:e>"));
+    has(&xml, r#"<m:r><w:rPr><w:color w:val="00C000"/></w:rPr><m:t>x</m:t></m:r>"#);
+    has(&xml, &format!(r#"<m:r><m:rPr><m:sty m:val="b"/></m:rPr><w:rPr><w:b/>{coloured}<w:sz w:val="28"/></w:rPr><m:t>+1</m:t></m:r>"#));
+    has(&xml, &format!(r#"<m:type m:val="skw"/><m:ctrlPr><w:ins w:id="7" w:author="Ann"><w:rPr><w:i/>{coloured}</w:rPr></w:ins></m:ctrlPr>"#));
+}
+
+#[test]
 fn where_notes_start_counting_is_read_and_written() {
     use kition_doc_doc::section::{LineNumberRestart, NoteNumbering};
     let settings = format!(

@@ -1285,6 +1285,19 @@ fn an_equations_form_and_place_survive_save_and_reopen() {
     assert_equations_survive_save_and_reopen(&mut doc, &[(0, 4), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0)]);
 }
 
+#[test]
+fn a_coloured_equation_survives_save_and_reopen() {
+    let mut doc = one_line("See ");
+    exec(&mut doc, "equation.insert", json!({ "linear": "(a/b)+\u{221A}(c)", "edit": false }));
+    // Coloured, then in another colour once it came from the file.
+    for colour in ["#C00000", "#0000C0"] {
+        select(&mut doc, &[0], 4, 5);
+        exec(&mut doc, "format.color", json!({ "color": { "rgb": colour } }));
+        doc = assert_equations_survive_save_and_reopen(&mut doc, &[(0, 4)]);
+        assert_eq!(run_at(&paragraph(&mut doc, &[0]), 4)["color"], json!({ "rgb": colour }));
+    }
+}
+
 /// An automatic number is saved as the number it shows: the file has no word for one that counts.
 #[test]
 fn numbered_equations_survive_save_and_reopen() {

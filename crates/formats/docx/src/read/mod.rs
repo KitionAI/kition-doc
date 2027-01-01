@@ -7,8 +7,8 @@ mod diagram;
 mod dml;
 mod drawing_color;
 pub(crate) mod embed;
-mod math;
-mod props;
+pub(crate) mod math;
+pub(crate) mod props;
 mod repeated;
 pub(crate) mod story;
 

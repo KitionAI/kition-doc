@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-equation-colour-saved
+feature: doc.equations.edit
+intent: >-
+  The colour an equation is given here is in the saved .docx, on its text and on its brackets, roots
+  and lines, and reads back as the equation's colour, which another colour or none then replaces. It
+  was not written. Text with a colour of its own in the file keeps it, and an equation whose colour
+  nobody changed is written back as it was.
+layer: gate
+dimension: data-safety
+tags: [docx]
+source:
+  kind: issue
+  from: a colour set on an equation that was gone after saving (2026-12-30)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, test: kept_content, filter: an_equation_is_written_in_the_colour_it_is_given }
+  - cargo-test: { package: kition-doc-kit, test: roundtrip, filter: a_coloured_equation_survives_save_and_reopen }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+since: "2027-01-01"

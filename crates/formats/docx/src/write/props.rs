@@ -9,7 +9,7 @@ use kition_doc_doc::props::{
 };
 
 use crate::units::{n, twips};
-use crate::xml::W;
+use crate::xml::{El, W};
 
 fn toggle(w: &mut W, name: &str, v: Option<bool>) {
     match v {
@@ -298,6 +298,12 @@ pub fn color_attrs(c: Option<&Color>, kept: Option<&ColorKept>, val_name: &'stat
         }
     }
     a
+}
+
+/// The colour `c` sets, as the `w:color` of its run properties.
+pub fn colour(c: &CharProps) -> Option<El> {
+    let attrs = color_attrs(Some(c.color.as_ref()?), c.color_kept.as_ref(), "w:val", THEME_COLOR);
+    Some(El { name: "w:color".into(), attrs: attrs.into_iter().map(|(name, value)| (name.to_string(), value)).collect(), kids: Vec::new() })
 }
 
 /// A solid `w:shd` fill, with its theme colour.

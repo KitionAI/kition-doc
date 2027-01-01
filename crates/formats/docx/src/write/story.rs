@@ -548,8 +548,8 @@ impl Writer<'_> {
             InlineObject::Equation { linear, display, math, .. } => {
                 // Automatic equation numbers become text: Word numbers nothing by itself.
                 match kition_office_core::math::resolve_numbers(math, *display, &mut self.eq_number) {
-                    Some(m) => super::math::write_equation(w, linear, *display, &m),
-                    None => super::math::write_equation(w, linear, *display, math),
+                    Some(m) => super::math::write_equation(w, linear, *display, &m, props),
+                    None => super::math::write_equation(w, linear, *display, math, props),
                 }
             }
             InlineObject::Field { instr, result, locked, code_runs, code_fields } => {
