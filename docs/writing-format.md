@@ -330,7 +330,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### Home > Styles
 
-- `style.add` (writes): Creates a new paragraph style, based on another style the document has (Normal when `basedOn` is left out), with the selection's formatting unless `fromSelection` is false.
+- `style.add` (writes): Creates a new paragraph style and gives it to the selected paragraphs. It takes the look and the outline level of the paragraph at the selection's focus: it is based on that paragraph's style and has its direct formatting. With `basedOn` it is based on the style that names, which gives only what the paragraph and its style (one other than Normal) do not set. A list the paragraph was put in directly is not taken. With `fromSelection: false` it takes nothing and is based on Normal unless `basedOn` is given.
   - `basedOn` string
   - `fromSelection` boolean
   - `name` string
