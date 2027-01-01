@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-chinese-in-latin-family
+feature: doc.layout.font-substitution
+intent: >-
+  Chinese text whose East Asian font is a missing Latin family with a face of its own kind
+  standing in for it (Calibri, Aptos, Cambria Math) is drawn in a Song face, as with the family
+  installed; only families nobody knows go to the sans fallback.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/support/fonts/src/word.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-fonts, filter: chinese_text_in_a_missing_latin_family_is_drawn_in_a_song_face }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

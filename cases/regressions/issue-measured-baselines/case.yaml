@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-measured-baselines
+feature: doc.layout.font-substitution
+intent: >-
+  Where a family is drawn in a face of its own that no installed one matches (Microsoft YaHei, MS
+  Mincho, Meiryo, Cambria Math), its lines are as tall as that face's and the text stands where it
+  would in that face.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/support/fonts/src/word.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-fonts, filter: baselines_are_fixed_for_families_drawn_in_their_own_faces }
+  - cargo-test: { package: kition-doc-fonts, filter: line_heights_are_fixed_for_families_drawn_in_their_own_faces }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

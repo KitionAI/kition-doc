@@ -265,6 +265,20 @@ fn a_radical_is_drawn_with_the_ideograph_it_looks_like() {
     assert!(drawn == set(ideographs) && drawn.iter().all(|(gid, ..)| *gid != 0), "{drawn:?}");
 }
 
+/// The hyphens with codes of their own (U+2010, and U+2011, where no line breaks) are drawn with
+/// the keyboard's by a font that has only that one, not in another face of another height.
+#[test]
+fn a_coded_hyphen_is_drawn_with_the_fonts_own_hyphen() {
+    let db = FontDb::from_package();
+    let (without, with) = (db.face("Cousine", "Regular"), db.face("Arimo", "Regular"));
+    for hyphen in ['\u{2010}', '\u{2011}'] {
+        assert!(without.covers(hyphen) && without.drawn_as(hyphen) == '-', "{hyphen:?}");
+        assert!(with.covers(hyphen) && with.drawn_as(hyphen) == hyphen, "a font with the sign draws it itself");
+    }
+    let set = |text: &str| shape(&without, text, &[], |c| c).into_iter().map(|glyph| (glyph.gid, glyph.x_advance)).collect::<Vec<_>>();
+    assert_eq!(set("a\u{2011}b\u{2010}c"), set("a-b-c"));
+}
+
 /// Emoji, and Arabic letters, are drawn with fonts of the kit's own; those fonts change no other
 /// character, though they have digits, letters and signs too.
 #[test]

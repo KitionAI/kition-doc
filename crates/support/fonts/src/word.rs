@@ -21,10 +21,9 @@ pub struct Resolved {
     pub substituted: bool,
 }
 
-/// 宋体 and its relatives: drawn in a Song face one em from ascent to descent (such as
-/// HYShuSongErKW), so the installed STSong (华文宋体) comes first, before Songti SC,
-/// whose taller line height would double lines snapped to a document grid; then open Song faces.
-const SONG: &[&str] = &["STSong", "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "Source Han Serif CN"];
+/// 宋体 and its relatives: drawn in the installed Songti SC, then STSong (华文宋体), then open Song
+/// faces. The height of their lines is that of 宋体 whichever draws them ([`measured_line_metrics`]).
+const SONG: &[&str] = &["Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "Source Han Serif CN"];
 
 /// 黑体: drawn in a Hei face about one em tall; Heiti SC is the installed face closest to it.
 const HEI: &[&str] = &["Heiti SC", "STHeiti"];
@@ -143,6 +142,25 @@ fn substitutes(family: &str) -> &'static [&'static str] {
         _ if f.contains("serif") && !f.contains("sans") => SERIF,
         _ => SANS,
     }
+}
+
+/// Whether a Latin family has a face of its own kind to stand in for it ([`substitutes`]) when it
+/// is missing, not the fallback for families nobody knows.
+fn has_latin_stand_in(family: &str) -> bool {
+    matches!(
+        family.to_ascii_lowercase().as_str(),
+        "calibri"
+            | "calibri light"
+            | "aptos"
+            | "aptos display"
+            | "aptos narrow"
+            | "cambria math"
+            | "arial"
+            | "helvetica"
+            | "times new roman"
+            | "times"
+            | "courier new"
+    )
 }
 
 /// Naskh-style Persian/Arabic document fonts (the "B …" family names come from the common
@@ -324,9 +342,10 @@ pub fn resolve_east_asian(family: &str, language: Option<&str>, sample: char, bo
         return song;
     }
     // An installed font without the character (a Latin font named for Chinese text), or the face
-    // standing in for a known family without it (Hiragino for MS Mincho has no 导): the
-    // Chinese is drawn in a Song face; only other missing families go to the sans fallback.
-    if (!requested.substituted || regional_list(&family.to_ascii_lowercase()).is_some())
+    // standing in for a known family without it (Hiragino for MS Mincho has no 导; Calibri's has
+    // no Chinese): the Chinese is drawn in a Song face; only other missing families go to the
+    // sans fallback.
+    if (!requested.substituted || regional_list(&family.to_ascii_lowercase()).is_some() || has_latin_stand_in(family))
         && simplified_chinese(language, sample)
         && let Some(song) = regional_substitute(FontDb::global(), "宋体", sample, bold, italic)
     {
@@ -468,6 +487,29 @@ pub(crate) fn symbol_fallback_in(db: &FontDb, c: char, bold: bool, italic: bool)
     })
 }
 
+/// Whether `family` is Cambria Math, missing here: what stands in for it has more characters than the
+/// math face its text is drawn in ([`in_math_text_face`]).
+pub fn stands_for_math_text(family: &str) -> bool {
+    family.eq_ignore_ascii_case("Cambria Math") && resolve(family, false, false).substituted
+}
+
+/// Whether the math face Cambria Math's text is drawn in has `c`: the letters of English and Greek,
+/// digits, math alphabets and the signs of formulas. What it lacks, accented and Cyrillic letters,
+/// other punctuation and shapes, is drawn in the face for signs ([`symbol_fallback`]).
+pub fn in_math_text_face(c: char) -> bool {
+    matches!(u32::from(c),
+        0x20..=0x7e | 0xa0 | 0xac..=0xad | 0xb0..=0xb1 | 0xd7 | 0xf0 | 0xf7 | 0x131
+        | 0x391..=0x3a9 | 0x3b1..=0x3c9 | 0x3d1 | 0x3d5..=0x3d6 | 0x3dc | 0x3f0..=0x3f1 | 0x3f5
+        | 0x2010..=0x2011 | 0x2020..=0x2021 | 0x2102..=0x2103 | 0x2107 | 0x2109..=0x2113 | 0x2115 | 0x2118..=0x211d
+        | 0x2124 | 0x2127..=0x2129 | 0x212b..=0x2138 | 0x2190..=0x219e | 0x21a0 | 0x21a2..=0x21a4 | 0x21a6
+        | 0x21a9..=0x21ae | 0x21b0..=0x21b3 | 0x21b6..=0x21b7 | 0x21ba..=0x21c4 | 0x21c6..=0x21d5 | 0x21da..=0x21dd
+        | 0x21e0 | 0x21e2 | 0x2200..=0x2209 | 0x220b..=0x220c | 0x220e..=0x2222 | 0x2224..=0x2238 | 0x223c..=0x223d
+        | 0x2240..=0x2241 | 0x2243..=0x2245 | 0x2247..=0x224a | 0x224d..=0x2253 | 0x2256..=0x2257 | 0x225c
+        | 0x2260..=0x2262 | 0x2264..=0x2273 | 0x2276..=0x2277 | 0x227a..=0x228b | 0x228e..=0x229b | 0x229d..=0x22a3
+        | 0x22a5 | 0x22a8..=0x22aa | 0x22ac..=0x22af | 0x22b2..=0x22b5 | 0x22b8 | 0x22ba | 0x22be..=0x22e3
+        | 0x22e6..=0x22f1 | 0x25b3 | 0x27f5..=0x27fc | 0x2a00..=0x2a06 | 0x1d400..=0x1d7ff)
+}
+
 /// Whether [`east_asian_fallback`] would pick a Simplified Chinese face for `sample`.
 fn simplified_chinese(language: Option<&str>, sample: char) -> bool {
     let language = language.unwrap_or("").to_ascii_lowercase();
@@ -580,18 +622,23 @@ fn declares_east_asian_code_page(f: &skrifa::FontRef<'_>) -> bool {
 /// usWinDescent when those are missing), and for a font that declares an East Asian code page,
 /// Line metrics (ascent, descent, in em) of families drawn in faces of their own that nothing
 /// installed here matches (9 to 22 pt, single lines): 仿宋 in a face 1.113 em from Windows
-/// ascent to descent, 微软雅黑 in one 1.216 em, each with the East Asian single-line factor
-/// (about 1.45 and 1.58 em). `None` for families whose stand-in already has the right metrics.
+/// ascent to descent with the East Asian single-line factor (about 1.45 em), 微软雅黑 in one
+/// 1.58 em tall. `None` for families whose stand-in already has the right metrics.
 pub fn measured_line_metrics(family: &str) -> Option<(f64, f64)> {
     let (ascent, descent) = match family.to_ascii_lowercase().as_str() {
         // FangSong_GB2312 (the English name) is drawn in the 微软雅黑 face.
+        // It stands 1.097 em above the baseline and 0.484 em below.
         "微软雅黑" | "microsoft yahei" | "微软雅黑 light" | "microsoft yahei light" | "microsoft yahei ui" | "fangsong_gb2312" => {
-            (0.973, 0.243)
+            return Some((1.097, 0.484));
         }
         "fangsong" => (0.863, 0.25),
         f if f.contains("仿宋") => (0.863, 0.25),
         // 等线 (DengXian) in a face 1.36 em tall, 0.983 em of it above the baseline.
         "dengxian" | "等线" | "dengxian light" | "等线 light" => return Some((0.983, 0.377)),
+        // The face of Cambria Math's text, 1.172 em tall.
+        "cambria math" => return Some((0.950, 0.222)),
+        // MS Mincho and Meiryo are drawn in a lighter face than the one standing in for them.
+        "ＭＳ 明朝" | "ms mincho" | "meiryo" => return Some((1.183, 0.420)),
         // The Song, Hei and Kai faces stand 0.969 em above the baseline and 0.329 em below.
         f if !f.starts_with("华文") && regional_list(f).is_some_and(|l| [SONG, HEI, KAI].iter().any(|s| std::ptr::eq(*s, l))) => {
             return Some((0.969, 0.329));
@@ -645,6 +692,16 @@ pub fn measured_advance(family: &str, c: char) -> Option<f32> {
     crate::advances::width(kind(&family.to_lowercase())?, c)
 }
 
+/// How far the lines of a font's own design reach above and below the baseline, in font units: its
+/// ascender, and its descender with its line gap (`hhea`). Art text that keeps its lines' room fills
+/// its shape by these, not by [`line_metrics`].
+pub fn design_metrics(face: &crate::FontFace) -> (f64, f64) {
+    face.need_file();
+    let own = (face.ascent.max(1.0), face.descent.abs());
+    let hhea = face.skrifa().and_then(|f| f.hhea().ok().map(|h| (h.ascender().to_i16(), h.descender().to_i16(), h.line_gap().to_i16())));
+    hhea.map_or(own, |(up, down, gap)| (f64::from(up), f64::from(down).abs() + f64::from(gap.max(0))))
+}
+
 /// 1.3 times its Windows ascent plus descent with the extra split evenly above and below.
 pub fn line_metrics(face: &crate::FontFace) -> (f64, f64) {
     face.need_file();
@@ -678,6 +735,21 @@ pub fn line_metrics(face: &crate::FontFace) -> (f64, f64) {
     }
     cache.lock().unwrap_or_else(|e| e.into_inner()).insert(face.id(), v);
     v
+}
+
+/// What of a text's line box a line's alignment lines up, given the box ([`line_metrics`] or
+/// [`measured_line_metrics`], in em): how far its top edge and its middle are above the
+/// baseline, and its bottom edge below. The top edge is the face's ascent, without the room a line
+/// adds above it; the bottom edge is part of the way down its descent.
+pub fn alignment_edges(face: &crate::FontFace, family: &str, (ascent, descent): (f64, f64)) -> (f64, f64, f64) {
+    let measured = measured_line_metrics(family).is_some() && !family.eq_ignore_ascii_case("Cambria Math");
+    if measured || face.skrifa().is_some_and(|f| declares_east_asian_code_page(&f)) {
+        let extra = (ascent + descent) * (1.0 - 1.0 / EAST_ASIAN_LINE_FACTOR) / 2.0;
+        let (ascent, descent) = (ascent - extra, descent - extra);
+        (ascent, (ascent - descent) / 2.0, descent * 0.75)
+    } else {
+        (ascent.min(face.ascent / face.upem.max(1.0)), (ascent - descent) / 2.0, descent / 2.0)
+    }
 }
 
 #[cfg(test)]
@@ -836,6 +908,48 @@ mod tests {
 
     #[test]
     fn latin_widths_are_fixed_for_missing_chinese_families() {
+    #[test]
+    fn baselines_are_fixed_for_families_drawn_in_their_own_faces() {
+        // 微软雅黑 stands 1.097 em above the baseline of its 1.58 em line, MS Mincho and Meiryo
+        // 1.183 em of 1.603 em, Cambria Math's text 0.95 em of 1.172 em.
+        for (family, metrics) in [
+            ("微软雅黑", (1.097, 0.484)),
+            ("Microsoft YaHei", (1.097, 0.484)),
+            ("ＭＳ 明朝", (1.183, 0.420)),
+            ("MS Mincho", (1.183, 0.420)),
+            ("Meiryo", (1.183, 0.420)),
+            ("Cambria Math", (0.950, 0.222)),
+        ] {
+            assert_eq!(measured_line_metrics(family), Some(metrics), "{family}");
+        }
+    }
+
+    #[test]
+    fn chinese_text_in_a_missing_latin_family_is_drawn_in_a_song_face() {
+        // Where a family is installed, or no Song face is, there is nothing to compare.
+        let song = resolve_east_asian("宋体", Some("zh-CN"), '中', false, false);
+        for family in ["Calibri", "Aptos", "Cambria Math", "Times New Roman", "Arial"] {
+            let drawn = resolve_east_asian(family, Some("zh-CN"), '中', false, false);
+            if resolve(family, false, false).face.covers('中') || regional_substitute(FontDb::global(), "宋体", '中', false, false).is_none() {
+                continue;
+            }
+            assert_eq!(drawn.face.id(), song.face.id(), "{family}");
+        }
+        for family in ["Segoe UI", "Consolas", "Definitely Not A Font 123"] {
+            assert!(!has_latin_stand_in(family), "{family} goes to the sans fallback");
+        }
+    }
+
+    #[test]
+    fn the_math_face_has_the_signs_of_formulas_only() {
+        for c in "xΣαθ09+=∑∫∂√∞≤≠→⇒∈∪∀ℝℏ\u{2011}\u{1d465}\u{1d4d0}".chars() {
+            assert!(in_math_text_face(c), "{c:?}");
+        }
+        for c in "éЯ“…—•①中\u{ac00}€™●★".chars() {
+            assert!(!in_math_text_face(c), "{c:?}");
+        }
+    }
+
         let widths = |family: &str| ['2', ' ', 'W', '“'].map(|c| measured_advance(family, c));
         assert_eq!(widths("宋体"), [Some(0.5), Some(0.245), Some(0.887), Some(1.0)]);
         assert_eq!(widths("方正小标宋简体"), widths("SimSun"));

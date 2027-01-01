@@ -211,16 +211,21 @@ impl FontFace {
             || self.legacy_family.eq_ignore_ascii_case(family)
             || self.aliases.iter().any(|alias| alias.eq_ignore_ascii_case(family))
     }
-    /// Can the face draw `c`: has it a glyph for it, or for the ideograph a radical looks like
+    /// Can the face draw `c`: has it a glyph for it, or for what it looks like
     /// ([`FontFace::drawn_as`])?
     pub fn covers(&self, c: char) -> bool {
         self.has(c) || self.has(self.drawn_as(c))
     }
-    /// The character whose glyph draws `c`: itself, or, for a radical of Chinese characters the face
-    /// lacks (U+2F00 and on, which some programs write for the ideograph), the ideograph it looks
-    /// like when the face has that. The text keeps its own character.
+    /// The character whose glyph draws `c`: itself, or what it looks like when the face has that and
+    /// not `c`: for a radical of Chinese characters (U+2F00 and on, which some programs write for the
+    /// ideograph) the ideograph, for the two hyphens of their own codes the one of the keyboard. The
+    /// text keeps its own character.
     pub fn drawn_as(&self, c: char) -> char {
-        ideograph_of_radical(c).filter(|ideograph| !self.has(c) && self.has(*ideograph)).unwrap_or(c)
+        let like = match c {
+            '\u{2010}' | '\u{2011}' => Some('-'),
+            _ => ideograph_of_radical(c),
+        };
+        like.filter(|like| !self.has(c) && self.has(*like)).unwrap_or(c)
     }
     /// Does the face map `c` itself to a glyph?
     fn has(&self, c: char) -> bool {

@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-coded-hyphens
+feature: doc.layout.font-substitution
+intent: >-
+  The hyphens with codes of their own (U+2010 and U+2011) are drawn with the font's keyboard
+  hyphen when it lacks them, not in another face that makes the line taller. The text keeps its
+  own characters.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/support/fonts/src/tests_to_come.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-fonts, filter: a_coded_hyphen_is_drawn_with_the_fonts_own_hyphen }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"

@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-math-face-signs
+feature: doc.layout.font-substitution
+intent: >-
+  Text in a missing Cambria Math keeps the line height of the math face for the letters and signs
+  of formulas whatever face draws them; accented and Cyrillic letters, shapes and other
+  punctuation, which the math face lacks, are drawn in the face for signs at its own height.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: crates/support/fonts/src/word.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-fonts, filter: the_math_face_has_the_signs_of_formulas_only }
+  - cargo-test: { package: kition-doc-layout, filter: math_font_text_keeps_its_line_height_for_the_signs_of_formulas }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2027-01-01"
