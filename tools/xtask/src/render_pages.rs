@@ -98,25 +98,44 @@ fn page_description(session: &Session, page: &layout::Page, options: &DisplayOpt
         "section": page.section, "text_spans": spans, "footer_spans": footer_spans, "paragraphs": paragraphs})
 }
 
-/// The kit's fonts, before the installed ones: the first document is laid out with them.
-fn kit_fonts() -> Result<(), String> {
+/// The option that leaves out the kit's fonts with the widths of others.
+const PLAIN_FONTS: &str = "--plain-fonts";
+
+/// The option that names a font file to use before the kit's and the installed ones.
+const FONT: &str = "--font=";
+
+/// The kit's fonts, before the installed ones: the first document is laid out with them. With
+/// `plain`, without those that have the widths of others (Carlito for Calibri, Arimo for Arial):
+/// the pages are then those of a computer that has neither, drawn in the next stand-in.
+fn kit_fonts(plain: bool) -> Result<(), String> {
+    const WIDTHS_OF_OTHERS: [&str; 5] = ["carlito/", "caladea/", "arimo/", "tinos/", "cousine/"];
     let files = RepositoryFiles::of(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
     for font in to_come::PACKAGE {
+        if plain && WIDTHS_OF_OTHERS.iter().any(|group| font.file.starts_with(group)) {
+            continue;
+        }
         FontDb::global().add_font(files.read(&format!("fonts/{}", font.file))?);
     }
     Ok(())
 }
 
 pub fn run(args: &[&str]) -> Result<(), String> {
-    let [input, output, limit, scale] = args else {
-        return Err("usage: cargo xtask render-pages <input.docx> <output-dir> <page-limit> <scale>".into());
+    let (plain, args): (Vec<&str>, Vec<&str>) = args.iter().partition(|arg| **arg == PLAIN_FONTS);
+    let (fonts, args): (Vec<&str>, Vec<&str>) = args.iter().partition(|arg| arg.starts_with(FONT));
+    let [input, output, limit, scale] = args[..] else {
+        return Err(format!("usage: cargo xtask render-pages <input.docx> <output-dir> <page-limit> <scale> [{PLAIN_FONTS}] [{FONT}<file>]..."));
     };
     let limit: usize = limit.parse().map_err(|_| "page-limit must be an integer")?;
     let scale: f32 = scale.parse().map_err(|_| "scale must be a number")?;
     if !scale.is_finite() || !(0.1..=2.0).contains(&scale) {
         return Err("scale must be between 0.1 and 2".into());
     }
-    kit_fonts()?;
+    for file in fonts.iter().filter_map(|font| font.strip_prefix(FONT)) {
+        if FontDb::global().add_font(std::fs::read(file).map_err(|e| format!("{file}: {e}"))?) == 0 {
+            return Err(format!("{file} holds no font to add"));
+        }
+    }
+    kit_fonts(!plain.is_empty())?;
     let bytes = std::fs::read(input).map_err(|e| e.to_string())?;
     let doc = io::open_bytes(input, &bytes)?;
     // As printed: page references show the pages their bookmarks land on.

@@ -23,7 +23,7 @@ commands:
   ci              fmt --check, clippy -D warnings, test, assets, layers, wasm
   stats [--exact] count tests and lines per crate (--exact: ask the test harness via `-- --list`)
   parity          recompute the Word feature-parity summary in docs/parity/parity-checklist.md
-  render-pages <input.docx> <output-dir> <page-limit> <scale>
+  render-pages <input.docx> <output-dir> <page-limit> <scale> [--plain-fonts] [--font=<file>]...
                   render a document's pages to PNG, with the text spans of each page
   eval [options]  the layer: eval cases with real models (kition-base tools/eval-cases.mjs); only a
                   maintainer starts it: never a hook, CI or an agent on its own
