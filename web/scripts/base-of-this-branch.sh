@@ -11,6 +11,7 @@ git -C "$base" fetch --quiet --depth 1 origin "$commit"
 git -C "$base" checkout --quiet --detach "$commit"
 (cd "$base/../kition-tessera" && pnpm install --frozen-lockfile)
 (cd "$base" && pnpm install --frozen-lockfile && node tools/build-sdk.mjs base)
-rm "$web/node_modules/@kition/base"
-ln -s "$base/packages/base" "$web/node_modules/@kition/base"
+installed="$(cd "$web/node_modules/@kition/base" && pwd -P)"
+rm -r "$installed/dist"
+cp -R "$base/packages/base/dist" "$installed/dist"
 echo "Kition Base at $commit"
