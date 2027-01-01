@@ -1008,6 +1008,7 @@ impl KitDocument for DocDocument {
 
     fn execute(&mut self, command: &str, params: Value) -> Result<Value, String> {
         self.refuse_unknown(command, &params)?;
+        self.refuse_unstored_part(command, &params)?;
         let params = self.comment_named(command, params)?;
         self.clipboard_gate(command, &params, false)?;
         let params = self.resolved(command, params);

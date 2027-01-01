@@ -255,7 +255,7 @@ impl<'d> EmbedWriter<'d> {
 
 /// The parts a file had that the writer does not write ([`KEPT_PARTS`]): (source, relationship
 /// type, part), the source being `/` (the package) or the main document.
-pub(super) fn kept_roots(doc: &kition_doc_doc::Document) -> Vec<(String, String, String)> {
+pub(crate) fn kept_roots(doc: &kition_doc_doc::Document) -> Vec<(String, String, String)> {
     let Some(lines) = doc.passthrough.get(KEPT_PARTS) else { return Vec::new() };
     String::from_utf8_lossy(lines)
         .lines()
@@ -272,7 +272,7 @@ pub(super) fn kept_roots(doc: &kition_doc_doc::Document) -> Vec<(String, String,
 }
 
 /// `root` and every part it reaches through the manifest's relationships.
-fn tree_names(manifest: &EmbeddedManifest, root: &str) -> Vec<String> {
+pub(crate) fn tree_names(manifest: &EmbeddedManifest, root: &str) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
     let mut todo = vec![root.to_string()];
     while let Some(part) = todo.pop() {
@@ -590,7 +590,8 @@ fn is_rel_attr(k: &str) -> bool {
     k.starts_with("r:") || k == "o:relid"
 }
 
-fn rel_attr_values(e: &El, out: &mut Vec<String>, depth: usize) {
+/// The relationship ids `e` uses, each once.
+pub(crate) fn rel_attr_values(e: &El, out: &mut Vec<String>, depth: usize) {
     if depth > MAX_DEPTH {
         return;
     }
@@ -604,7 +605,8 @@ fn rel_attr_values(e: &El, out: &mut Vec<String>, depth: usize) {
     }
 }
 
-fn set_rel_ids(e: &mut El, ids: &HashMap<String, String>, depth: usize) {
+/// Each relationship id `e` uses that `ids` has, as it is called there.
+pub(crate) fn set_rel_ids(e: &mut El, ids: &HashMap<String, String>, depth: usize) {
     if depth > MAX_DEPTH {
         return;
     }
@@ -623,7 +625,7 @@ fn set_rel_ids(e: &mut El, ids: &HashMap<String, String>, depth: usize) {
 }
 
 /// `bytes` with each `relId="old"` naming a remapped relationship rewritten to its new id.
-fn patch_rel_ids(bytes: &[u8], ids: &HashMap<String, String>) -> Vec<u8> {
+pub(crate) fn patch_rel_ids(bytes: &[u8], ids: &HashMap<String, String>) -> Vec<u8> {
     const KEY: &[u8] = b"relId=\"";
     let mut out = Vec::with_capacity(bytes.len());
     let mut rest = bytes;

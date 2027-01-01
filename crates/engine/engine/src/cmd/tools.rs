@@ -8,6 +8,7 @@ use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{CharProps, NumRef};
 use kition_doc_doc::table::MAX_COLS;
 use kition_doc_doc::{Block, Blocks, Document, Paragraph, Pos, RevisionKind, StoryRef, para_block};
+use kition_doc_docx::glossary::{self, Gallery};
 use serde_json::{Value, json};
 
 use super::insert::MAX_INSERT_ROWS;
@@ -144,9 +145,12 @@ pub fn specs() -> Vec<CommandSpec> {
             Ok(json!({"hint": "Save or export a copy (PDF, Word document) to share it."}))
         })
         .pure(),
-        CommandSpec::new("quickPart.insert", "Quick Parts", "Insert › Text", quick_parts)
+        CommandSpec::new("quickPart.insert", "Quick Parts", "Insert › Text", quick_part)
+            .moves_only_when(lists_parts)
             .params(r#"{"save"?: name (from the selection), "insert"?: name, "delete"?: name} → list"#),
-        CommandSpec::new("autoText.insert", "AutoText", "Insert › Text › Quick Parts", quick_parts).params(r#"{"save"?: name, "insert"?: name}"#),
+        CommandSpec::new("autoText.insert", "AutoText", "Insert › Text › Quick Parts", auto_text)
+            .moves_only_when(lists_parts)
+            .params(r#"{"save"?: name, "insert"?: name, "delete"?: name} → list"#),
         CommandSpec::new("field.insertDocProperty", "Document Property", "Insert › Text › Quick Parts", |s, v| {
             let name = match v.get("name") {
                 None | Some(Value::Null) => "title".to_string(),
@@ -1312,27 +1316,53 @@ fn inspect_doc(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"found": report, "removed": remove}))
 }
 
-fn quick_parts(s: &mut Session, v: &Value) -> CmdResult {
+fn quick_part(s: &mut Session, v: &Value) -> CmdResult {
+    saved_part(s, v, "quickPart.insert", Gallery::QuickParts)
+}
+
+fn auto_text(s: &mut Session, v: &Value) -> CmdResult {
+    saved_part(s, v, "autoText.insert", Gallery::AutoText)
+}
+
+/// Whether a run of either only answers which parts there are.
+fn lists_parts(_: &Session, v: &Value) -> bool {
+    ["save", "insert", "delete"].iter().all(|k| p::str(v, k).is_none())
+}
+
+/// The parts are entries of the document's own glossary, which its file holds ([`glossary`]).
+fn saved_part(s: &mut Session, v: &Value, command: &str, gallery: Gallery) -> CmdResult {
+    let failed = |why: String| CmdError::Failed(format!("{command}: {why}"));
+    let unknown = |s: &Session, name: &str| {
+        let has = match glossary::names(&s.doc) {
+            Ok(names) if names.is_empty() => "has none".to_owned(),
+            Ok(names) => format!("has {}", names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")),
+            Err(why) => return failed(why),
+        };
+        CmdError::Params(format!("{command}: no saved part is called `{name}`; the document {has}"))
+    };
     if let Some(name) = p::str(v, "save") {
         let (a, b) = s.sel.ordered();
         if a == b {
             return Err(CmdError::Params(format!(
-                "autoText.insert: `save` keeps the selection as the entry `{name}`, and nothing is selected; select the text first (select.text or select.range), then save"
+                "{command}: `save` keeps the selection as the entry `{name}`, and nothing is selected; select the text first (select.text or select.range), then save"
             )));
         }
         let frag = s.doc.copy_range(&a, &b);
-        s.building_blocks.insert(name.to_string(), frag);
+        glossary::save(&mut s.doc, name, gallery, &frag).map_err(failed)?;
     }
-    if let Some(name) = p::str(v, "delete") {
-        s.building_blocks.remove(name);
+    if let Some(name) = p::str(v, "delete")
+        && !glossary::remove(&mut s.doc, name).map_err(failed)?
+    {
+        return Err(unknown(s, name));
     }
     if let Some(name) = p::str(v, "insert") {
-        let frag = s.building_blocks.get(name).cloned().ok_or_else(|| CmdError::Params(format!("no Quick Part `{name}`")))?;
+        let saved = glossary::entry(&s.doc, name).map_err(failed)?.ok_or_else(|| unknown(s, name))?;
+        let frag = super::paste::adopt(s, saved)?;
         let at = delete_selection(s)?;
         let end = s.doc.insert_fragment(&at, &frag)?;
         s.sel = Selection::caret(end);
     }
-    Ok(json!({"parts": s.building_blocks.keys().collect::<Vec<_>>()}))
+    Ok(json!({"parts": glossary::names(&s.doc).map_err(failed)?}))
 }
 
 fn hf_nav(s: &mut Session, dir: i32) -> CmdResult {

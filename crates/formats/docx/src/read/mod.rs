@@ -119,7 +119,11 @@ pub fn read(bytes: &[u8]) -> Result<Document, DocxError> {
 /// [`crate::read_noting`] for bytes known not to be an encrypted package, with what the file calls
 /// the things of the document.
 pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names), DocxError> {
-    let pkg = Package::open(bytes)?;
+    read_package(&Package::open(bytes)?)
+}
+
+/// [`read_named`] of a package that is open.
+pub(crate) fn read_package(pkg: &Package) -> Result<(Document, Vec<String>, Names), DocxError> {
     let root_rels = pkg.rels("");
     let main = root_rels.by_type(rt::OFFICE_DOC).filter(|r| !r.external).map(|r| r.target.clone()).unwrap_or_else(|| "word/document.xml".to_string());
     let Some(root) = pkg.xml(&main)? else {
@@ -135,7 +139,7 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
     let mut doc = Document::new();
     doc.body.clear();
     let mut r = Reader {
-        pkg: &pkg,
+        pkg,
         doc,
         pc: PropCtx::default(),
         revs: HashMap::new(),
@@ -286,7 +290,7 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
     // Kition's own part: who comments mention and what threads suggest (each kept while the
     // comment's text still says it). A document id an older file holds there is not read: a file
     // carries no Kition identity (document-data A1).
-    let own = crate::doc_id::find_own(&pkg, &rels);
+    let own = crate::doc_id::find_own(pkg, &rels);
     if let Some((_, bytes)) = &own {
         let by_para: HashMap<String, u32> =
             r.doc.comments.iter().filter(|(_, c)| !c.para_id.is_empty()).map(|(id, c)| (c.para_id.clone(), *id)).collect();
@@ -310,7 +314,7 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
     r.keep_unknown_parts(&root_rels, &rels, &skip);
     let by_part = |numbers: &HashMap<i64, u32>| numbers.iter().map(|(number, part)| (*part, *number)).collect();
     let names = Names {
-        flavor: ContentTypes::read(&pkg).of(&main).and_then(Flavor::of_content_type).unwrap_or_default(),
+        flavor: ContentTypes::read(pkg).of(&main).and_then(Flavor::of_content_type).unwrap_or_default(),
         stories: r.hf_by_path.iter().map(|(path, part)| (*part, path.clone())).collect(),
         notes: [by_part(&r.footnotes), by_part(&r.endnotes)],
         marks: std::mem::take(&mut r.note_marks),

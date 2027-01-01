@@ -254,6 +254,11 @@ pub struct Package {
 }
 
 impl Package {
+    /// A package of these parts, its relationships and content types among them.
+    pub(crate) fn of(files: BTreeMap<String, Vec<u8>>) -> Package {
+        Package { files, damaged: BTreeMap::new() }
+    }
+
     pub fn open(bytes: &[u8]) -> Result<Package, DocxError> {
         Package::open_limited(bytes, MAX_PART, MAX_TOTAL)
     }

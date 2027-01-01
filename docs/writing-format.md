@@ -488,7 +488,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `field.insertDateTime` (writes): Inserts the current date or time at the caret in a format, as fixed text or as a field that updates.
   - `format` string, like M/d/yyyy
   - `update` boolean
-- `quickPart.insert` (writes): Saves the selection as a named building block, inserts one, or deletes one, and answers the list.
+- `quickPart.insert` (writes): Saves the selection as a named part kept in the document's file, puts one in at the caret or deletes one, and answers the names of the saved parts (Quick Parts and AutoText). Listing them (no parameter) and deleting one need no place. A selection with a footnote, an endnote, a comment or a section's header cannot be saved.
   - `delete` string
   - `insert` string
   - `save` string, from the selection

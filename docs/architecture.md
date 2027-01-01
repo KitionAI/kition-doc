@@ -176,6 +176,12 @@ footers and the package's properties. What it does not make is kept as the file 
   (`kition-doc:package.kept` and the embedded-parts manifest, `crates/formats/docx/src/package.rs`)
   and written back byte for byte, related from where the file related it. Charts, smart graphics,
   OLE objects and a macro project keep their parts the same way.
+- Quick Parts and AutoText are entries of that glossary (`crates/formats/docx/src/glossary.rs`),
+  for a `.docx` and a `.kdoc` alike: the commands read them there, and write one into the part's
+  text beside the others, which stay byte for byte. Its styles are matched with the glossary's by
+  name, and its lists, pictures and charts get parts and numbers of their own there. A `.kdoc`
+  names the glossary like its other kept parts, so where no host stores their bytes (an agent's run
+  without the editor) saving one is refused (`refuse_unstored_part`, `bindings/wasm/src/left_out.rs`).
 - Content controls (`w:sdt`) and custom XML elements (`w:customXml`) around paragraphs, tables,
   table rows and runs are `Wrapper`s (the element with its properties, without its content): a
   block's `wrap` (the KDM `Block.wrap` field), a row's `wrap` (`Row.wrap`: a repeating section

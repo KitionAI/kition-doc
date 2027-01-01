@@ -283,8 +283,6 @@ pub struct Session {
     pub autocorrect_user: Vec<(String, String)>,
     /// Saved versions: (label, date, document).
     pub versions: Vec<(String, String, Document)>,
-    /// Quick Parts / AutoText entries.
-    pub building_blocks: std::collections::BTreeMap<String, Fragment>,
     pub autosave: bool,
     /// Mail merge data source and preview.
     pub merge: crate::cmd::mailings::MergeState,
@@ -476,7 +474,6 @@ impl Session {
         fork.autocorrect_on = self.autocorrect_on;
         fork.autocorrect_user = self.autocorrect_user.clone();
         fork.versions = self.versions.clone();
-        fork.building_blocks = self.building_blocks.clone();
         fork.merge = self.merge.clone();
         fork.prefs = self.prefs.clone();
         fork.math = self.math.clone();
@@ -557,7 +554,6 @@ impl Session {
             autocorrect_on: true,
             autocorrect_user: Vec::new(),
             versions: Vec::new(),
-            building_blocks: Default::default(),
             autosave: true,
             merge: Default::default(),
             ui_requests: Vec::new(),
@@ -1276,7 +1272,6 @@ impl Session {
             autocorrect_on: _,
             autocorrect_user: _,
             versions: _,
-            building_blocks: _,
             autosave: _,
             merge: _,
             ui_requests: _,

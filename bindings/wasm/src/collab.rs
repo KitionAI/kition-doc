@@ -242,6 +242,7 @@ impl DocDocument {
             params
         };
         self.refuse_unknown(command, &params)?;
+        self.refuse_unstored_part(command, &params)?;
         let params = self.comment_named(command, params)?;
         self.clipboard_gate(command, &params, agent)?;
         let params = self.resolved(command, params);

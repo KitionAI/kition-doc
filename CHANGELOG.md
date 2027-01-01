@@ -13,6 +13,14 @@
 - `equation.convert {"all": true}` needs no place named: it takes every equation of the document.
 - A new document made with a `size` has a page of that size, in points, with margins that leave room for text. A side is 72
   to 1584 points; another size is refused, and no file is made. The size used to be ignored. Without one the page is Letter.
+- Quick Parts and AutoText are saved with the document, in a .docx and a .kdoc: after it is opened again they are listed,
+  put in and deleted. They were gone when the document was closed. They are kept where office programs keep them, with the styles,
+  lists and pictures they need, so the parts another program saved in the file are listed too, and every other entry of
+  the file stays as it is, byte for byte. Saving or deleting a part is a step to undo. A selection with a footnote, an
+  endnote, a comment or a section's header is refused, and so is a name the document has no part of.
+- An agent lists and deletes Quick Parts without naming a place. In a .kdoc it writes without the editor, saving one is
+  refused: such a file only names its parts, and nothing would store them.
+
 ## 0.2.2027010100
 
 - Changes since 0.2.2026123020.

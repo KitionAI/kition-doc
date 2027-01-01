@@ -1,7 +1,7 @@
 //! [`Document`] → DOCX.
 
 mod dml;
-mod embed;
+pub(crate) mod embed;
 mod math;
 mod props;
 mod story;
@@ -57,7 +57,7 @@ impl PartRels {
     fn has(&self, kind: &str) -> bool {
         self.list.iter().any(|(_, k, ..)| rel_is(k, kind))
     }
-    fn xml(&self) -> Vec<u8> {
+    pub(crate) fn xml(&self) -> Vec<u8> {
         let mut w = W::new();
         w.open("Relationships", &[("xmlns", "http://schemas.openxmlformats.org/package/2006/relationships")]);
         for (id, kind, target, external) in &self.list {
@@ -1405,7 +1405,7 @@ fn style_markup_on(st: &Style, palette: kition_doc_doc::Palette, base: props::Ch
     })
 }
 
-fn style_type(kind: StyleKind) -> &'static str {
+pub(crate) fn style_type(kind: StyleKind) -> &'static str {
     match kind {
         StyleKind::Paragraph => "paragraph",
         StyleKind::Character => "character",
@@ -1607,7 +1607,7 @@ fn write_level(w: &mut W, i: usize, l: &Level, start: bool) {
     w.close("w:lvl");
 }
 
-fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool) -> Vec<u8> {
+pub(crate) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool) -> Vec<u8> {
     let s = &doc.settings;
     let mut w = W::new();
     let ns = xml::body_ns();
@@ -1687,7 +1687,7 @@ pub(crate) fn names_a_style(doc: &Document) -> bool {
     any(&doc.body) || doc.parts.values().any(|p| any(&p.blocks))
 }
 
-fn theme_xml(doc: &Document) -> Vec<u8> {
+pub(crate) fn theme_xml(doc: &Document) -> Vec<u8> {
     // The file's own theme part while the document's theme is still what it says.
     if let Some(kept) = doc.passthrough.get(THEME_PART)
         && let Ok(t) = crate::xml::parse(kept)

@@ -78,6 +78,15 @@ fn prefix_for(uri: &[u8]) -> &'static str {
     "?"
 }
 
+/// The name `local` in `namespace`, by the prefix the namespace has here.
+pub(crate) fn canonical(namespace: &ResolveResult<'_>, local: &[u8]) -> String {
+    let local = String::from_utf8_lossy(local);
+    match namespace {
+        ResolveResult::Bound(ns) => format!("{}:{local}", prefix_for(ns.as_ref())),
+        _ => local.into_owned(),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     El(El),
@@ -247,6 +256,16 @@ pub(crate) fn decoded(bytes: &[u8]) -> Option<std::borrow::Cow<'_, str>> {
     }
 }
 
+/// `text` as bytes in the encoding, and with the byte-order mark, that `like` has.
+pub(crate) fn encoded_as(like: &[u8], text: &str) -> Vec<u8> {
+    match like {
+        [0xFF, 0xFE, ..] => std::iter::once(0xFEFF).chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect(),
+        [0xFE, 0xFF, ..] => std::iter::once(0xFEFF).chain(text.encode_utf16()).flat_map(u16::to_be_bytes).collect(),
+        [0xEF, 0xBB, 0xBF, ..] => [&[0xEF, 0xBB, 0xBF][..], text.as_bytes()].concat(),
+        _ => text.as_bytes().to_vec(),
+    }
+}
+
 fn xml_bytes(bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
     match utf16_to_utf8(bytes) {
         Some(s) => s.into_bytes().into(),
@@ -320,18 +339,13 @@ pub fn parse(bytes: &[u8]) -> Result<El, DocxError> {
     loop {
         buf.clear();
         let (res, ev) = r.read_resolved_event_into(&mut buf).map_err(|e| DocxError::Xml(e.to_string()))?;
-        let el_prefix = match &res {
-            ResolveResult::Bound(ns) => Some(prefix_for(ns.as_ref())),
-            _ => None,
+        let name = match &ev {
+            Event::Start(e) | Event::Empty(e) => canonical(&res, e.local_name().as_ref()),
+            _ => String::new(),
         };
         match ev {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 count_element(&mut count, stack.len(), matches!(ev, Event::Start(_))).map_err(|why| DocxError::Limit(why.into()))?;
-                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
-                let name = match el_prefix {
-                    Some(p) => format!("{p}:{local}"),
-                    None => local,
-                };
                 let mut el = El { name, attrs: Vec::new(), kids: Vec::new() };
                 for a in e.attributes().with_checks(false) {
                     let Ok(a) = a else { continue };
@@ -341,11 +355,7 @@ pub fn parse(bytes: &[u8]) -> Result<El, DocxError> {
                         continue;
                     }
                     let (ares, alocal) = r.resolver_mut().resolve_attribute(key);
-                    let alocal = String::from_utf8_lossy(alocal.as_ref()).into_owned();
-                    let aname = match ares {
-                        ResolveResult::Bound(ns) => format!("{}:{alocal}", prefix_for(ns.as_ref())),
-                        _ => alocal,
-                    };
+                    let aname = canonical(&ares, alocal.as_ref());
                     let val = match a.normalized_value(XmlVersion::Explicit1_0) {
                         Ok(v) => v.into_owned(),
                         Err(_) => String::from_utf8_lossy(&a.value).into_owned(),

@@ -439,12 +439,13 @@ pub fn acts_at_the_caret(command: &str) -> bool {
 
 /// Whether a step of `command` with `params` acts where the caret is ([`acts_at_the_caret`]): a
 /// list defined without applying it (`list.define {"apply": false}`) acts on no paragraph, a comment
-/// given an `anchor` goes there, and `equation.convert {"all": true}` takes every equation of the
-/// document.
+/// given an `anchor` goes there, `equation.convert {"all": true}` takes every equation of the
+/// document, and the saved parts are listed and deleted (`quickPart.insert`) wherever it is.
 pub fn needs_place(command: &str, params: &Value) -> bool {
     acts_at_the_caret(command)
         && !(command == "list.define" && params.get("apply") == Some(&Value::Bool(false)))
         && !(command == "equation.convert" && params.get("all") == Some(&Value::Bool(true)))
+        && !(command == "quickPart.insert" && ["save", "insert"].iter().all(|k| params.get(*k).is_none_or(Value::is_null)))
         && !comments_on_an_anchor(command, params)
 }
 

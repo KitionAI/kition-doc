@@ -32,15 +32,18 @@ struct Workspace {
     root: PathBuf,
 }
 
+fn kits(root: &std::path::Path) -> KitManager {
+    let kit = KitDefinition::from_manifest_text(include_str!("../../../kit.json")).unwrap();
+    KitManager::new(Some(root.to_owned()), vec![(kit, Some(PathBuf::from(env!("CARGO_BIN_EXE_kition-doc"))))])
+}
+
 impl Workspace {
     fn new() -> Self {
         let root = std::env::temp_dir().join(format!("kition-doc-one-way-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let root = std::fs::canonicalize(root).unwrap();
-        let kit = KitDefinition::from_manifest_text(include_str!("../../../kit.json")).unwrap();
-        let kits = KitManager::new(Some(root.clone()), vec![(kit, Some(PathBuf::from(env!("CARGO_BIN_EXE_kition-doc"))))]);
-        Self { kits, root }
+        Self { kits: kits(&root), root }
     }
 
     async fn call(&self, tool: &str, input: &Value) -> Result<KitToolOutput, KitToolError> {
@@ -979,5 +982,51 @@ async fn a_new_document_is_made_the_size_asked_for() {
     };
     assert!(refused.message.contains("72 to 1584"), "{}", refused.message);
     assert!(!ws.root.join("Small.docx").exists());
+    ws.close().await;
+}
+
+/// A Quick Part is saved with the document: after the file is closed, a new process lists it, puts it
+/// in and deletes it. Only saving and putting in act at a place.
+#[tokio::test(flavor = "multi_thread")]
+async fn saved_parts_are_the_documents_and_listing_them_needs_no_place() {
+    let ws = Workspace::new();
+    let paragraph = ws.document().await;
+    let hello = json!([{ "para": paragraph, "start": 0, "end": 5 }]);
+    assert_eq!(ws.step("quickPart.insert", json!({ "save": "greeting" }), &hello).await, json!({ "parts": ["greeting"] }));
+    ws.kits.shutdown().await;
+
+    let again = Workspace { kits: kits(&ws.root), root: ws.root.clone() };
+    let before = again.bytes();
+    assert_eq!(again.step("quickPart.insert", json!({}), &Value::Null).await, json!({ "parts": ["greeting"] }));
+    assert_eq!(again.bytes(), before, "a list writes nothing");
+    let refused = again.refused("quickPart.insert", json!({ "insert": "greeting" }), &Value::Null).await;
+    assert!(refused.contains("has not named where it acts"), "{refused}");
+    let end = json!([{ "para": paragraph, "start": 16, "end": 16 }]);
+    again.step("quickPart.insert", json!({ "insert": "greeting" }), &end).await;
+    let read = again.ok("doc_inspect", json!({ "path": FILE })).await;
+    assert!(read["content"]["paragraphs"][0].to_string().contains("Hello wide worldHello"), "{read}");
+    assert_eq!(again.step("quickPart.insert", json!({ "delete": "greeting" }), &Value::Null).await, json!({ "parts": [] }));
+    let (listed, _) = row(&again, "quickPart.insert").await;
+    let said = listed.unwrap()["description"].as_str().unwrap().to_owned();
+    assert!(said.contains("kept in the document") && said.contains("no place"), "{said}");
+    again.close().await;
+}
+
+/// A `.kdoc` only names what it keeps of a part, and nothing stores that for an agent without the
+/// editor: saving one there is refused, not answered as if it were kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_part_is_not_saved_where_it_would_be_gone_with_the_document() {
+    let path = "Parts.kdoc";
+    let ws = Workspace::new();
+    ws.ok("doc_create", json!({ "path": path })).await;
+    let read = ws.ok("doc_inspect", json!({ "path": path })).await;
+    let paragraph = read["content"]["paragraphs"][0]["id"].clone();
+    let place = |start: usize, end: usize| json!([{ "para": paragraph, "start": start, "end": end }]);
+    ws.ok("doc_run", json!({ "path": path, "steps": [step("text.insert", json!({ "text": "Hello wide world" }), &place(0, 0))] })).await;
+    let save = json!({ "path": path, "steps": [step("quickPart.insert", json!({ "save": "greeting" }), &place(0, 5))] });
+    let Err(refused) = ws.call("doc_run", &save).await else { panic!("a part was saved that nothing keeps") };
+    assert!(refused.message.contains("nothing here stores them") && refused.message.contains(".docx"), "{}", refused.message);
+    let ran = ws.ok("doc_run", json!({ "path": path, "steps": [step("quickPart.insert", json!({}), &Value::Null)] })).await;
+    assert_eq!(ran["completed"][0]["result"], json!({ "parts": [] }), "{ran}");
     ws.close().await;
 }

@@ -32,7 +32,8 @@ pub(crate) fn markup_up_to(e: &El, limit: usize) -> Option<String> {
     (out.len() <= limit).then_some(out)
 }
 
-fn prefixes(e: &El, out: &mut Vec<&'static str>, depth: usize) {
+/// The prefixes `e` uses, each once.
+pub(crate) fn prefixes(e: &El, out: &mut Vec<&'static str>, depth: usize) {
     if depth > MAX_DEPTH {
         return;
     }

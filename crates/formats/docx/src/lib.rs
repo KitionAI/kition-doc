@@ -14,6 +14,7 @@ mod custom;
 mod doc_field;
 mod doc_id;
 mod font_table;
+pub mod glossary;
 mod grammar;
 mod marks;
 mod names;

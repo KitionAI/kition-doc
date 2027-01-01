@@ -60,7 +60,7 @@
   }
  },
  "autoText.insert": {
-  "description": "Saves the selection as an AutoText entry or inserts one by name."
+  "description": "Saves the selection as an AutoText entry kept in the document, puts a saved part in at the caret or deletes one, and answers the names of the saved parts."
  },
  "autocorrect.options": {
   "description": "Turns AutoCorrect on or off, or adds a replacement (from, to), and answers the AutoCorrect list.",
@@ -6551,7 +6551,7 @@
   }
  },
  "quickPart.insert": {
-  "description": "Saves the selection as a named building block, inserts one, or deletes one, and answers the list."
+  "description": "Saves the selection as a named part kept in the document's file, puts one in at the caret or deletes one, and answers the names of the saved parts (Quick Parts and AutoText). Listing them (no parameter) and deleting one need no place. A selection with a footnote, an endnote, a comment or a section's header cannot be saved."
  },
  "readAloud.next": {
   "description": "Moves reading aloud to the next sentence.",

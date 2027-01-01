@@ -108,6 +108,24 @@ impl DocDocument {
         json!({ "pictures": lacking.pictures.len(), "pages": pages, "parts": lacking.parts.len(), "names": names })
     }
 
+    /// Whether what the document's own file only names is stored nowhere: a `.kdoc` served for agents,
+    /// for whom there is no store to keep it in.
+    fn stores_nothing(&self) -> bool {
+        self.format == "kdoc" && crate::files::served() && !self.left_out.borrow().host_keeps
+    }
+
+    /// Refuses to save a Quick Part where it would be gone with the document ([`Self::stores_nothing`]).
+    pub(crate) fn refuse_unstored_part(&self, command: &str, params: &Value) -> Result<(), String> {
+        let saves = matches!(command, "quickPart.insert" | "autoText.insert") && params.get("save").is_some_and(Value::is_string);
+        if !saves || !self.stores_nothing() {
+            return Ok(());
+        }
+        Err(format!(
+            "{command}: a .kdoc only names the parts saved with it, and nothing here stores them: the part would be gone once the file is \
+             closed. Save it in a Word document (.docx), which holds its parts itself"
+        ))
+    }
+
     /// The pictures the document shows and the parts it keeps whose bytes are here, of the assets
     /// `of` (hashes) alone when given.
     fn with_bytes(&self, of: Option<&BTreeSet<String>>) -> Lacking {
@@ -199,8 +217,7 @@ impl DocDocument {
             return said(&lacking, "could not be loaded: a file saved now lacks it", "could not be loaded: a file saved now lacks them");
         }
         let left_out = self.left_out.borrow();
-        // Served for agents there is no store to keep a picture in: the file only names it.
-        let unstored = if crate::files::served() && !left_out.host_keeps { self.with_bytes(None) } else { self.with_bytes(Some(&left_out.refused)) };
+        let unstored = if self.stores_nothing() { self.with_bytes(None) } else { self.with_bytes(Some(&left_out.refused)) };
         let lacking = said(&lacking, "is not loaded here: the file still names it", "are not loaded here: the file still names them");
         let unstored = said(&unstored.pictures, "could not be stored: the file only names it", "could not be stored: the file only names them");
         lacking + &unstored

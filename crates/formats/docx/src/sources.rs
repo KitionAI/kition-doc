@@ -142,17 +142,9 @@ pub(crate) fn part(doc: &Document) -> Option<(Option<String>, Vec<u8>)> {
 /// The part `bytes` with the citation style `named`, in the encoding it is in and with all else as it is.
 fn restyled(bytes: &[u8], named: &[&str; 3]) -> Option<Vec<u8>> {
     let text = xml::decoded(bytes)?;
-    let encoded = |text: &str| -> Vec<u8> {
-        match bytes {
-            [0xFF, 0xFE, ..] => std::iter::once(0xFEFF).chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect(),
-            [0xFE, 0xFF, ..] => std::iter::once(0xFEFF).chain(text.encode_utf16()).flat_map(u16::to_be_bytes).collect(),
-            [0xEF, 0xBB, 0xBF, ..] => [&[0xEF, 0xBB, 0xBF][..], text.as_bytes()].concat(),
-            _ => text.as_bytes().to_vec(),
-        }
-    };
     // What is not read whole would not be written as it was.
-    let text = Some(text).filter(|text| encoded(text) == bytes)?;
-    styled(&text, named).map(|text| encoded(&text))
+    let text = Some(text).filter(|text| xml::encoded_as(bytes, text) == bytes)?;
+    styled(&text, named).map(|text| xml::encoded_as(bytes, &text))
 }
 
 /// The part `text` with the citation style `named` in the first element's tag, and all else as it is.
