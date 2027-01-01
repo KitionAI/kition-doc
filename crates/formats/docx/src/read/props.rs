@@ -2,13 +2,13 @@
 
 use std::collections::HashMap;
 
-use kition_doc_doc::color::{Color, ColorKept, Palette, SchemeSlot, slot_from_ooxml, theme_color};
+use kition_doc_doc::color::{Color, ColorKept, Palette, slot_from_ooxml, theme_color};
 use kition_doc_doc::props::{
     Align, AlignLast, Border, BorderStyle, Borders, CellProps, CharProps, HeightRule, Highlight, JustifyBy, LineSpacing, NumRef, ParaProps, Rgb,
     RowProps, TabAlign, TabLeader, TabStop, TableFloat, TableLook, TableProps, TextDirection, ThemeFont, ThemeFonts, Underline, VAlign, VMerge,
     VertAlign,
 };
-use kition_doc_doc::section::{BordersFrom, Columns, LineNumberRestart, LineNumbering, NumFormat, SectionProps, SectionStart};
+use kition_doc_doc::section::{BordersFrom, Columns, LineNumberRestart, LineNumbering, NoteNumbering, NumFormat, SectionProps, SectionStart};
 
 use crate::units::{int, measure, on_off, tw, u32_of};
 use crate::xml::El;
@@ -167,8 +167,9 @@ impl PropCtx {
                 _ => {}
             }
         }
-        c.text_outline = text_outline(e);
-        c.text_blur = text_blur(e).then_some(true);
+        let look = c.text_effects.as_deref().and_then(kition_doc_doc::text_look::TextLook::read);
+        c.text_outline = look.as_ref().and_then(|look| look.outline);
+        c.text_blur = look.is_some_and(|look| look.blur).then_some(true);
         // A complex-script value equal to its plain one is the same as none (see
         // `CharProps::overlay`), which keeps documents round-tripping exactly.
         if c.size_cs.is_some() && c.size_cs == c.size {
@@ -211,9 +212,11 @@ impl PropCtx {
                         k.attr("w:val").filter(|v| matches!(*v, "top" | "center" | "baseline" | "bottom" | "auto")).map(str::to_string);
                 }
                 "w:framePr" => {
-                    if matches!(k.attr("w:dropCap"), Some("drop") | Some("margin")) {
+                    let margin = k.attr("w:dropCap") == Some("margin");
+                    if margin || k.attr("w:dropCap") == Some("drop") {
                         p.drop_cap = Some(k.attr("w:lines").and_then(u32_of).unwrap_or(3).clamp(1, 10) as u8);
                         p.drop_cap_space = k.attr("w:hSpace").and_then(u32_of).map(|t| (t as f32 / 20.0).min(1584.0));
+                        p.drop_cap_in_margin = margin.then_some(true);
                     }
                 }
                 "w:numPr" => {
@@ -376,49 +379,6 @@ pub fn shd_fill(e: &El) -> Option<Rgb> {
         return e.attr("w:color").and_then(Rgb::parse);
     }
     None
-}
-
-/// The visible text outline of run properties `rpr` (`w14:textOutline` that is drawn: a colour
-/// that isn't fully transparent and a width), with its fill (`w14:textFill`). `None` without one.
-fn text_outline(rpr: &El) -> Option<kition_doc_doc::props::TextOutline> {
-    use kition_doc_doc::props::{TextOutline, TextPaint};
-    let outline = rpr.child("w14:textOutline")?;
-    // The colour of a fill element (`w14:solidFill`, a gradient's first stop); `None` for none,
-    // or for a colour drawn fully transparent.
-    let paint = |fill: &El| -> Option<TextPaint> {
-        let color = match fill.name.as_str() {
-            "w14:solidFill" => fill.els().next()?,
-            "w14:gradFill" => fill.child("w14:gsLst")?.child("w14:gs")?.els().next()?,
-            _ => return None,
-        };
-        let alpha = color.child("w14:alpha").and_then(|a| a.attr("w14:val")).and_then(int).unwrap_or(100_000);
-        if alpha <= 0 {
-            return None;
-        }
-        match color.name.as_str() {
-            "w14:srgbClr" => color.attr("w14:val").and_then(Rgb::parse).map(TextPaint::Rgb),
-            "w14:schemeClr" => kition_office_core::drawingml::scheme_slot_from_ooxml(color.attr("w14:val")?)
-                .filter(|s| *s != SchemeSlot::Placeholder)
-                .map(TextPaint::Theme),
-            _ => None,
-        }
-    };
-    let width = outline.attr("w14:w").and_then(int).map_or(0.0, |w| (w as f32 / 12_700.0).clamp(0.0, 100.0));
-    let stroke = outline.els().find(|k| matches!(k.name.as_str(), "w14:solidFill" | "w14:gradFill")).and_then(paint)?;
-    if width <= 0.0 {
-        return None;
-    }
-    let fill = rpr.child("w14:textFill").map(|f| f.els().find(|k| matches!(k.name.as_str(), "w14:solidFill" | "w14:gradFill")).and_then(paint));
-    Some(TextOutline { stroke, width, fill })
-}
-
-/// Whether run properties `rpr` hold a blurred text effect: a `w14:shadow` with a blur, a
-/// `w14:glow` with a size, or a `w14:reflection`.
-fn text_blur(rpr: &El) -> bool {
-    let positive = |e: &El, name: &str| e.attr(name).and_then(int).is_some_and(|v| v > 0);
-    rpr.child("w14:shadow").is_some_and(|s| positive(s, "w14:blurRad"))
-        || rpr.child("w14:glow").is_some_and(|g| positive(g, "w14:rad"))
-        || rpr.child("w14:reflection").is_some()
 }
 
 /// Attribute names of a theme colour: the colour, its tint, its shade.
@@ -643,6 +603,17 @@ pub struct HfRef {
     pub rid: String,
 }
 
+/// Where the notes of a `w:footnotePr` or `w:endnotePr` start counting.
+pub fn note_numbering(e: &El) -> NoteNumbering {
+    let restart = match e.child_val("w:numRestart") {
+        Some("eachPage") => Some(LineNumberRestart::Page),
+        Some("eachSect") => Some(LineNumberRestart::Section),
+        Some("continuous") => Some(LineNumberRestart::Continuous),
+        _ => None,
+    };
+    NoteNumbering { start: e.child_val("w:numStart").and_then(u32_of), restart }
+}
+
 /// `w:sectPr` (header/footer references are returned for the caller to resolve).
 pub fn sectpr(ctx: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
     let mut s = SectionProps::default();
@@ -730,6 +701,8 @@ pub fn sectpr(ctx: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
                     s.page_number_format = NumFormat::from_ooxml(f);
                 }
             }
+            "w:footnotePr" => s.footnote_numbering = note_numbering(k),
+            "w:endnotePr" => s.endnote_numbering = note_numbering(k),
             "w:lnNumType" => {
                 let mut l = LineNumbering::default();
                 if let Some(v) = k.attr("w:countBy").and_then(u32_of) {

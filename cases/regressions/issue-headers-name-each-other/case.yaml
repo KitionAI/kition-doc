@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-headers-name-each-other
+feature: doc.file.docx
+intent: >-
+  A .docx in which each header names the next one opens on the stack a program's thread has, and
+  every header is read once.
+layer: gate
+source:
+  kind: synthetic
+  from: a document the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: malformed
+      filter: headers_that_name_each_other_are_read_on_a_small_stack
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

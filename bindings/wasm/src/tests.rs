@@ -261,6 +261,19 @@ fn an_agents_paste_special_never_falls_back_to_the_persons_clipboard() {
     assert_eq!(persons_clipboard(&doc), before);
 }
 
+/// RTF an agent gives is pasted, with no clipboard read.
+#[test]
+fn an_agent_pastes_the_rtf_it_gives() {
+    let (mut doc, id, _) = with_a_persons_clipboard();
+    let before = persons_clipboard(&doc);
+    let agent = kition_doc_engine::Origin::agent("user:agent-1");
+    doc.execute_as("select.range", range_in(&id, 0, 0), &agent).unwrap();
+    let answer = doc.execute_as("edit.pasteSpecial", json!({ "as": "rtf", "rtf": r"{\rtf1\ansi {\b given} }" }), &agent).unwrap();
+    assert_eq!(answer["pastedAs"], "rtf");
+    assert!(text(&doc).starts_with("given"), "{}", text(&doc));
+    assert_eq!(persons_clipboard(&doc), before);
+}
+
 /// An agent's copy of nothing leaves its clipboard empty: the paste after it is refused.
 #[test]
 fn an_agents_empty_copy_opens_no_clipboard() {

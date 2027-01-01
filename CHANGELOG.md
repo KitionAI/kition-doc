@@ -8,6 +8,67 @@
   done once they are.
 - A press is as many clicks as the page counted (`clicks` of the pointer event), however late it reaches the engine.
 - What is typed right after a paste, or while another command is still at work, goes into the text after it, every key once.
+- A .docx whose text is inside 250 elements (tables, tracked changes, links, content controls and the like) opens on a small
+  stack too, and so does one with hundreds of headers that name one another.
+- Saving as .docx stops when a table is inside 24 others, the most a .docx is opened with, and quotes the words that table
+  begins with, if any.
+- A saved .docx has the ids of paragraphs and the named fields of a template in tables nested up to 24 deep.
+- An agent can paste the RTF it gives to `edit.pasteSpecial`, as it can HTML and text.
+- `text.insertFromFile`, `object.insert`, `file.compare` and `file.combine` answer `unreadParts` and `flattened` for the
+  file they read, as `file.open` does.
+- An object that both `doc_inspect` and `drawing.describe` list has the same `id` in both: `doc_inspect` gives it in the
+  `objects` of its paragraph.
+- Footnotes go below a break in a paragraph of its own that has a border, or shading in another colour than the page.
+- A table row inserted or deleted with Track Changes on is a tracked change in the saved .docx too, in the text and in
+  notes, with its author and time: whoever opens the file can accept or reject it.
+- A mail merge also fills the plain MERGEFIELD fields that show text now (on their own, without a lock or a switch but
+  `\* MERGEFORMAT`) in the footnotes and endnotes of a letter, and in its headers and footers those with one value for all
+  recipients. For any other field of the recipient there, in a comment, or in a text box or a note in these, it stops and
+  leaves the document as it was: the message names the field and its place, and `mailMerge.checkErrors` gives it as `reason`.
+  It also stops when the values for these fields take more than 256 MiB. What is deleted or hidden there stays as it is. In
+  a letter with a SKIPIF rule, the merge is what compares and measures the values of the recipients. Comments on a field
+  stay in the letters when its value is empty.
+- `mailMerge.rules` takes IF, SKIPIF, NEXT and MERGEREC, and refuses any other rule.
+- When fields that show in the text of a letter or in its text boxes ask for a format that the letters do not show
+  (`\* Upper`, `\# "0.00"`, `\b "Dr. "`), or for that of their code (`\* CHARFORMAT`), the answer of `mailMerge.finish` names
+  up to three of them with their switches, such as `MERGEFIELD Name \*`, and counts the others (`note`). The letters have the
+  values as the list gives them.
+
+## 0.2.2026123020
+
+- A Markdown file with formulas ($...$ and $$...$$), footnotes, task lists and quotes in quotes opens with equations,
+  footnotes, check boxes and a further indent for each inner quote. They stayed as their signs. Exporting to Markdown
+  writes them the same way. A formula that is not understood stays as its source.
+- Code with a vertical bar in a table cell no longer adds a column to an exported Markdown table.
+- Emoji are drawn, in their colours, and Arabic, Persian and Urdu text with its letters joined, on every machine and in the
+  browser: the kit brings a font for each, read once a document needs it. In a PDF they stay text.
+- Signs such as a gear or an arrowhead are drawn, in the text's colour, and Thai and Hindi with their letters, on every
+  machine and in the browser. They were boxes.
+- Every sign of an equation is drawn where no font for equations is installed: operators such as ∮ and ⊕, arrows and
+  braces over letters, double-struck letters. Brackets and roots are as tall as what is in them, big operators as
+  large as they are to be, and bold letters are bold. They were boxes, or stayed as small as a letter.
+- The check of a document says how many characters of its text no font has, and which (`doc.missing-glyph`).
+- A Word document that Office 2007, or a server program that encrypts files as it does, protected with a password opens
+  with that password.
+- Radicals of Chinese characters (such as U+2F08), which text copied out of a PDF often holds for the characters that look the
+  same, are drawn with those characters, in PDFs too.
+- The circle or square around an enclosed character goes around it. It was too small and ran through the character.
+- Every underline style looks different: dot-dash and dot-dot-dash underlines show their dots, thick waves and dashes
+  are thick, and a double wave is two. The thick and long styles are kept when a .docx is saved.
+- Lines and connectors are drawn with their arrowheads, on the screen and in a PDF. A flowchart did not show its
+  direction.
+- The faces of a cube, a can, a bevel and other solid shapes are lighter and darker than the shape's colour. They were
+  all alike.
+- Letters filled with a gradient, or with no fill, in a .docx are drawn so on the screen and in a PDF. They were
+  black. They are still found and copied as text, and a colour chosen for them replaces the gradient.
+- The shadow, glow and reflection a .docx gives letters are drawn behind them.
+- Letters with an outline keep it when the document is saved as .kdoc and opened again.
+- An old text watermark is as large and turned in a PDF as on the screen. It was a few small letters in the middle of
+  the page. Art text in a PDF is bent and stretched as well, and what it says can still be found and copied.
+- Text in the automatic colour is white on dark shading in a PDF too, as on the screen. It was black.
+- A sloping straight line is drawn the way the document says, on the screen and in a PDF: it was upside down. A line
+  drawn by a drag runs from where the drag began to where it ended, and a level line is level. A line that was drawn
+  in Kition Doc before and looks upside down now has to be flipped once.
 
 ## 0.2.2026123007
 
@@ -48,6 +109,20 @@
 - A comment on a picture alone stays on it when its anchor is given back, and so does one on words beside a picture, also
   in paragraphs that were joined.
 - After a refused command, objects are placed on the pages of the document as it is.
+- Every footnote is on the page that refers to it. The first note of a page that ended in a page break of its own was
+  missing, and its others were on the next page. Notes referred to in a floating table or in a text box in a table's cell
+  are there too.
+- A drop cap in the margin hangs beside its text, and one with no room beside it stands above it. The text beside such
+  letters was in a narrow column. Highlight, underline and strikethrough of a drop cap are drawn at the letter. In an
+  opened .docx such a paragraph ends at the size of its text, not of its letter.
+- The dots, hyphens and underscores before a page number in a table of contents are drawn as such in Chinese fonts that
+  do not have them, not as boxes.
+- Footnotes and endnotes start with the number a .docx gives, and start over on each page or in each section where it says
+  so, for the whole document or for a section. They were numbered 1, 2, 3 through the document.
+- Space between a table's cells opens across the table as it does down, inside its width, and the table's own border is
+  drawn around the cells.
+- The brackets, roots and lines of an equation in a .docx have its colour, and underline, strikethrough, highlight and
+  shading of all its text are drawn.
 
 ## 0.2.2026122913
 

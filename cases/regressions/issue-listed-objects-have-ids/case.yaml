@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-listed-objects-have-ids
+feature: doc.agent.observe
+intent: >-
+  An agent reads two shapes and two pictures in one paragraph with the ids drawing.describe gives
+  them. Whichever of them it cuts at the place of its id and pastes into another paragraph, that one
+  is moved and the other three stay as they were.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: a document the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: agent_edits
+      filter: the_objects_of_a_paragraph_are_told_apart_by_their_ids
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

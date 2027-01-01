@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-agent-pastes-given-rtf
+feature: doc.agent.guard
+intent: >-
+  An agent that gives RTF to Paste Special gets it pasted, as with HTML and text: the call needs no
+  copy before it, and the person's clipboard stays as it is. RTF with a list is pasted also when
+  someone else has just defined a list that nothing uses.
+layer: gate
+source:
+  kind: synthetic
+  from: a document the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      lib: true
+      filter: an_agent_pastes_the_rtf_it_gives
+  - cargo-test:
+      package: kition-doc
+      test: concurrent_writes
+      filter: independent::given_rtf_with_a_list_is_pasted_after_another_list_is_defined
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-30"

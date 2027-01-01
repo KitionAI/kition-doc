@@ -173,12 +173,21 @@ const SECTION_ORDER: [&str; 19] = [
     "w:sectPrChange",
 ];
 
-/// The section settings the model does not hold.
+/// The section settings the model does not hold, or not all of.
 const SECTION_KEPT: [&str; 6] = ["w:footnotePr", "w:endnotePr", "w:paperSrc", "w:formProt", "w:noEndnote", "w:rtlGutter"];
+
+/// Element `e` of a section without what the model holds of it. `None` when it holds all of it.
+fn section_kept(e: &El) -> Option<El> {
+    match e.name.as_str() {
+        _ if !plain(e) => None,
+        "w:footnotePr" | "w:endnotePr" => crate::settings::section_note_options(e),
+        name => SECTION_KEPT.contains(&name).then(|| e.clone()),
+    }
+}
 
 /// What a section says in `sectpr` that the model does not hold, as a `w:sectPr`. `None` when nothing.
 pub(crate) fn section(sectpr: &El) -> Option<El> {
-    let kept: Vec<El> = sectpr.els().filter(|e| SECTION_KEPT.contains(&e.name.as_str()) && plain(e)).cloned().collect();
+    let kept: Vec<El> = sectpr.els().filter_map(section_kept).collect();
     (!kept.is_empty()).then(|| element("w:sectPr", &[], kept))
 }
 
@@ -188,7 +197,13 @@ pub(crate) fn merge_section(written: &str, kept: &El) -> String {
     let declared: String = xml::body_ns().iter().filter(|(k, _)| k.starts_with("xmlns:")).map(|(k, v)| format!(" {k}=\"{}\"", xml::esc(v))).collect();
     let Ok(root) = xml::parse(format!("<w:sectPr{declared}>{written}</w:sectPr>").as_bytes()) else { return written.to_string() };
     let rank = |e: &El| SECTION_ORDER.iter().position(|n| *n == e.name).unwrap_or(SECTION_ORDER.len());
-    let mut els: Vec<&El> = root.els().chain(kept.els().filter(|e| SECTION_KEPT.contains(&e.name.as_str()) && plain(e))).collect();
-    els.sort_by_key(|e| rank(e));
-    els.into_iter().map(El::to_xml).collect()
+    let mut els: Vec<El> = root.els().cloned().collect();
+    for e in kept.els().filter_map(section_kept) {
+        match els.iter_mut().find(|w| w.name == e.name) {
+            Some(written) => *written = crate::settings::merge_section_note_options(written, &e),
+            None => els.push(e),
+        }
+    }
+    els.sort_by_key(rank);
+    els.iter().map(El::to_xml).collect()
 }

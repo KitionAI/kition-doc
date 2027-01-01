@@ -1,0 +1,50 @@
+format: 1
+id: regressions/issue-merge-own-recipient
+feature: doc.mailings.merge
+intent: >-
+  A merge fills a plain MERGEFIELD, also one that keeps its look, in the footnotes and endnotes of a letter with the value
+  of each recipient, and one in the headers and footers of every section when all recipients have the same value. A header
+  that no page shows stays as it is, and so does what is deleted or hidden, with the notes that only that refers to: no value
+  of the list is written there. A comment on a field stays in the letters where the value is empty.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/merged_letters.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: every_letter_shows_its_own_recipient_in_its_notes
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: a_field_that_keeps_its_look_is_filled_beside_the_text
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: a_header_is_filled_for_everyone_or_stops_the_merge
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: a_header_that_no_page_shows_stays
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: what_is_deleted_or_hidden_stays
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: the_headers_of_every_section_are_filled_in_every_letter
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: a_comment_on_an_empty_value_stays
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

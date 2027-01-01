@@ -557,16 +557,17 @@ fn should_capitalize(word: &str, next: char) -> bool {
 fn compare(s: &mut Session, v: &Value) -> CmdResult {
     // Plain text can only say what a field or equation showed. A revised document
     // can also say that its last field was replaced with literal text.
-    let (mut revised, objects) = if let Some(t) = p::str(v, "text") {
+    let (file, objects) = if let Some(t) = p::str(v, "text") {
         super::check_text(t, false)?;
-        (Document::from_text(t), false)
+        (crate::io::Opening { doc: Document::from_text(t), ..Default::default() }, false)
     } else if let Some(path) = p::str(v, "path") {
         let path = std::path::Path::new(path);
         let ext = path.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
-        (crate::io::open_path(path).map_err(CmdError::Failed)?, !matches!(ext.as_str(), "txt" | "text" | ""))
+        (crate::io::open_path_file(path, None).map_err(CmdError::Failed)?, !matches!(ext.as_str(), "txt" | "text" | ""))
     } else {
         return Err(CmdError::Params("`path` or `text` of the revised document is required".into()));
     };
+    let crate::io::Opening { doc: mut revised, unread, flattened, .. } = file;
     let author = "Compare".to_string();
     let date = super::now_iso();
     s.doc.revisions.push(kition_doc_doc::Revision { kind: RevisionKind::Insert, author: author.clone(), date: date.clone() });
@@ -628,7 +629,9 @@ fn compare(s: &mut Session, v: &Value) -> CmdResult {
     if tables > 0 {
         s.status = format!("{tables} tables are not the same and were not compared.");
     }
-    Ok(json!({"changes": changes, "tablesNotCompared": tables}))
+    let mut answer = json!({"changes": changes, "tablesNotCompared": tables});
+    super::file::tell_not_read(&mut answer, &unread, flattened);
+    Ok(answer)
 }
 
 /// What came of two documents compared, and the stretch between two blocks that are the same which

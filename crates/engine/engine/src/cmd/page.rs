@@ -393,6 +393,8 @@ fn merged_fields(current: &SectionProps, fields: &Value) -> Result<SectionProps,
                     "grid"
                         | "pageNumberStart"
                         | "lineNumbers"
+                        | "footnoteNumbering"
+                        | "endnoteNumbering"
                         | "pageBorders"
                         | "pageBordersRelativeTo"
                         | "differentFirstPage"
@@ -401,6 +403,7 @@ fn merged_fields(current: &SectionProps, fields: &Value) -> Result<SectionProps,
                 )
             }
             "section.headers" | "section.footers" => matches!(key, "default" | "first" | "even"),
+            "section.footnoteNumbering" | "section.endnoteNumbering" => matches!(key, "start" | "restart"),
             "section.grid" => matches!(key, "kind" | "lineHeight" | "characterSpacing"),
             "section.pageBorders" => matches!(key, "top" | "left" | "bottom" | "right" | "between" | "insideV"),
             _ => path.starts_with("section.pageBorders.") && key == "color",

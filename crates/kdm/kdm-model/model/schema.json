@@ -97,6 +97,8 @@
                 "ideographDigital"
               ]
             },
+            "footnoteNumbering": { "type": "NoteNumbering", "description": "Where footnote numbers start, in the sections that do not say.", "optional": true },
+            "endnoteNumbering": { "type": "NoteNumbering", "description": "Where endnote numbers start, in the sections that do not say.", "optional": true },
             "citationStyle": {
               "values": ["apa", "mla", "chicago", "ieee"],
               "description": "How citations and the bibliography are written; without it, as `apa`.",
@@ -881,6 +883,7 @@
         "rightToLeft": { "kind": "boolean", "description": "A right-to-left paragraph.", "optional": true },
         "dropCap": { "kind": "integer", "description": "The lines a drop cap drops; 0 for none.", "optional": true },
         "dropCapSpace": { "kind": "number", "unit": "pt", "description": "The drop cap's distance from the text beside it.", "optional": true },
+        "dropCapInMargin": { "kind": "boolean", "description": "The drop cap stands in the margin, and the text beside it keeps its own edge.", "optional": true },
         "eastAsianLineBreak": { "kind": "boolean", "description": "East Asian line breaking rules.", "optional": true },
         "latinLineBreak": { "kind": "boolean", "description": "Latin words may break at any character.", "optional": true },
         "hangingPunctuation": { "kind": "boolean", "description": "Punctuation may hang past the line end.", "optional": true },
@@ -956,6 +959,8 @@
           ]
         },
         "lineNumbers": { "type": "LineNumbering", "optional": true },
+        "footnoteNumbering": { "type": "NoteNumbering", "description": "Where the section's footnote numbers start; what it leaves out is as the document's settings say.", "optional": true },
+        "endnoteNumbering": { "type": "NoteNumbering", "description": "Where the section's endnote numbers start; what it leaves out is as the document's settings say.", "optional": true },
         "verticalAlign": { "values": ["top", "center", "bottom"], "description": "Where the text sits on the page, top to bottom." },
         "pageBorders": { "type": "Borders", "optional": true },
         "pageBordersRelativeTo": { "values": ["page", "text"], "description": "What the page borders' spaces are measured from. Left out: the page's edges.", "optional": true },
@@ -994,6 +999,13 @@
         "start": { "kind": "integer" },
         "distance": { "kind": "number", "unit": "pt", "description": "From the text." },
         "restart": { "values": ["page", "section", "continuous"] }
+      }
+    },
+    "NoteNumbering": {
+      "description": "Where the numbers of footnotes or endnotes start.",
+      "members": {
+        "start": { "kind": "integer", "description": "The first note's number, and the one each restart begins with; left out: 1. A section whose number is another than the section's before starts with it.", "optional": true },
+        "restart": { "values": ["page", "section", "continuous"], "description": "Where the numbers start over; left out: nowhere. Endnotes do not start over on each page.", "optional": true }
       }
     },
     "DocumentGrid": {

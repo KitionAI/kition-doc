@@ -187,25 +187,39 @@ pub enum Underline {
     Double,
     Thick,
     Dotted,
+    DottedThick,
     Dashed,
+    DashedThick,
+    LongDashed,
+    LongDashedThick,
     DotDash,
+    DotDashThick,
     DotDotDash,
+    DotDotDashThick,
     Wavy,
+    WavyThick,
     WavyDouble,
 }
 
 impl Underline {
-    pub const ALL: [Underline; 11] = [
+    pub const ALL: [Underline; 18] = [
         Underline::None,
         Underline::Single,
         Underline::Words,
         Underline::Double,
         Underline::Thick,
         Underline::Dotted,
+        Underline::DottedThick,
         Underline::Dashed,
+        Underline::DashedThick,
+        Underline::LongDashed,
+        Underline::LongDashedThick,
         Underline::DotDash,
+        Underline::DotDashThick,
         Underline::DotDotDash,
+        Underline::DotDotDashThick,
         Underline::Wavy,
+        Underline::WavyThick,
         Underline::WavyDouble,
     ];
     /// Its name, as stored and as commands take it: the shared underline's words (`double`,
@@ -218,10 +232,17 @@ impl Underline {
             Underline::Double => "double",
             Underline::Thick => "thick",
             Underline::Dotted => "dotted",
+            Underline::DottedThick => "dottedThick",
             Underline::Dashed => "dashed",
+            Underline::DashedThick => "dashedThick",
+            Underline::LongDashed => "longDashed",
+            Underline::LongDashedThick => "longDashedThick",
             Underline::DotDash => "dotDash",
+            Underline::DotDashThick => "dotDashThick",
             Underline::DotDotDash => "dotDotDash",
+            Underline::DotDotDashThick => "dotDotDashThick",
             Underline::Wavy => "wavy",
+            Underline::WavyThick => "wavyThick",
             Underline::WavyDouble => "wavyDouble",
         }
     }
@@ -238,22 +259,30 @@ impl Underline {
             Underline::Double => "double",
             Underline::Thick => "thick",
             Underline::Dotted => "dotted",
+            Underline::DottedThick => "dottedHeavy",
             Underline::Dashed => "dash",
+            Underline::DashedThick => "dashedHeavy",
+            Underline::LongDashed => "dashLong",
+            Underline::LongDashedThick => "dashLongHeavy",
             Underline::DotDash => "dotDash",
+            Underline::DotDashThick => "dashDotHeavy",
             Underline::DotDotDash => "dotDotDash",
+            Underline::DotDotDashThick => "dashDotDotHeavy",
             Underline::Wavy => "wave",
+            Underline::WavyThick => "wavyHeavy",
             Underline::WavyDouble => "wavyDouble",
         }
     }
     pub fn from_ooxml(s: &str) -> Underline {
         Underline::ALL.iter().copied().find(|u| u.ooxml() == s).unwrap_or(match s {
-            "thickDash" | "dashLong" | "dashedHeavy" | "dashLongHeavy" => Underline::Dashed,
-            "dottedHeavy" => Underline::Dotted,
-            "wavyHeavy" => Underline::Wavy,
-            "dashDotHeavy" => Underline::DotDash,
-            "dashDotDotHeavy" => Underline::DotDotDash,
+            "thickDash" => Underline::DashedThick,
             _ => Underline::Single,
         })
+    }
+    /// Whether it is the thick form of its line.
+    pub fn is_thick(self) -> bool {
+        use Underline::*;
+        matches!(self, Thick | DottedThick | DashedThick | LongDashedThick | DotDashThick | DotDotDashThick | WavyThick)
     }
 }
 
@@ -509,6 +538,9 @@ impl ControlMarks {
 /// way, with the content it belongs to ([`WrapperKind`]): the wrapper then is that markup, which the
 /// `.docx` writer puts back in its place (a phonetic guide around its base text, a form field's
 /// data in the field's start), not an element around the content.
+///
+/// `xml` stands alone: it declares the namespace of every prefix it uses. The `.docx` writer reads it as a
+/// document of its own, where a prefix without one is no name of a `.docx`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wrapper {
     pub id: u32,
@@ -534,7 +566,7 @@ impl Wrapper {
 
     /// The mark of a row inserted (or deleted) as a tracked change by `author` at `date`.
     pub fn revision(id: u32, inserted: bool, author: &str, date: &str) -> Wrapper {
-        let mut xml = String::from(if inserted { "<w:ins" } else { "<w:del" });
+        let mut xml = format!("<{} xmlns:w=\"{}\"", if inserted { "w:ins" } else { "w:del" }, crate::controls::W_NS);
         for (name, value) in [("w:author", author), ("w:date", date)] {
             if name == "w:date" && value.is_empty() {
                 continue;
@@ -819,7 +851,7 @@ pub struct CharProps {
     /// The w14 text effects (`w14:textFill`, `w14:textOutline`, `w14:shadow`, `w14:glow`,
     /// `w14:reflection`, `w14:ligatures`, `w14:numForm`…) and what else a `.docx` says of the look
     /// of the text that the model does not hold (`w:em`, `w:effect`), kept as their XML for round
-    /// trip; layout does not draw them.
+    /// trip; [`crate::text_look`] reads what is drawn of them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_effects: Option<String>,
     /// A visible text outline among the text effects (`w14:textOutline` with its `w14:textFill`),
@@ -829,7 +861,7 @@ pub struct CharProps {
     pub text_outline: Option<TextOutline>,
     /// A blurred effect among the text effects (`w14:shadow` with a blur, `w14:glow` with a size,
     /// or `w14:reflection`), read from them for drawing: such letters print as a picture,
-    /// so they are drawn as ink, not text (the effects themselves are not drawn). `None` without
+    /// so they are drawn as ink, not text. `None` without
     /// one. Derived from [`CharProps::text_effects`], which is what is saved.
     #[serde(skip)]
     pub text_blur: Option<bool>,
@@ -912,7 +944,13 @@ impl CharProps {
     /// both, so a run's size or bold isn't overridden for its Persian/Arabic characters by an
     /// inherited `w:szCs` / `w:bCs`. The complex-script font inherits on its own (a document
     /// often sets only the Latin font and lets complex-script text keep the style's).
+    ///
+    /// A patch that sets the colour and no text effects takes the fill out of the effects that are
+    /// there: letters filled with a gradient that are given a colour are drawn in it.
     pub fn overlay(&mut self, patch: &CharProps) {
+        if patch.color.is_some() && patch.text_effects.is_none() {
+            self.drop_text_fill();
+        }
         overlay_fields!(self, patch; style, font, size, bold, italic, underline, underline_color, color, highlight,
             shading, border, vert_align, hidden, spacing, scale, fit_text, position, kern, outline, shadow, emboss, engrave, lang, no_proof, rtl,
             cs, font_cs, font_ea, font_hint, size_cs, bold_cs, italic_cs, lang_bidi, lang_ea, text_effects, text_outline, text_blur, font_theme, link, ins, del, fmt_change);
@@ -946,6 +984,14 @@ impl CharProps {
         }
         if patch.italic.is_some() && patch.italic_cs.is_none() {
             self.italic_cs = None;
+        }
+    }
+    /// Takes out the fill the text effects give the letters in place of their colour.
+    pub fn drop_text_fill(&mut self) {
+        let Some(effects) = self.text_effects.as_deref().filter(|xml| xml.contains("<w14:textFill")) else { return };
+        self.text_effects = crate::text_look::without_fill(effects);
+        if let Some(outline) = &mut self.text_outline {
+            outline.fill = None;
         }
     }
     pub fn overlaid(mut self, patch: &CharProps) -> CharProps {
@@ -1394,6 +1440,10 @@ pub struct ParaProps {
     /// The drop cap's distance from the text beside it (`w:framePr/@w:hSpace`), points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drop_cap_space: Option<f32>,
+    /// The drop cap stands in the margin, beside the text, which keeps its own edge
+    /// (`w:framePr/@w:dropCap="margin"`). Unset = off: the text starts beside the letter.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_cap_in_margin: Option<bool>,
     /// Asian typography (`w:kinsoku`): East Asian line-breaking rules — no line starts with
     /// closing punctuation such as 、。」 or ends with opening punctuation such as 「（.
     /// Unset = on.
@@ -1463,7 +1513,7 @@ impl ParaProps {
         overlay_fields!(self, patch; style, align_last, justify_by, indent_left, indent_right, indent_first, space_before, space_after,
             space_before_lines, space_after_lines, space_before_auto, space_after_auto, line_spacing,
             contextual_spacing, keep_next, keep_lines, page_break_before, widow_control, outline_level, numbering, tabs, shading, borders,
-            suppress_hyphens, suppress_line_numbers, bidi, drop_cap, drop_cap_space, kinsoku, word_wrap, overflow_punct, top_line_punct, auto_space_de, auto_space_dn,
+            suppress_hyphens, suppress_line_numbers, bidi, drop_cap, drop_cap_space, drop_cap_in_margin, kinsoku, word_wrap, overflow_punct, top_line_punct, auto_space_de, auto_space_dn,
             adjust_right_ind, snap_to_grid, text_alignment);
         if patch.shading.is_some() {
             self.shading_kept = patch.shading_kept.clone();

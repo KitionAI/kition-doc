@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-text-shadow-without-a-size
+feature: doc.layout.text-outline
+intent: A shadow or a reflection of letters that a .docx gives no size is not drawn, as a value that is left out is 0; a shadow inside the letters is written like that.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/doc/src/text_look.rs, after a .docx with shadows inside its letters that were drawn behind them
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-doc
+      filter: a_size_a_shadow_or_a_reflection_does_not_give_is_none
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

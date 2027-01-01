@@ -654,9 +654,14 @@ fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"shapes": targets.len(), "effects": serde_json::to_value(last).unwrap_or(Value::Null)}))
 }
 
-/// Smallest width/height an object can be resized to, points (a text box keeps room for a line).
+/// Smallest width/height an object can be resized to, points (a text box keeps room for a line of
+/// text; a line that runs level or upright has no height or no width).
 pub fn min_size(o: &InlineObject) -> f32 {
-    if matches!(o, InlineObject::Shape { story: Some(_), .. }) { 18.0 } else { 4.0 }
+    match o {
+        InlineObject::Shape { story: Some(_), .. } => 18.0,
+        InlineObject::Shape { geometry, .. } if geometry.preset_name().is_some_and(kition_office_core::connect::is_line_preset) => 0.0,
+        _ => 4.0,
+    }
 }
 
 /// Largest object offset or move, points.

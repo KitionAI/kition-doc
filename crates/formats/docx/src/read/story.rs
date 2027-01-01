@@ -269,6 +269,10 @@ fn sink(sc: &mut StoryCtx) -> Option<&mut FieldState> {
     }
 }
 
+/// A note reference of the run being read: its kind, its note's part id, and the custom mark that
+/// follows it where it has one.
+type PendingNote = (NoteKind, u32, Option<String>);
+
 /// Per-story parsing state (fields may span paragraphs; block-level markers wait for the next
 /// paragraph).
 #[derive(Default)]
@@ -347,6 +351,10 @@ fn clean_text(s: &str) -> String {
         .collect()
 }
 
+/// How deep the elements of a story are read: as deep as a file may have them. A table counts as four, one
+/// more than the elements it is made of ([`Reader::read_table`]).
+const MAX_READ_DEPTH: usize = crate::xml::MAX_DEPTH + MAX_TABLE_DEPTH;
+
 /// How many tables are inside `e`, at any depth (the parser bounds it).
 fn tables_in(e: &El) -> usize {
     e.els()
@@ -367,7 +375,7 @@ fn children_of_choice(ac: &El) -> Option<&El> {
 impl Reader<'_> {
     /// Read a story's blocks from a container element (`w:body`, `w:hdr`, `w:tc`, `w:txbxContent`…).
     pub fn read_blocks(&mut self, sc: &mut StoryCtx, parent: &El, rels: &Rels, out: &mut Blocks, depth: usize) {
-        if depth > crate::xml::MAX_DEPTH {
+        if depth > MAX_READ_DEPTH {
             return;
         }
         for e in parent.els() {
@@ -398,16 +406,14 @@ impl Reader<'_> {
                 }
                 "w:smartTag" | "w:ins" | "w:moveTo" => self.read_blocks(sc, e, rels, out, depth + 1),
                 "mc:AlternateContent" => {
-                    if let Some(o) = crate::doc_field::mark(e) {
-                        sc.pending.push(o);
-                    } else if let Some(c) = children_of_choice(e) {
+                    if !self.hold_marker(sc, e)
+                        && let Some(c) = children_of_choice(e)
+                    {
                         self.read_blocks(sc, c, rels, out, depth + 1);
                     }
                 }
                 "w:bookmarkStart" | "w:bookmarkEnd" | "w:commentRangeStart" | "w:commentRangeEnd" | "w:permStart" | "w:permEnd" => {
-                    if let Some(o) = self.marker(e) {
-                        sc.pending.push(o);
-                    }
+                    self.hold_marker(sc, e);
                 }
                 // Another file's content, brought in where it stands: a paragraph of its own.
                 "w:altChunk" => self.chunk_block(e, rels, out),
@@ -417,8 +423,8 @@ impl Reader<'_> {
     }
 
     // What is read of one block, in functions of their own that are never put into `read_blocks` and
-    // `read_table`: those two call each other once for every table a table is in, and hold no more on
-    // the stack than they need for that.
+    // `read_table`: those two call each other once for every table a table is in, `read_blocks` itself
+    // once for every element around the blocks, and they hold no more on the stack than they need for that.
 
     #[inline(never)]
     fn read_block_para(&mut self, sc: &mut StoryCtx, e: &El, rels: &Rels, out: &mut Blocks, depth: usize) {
@@ -433,15 +439,17 @@ impl Reader<'_> {
             && p.props.drop_cap.is_none()
             && let Some(Block::Para(mut first)) = out.pop().map(|b| (*b).clone())
         {
-            let (lines, space) = (first.props.drop_cap, first.props.drop_cap_space);
-            let mut props = p.props.clone();
+            let (lines, space, margin) = (first.props.drop_cap, first.props.drop_cap_space, first.props.drop_cap_in_margin);
+            let (mut props, mark) = (p.props.clone(), p.mark.clone());
             if first.text.chars().nth(1).is_some() && first.objects.is_empty() {
                 first.dropped_word = Some(first.text.as_str().into());
             }
             first.append(p);
             props.drop_cap = lines;
             props.drop_cap_space = space;
-            first.props = props;
+            props.drop_cap_in_margin = margin;
+            // The paragraph ends in the text's mark, not in one of the letter's size.
+            (first.props, first.mark) = (props, mark);
             out.push(para_block(first));
             return;
         }
@@ -453,6 +461,16 @@ impl Reader<'_> {
     fn table_as_text(&mut self, e: &El, out: &mut Blocks) {
         self.flattened.tables += 1 + tables_in(e);
         out.push(para_block(Paragraph::with_text(&clean_text(&e.deep_text()), CharProps::default())));
+    }
+
+    /// Holds the marker, or the mark of a template field, that `e` is for the next paragraph. False when
+    /// it is none.
+    #[inline(never)]
+    fn hold_marker(&mut self, sc: &mut StoryCtx, e: &El) -> bool {
+        let marker = if e.name == "mc:AlternateContent" { crate::doc_field::mark(e) } else { self.marker(e) };
+        let held = marker.is_some();
+        sc.pending.extend(marker);
+        held
     }
 
     #[inline(never)]
@@ -624,7 +642,7 @@ impl Reader<'_> {
     }
 
     fn read_inline_children(&mut self, sc: &mut StoryCtx, pb: &mut PB, e: &El, rels: &Rels, ctx: &RunCtx, depth: usize) {
-        if depth > crate::xml::MAX_DEPTH {
+        if depth > MAX_READ_DEPTH {
             return;
         }
         for k in e.els() {
@@ -638,14 +656,44 @@ impl Reader<'_> {
         }
         match k.name.as_str() {
             "w:r" => self.read_run(sc, pb, k, rels, ctx, depth),
-            // A drawing some programs put in the paragraph itself, read as in a run of its own.
-            "w:drawing" | "w:pict" | "w:object" => {
-                let props = self.run_props_none(ctx);
-                pb.in_run = false;
-                self.read_run_child(sc, pb, k, &props, rels, &mut None, depth + 1);
+            "w:hyperlink" | "w:ins" | "w:moveTo" | "w:del" | "w:moveFrom" | "w:customXml" => {
+                let inside = self.context_in(k, rels, ctx);
+                self.read_inline_children(sc, pb, k, rels, &inside, depth + 1);
             }
+            "w:sdt" => {
+                if let Some(c) = k.child("w:sdtContent") {
+                    let inside = self.context_in(k, rels, ctx);
+                    self.read_inline_children(sc, pb, c, rels, &inside, depth + 1);
+                }
+            }
+            "w:fldSimple" => {
+                self.begin_simple_field(sc, pb, k, ctx);
+                self.read_inline_children(sc, pb, k, rels, ctx, depth + 1);
+                self.end_field(sc, pb);
+            }
+            "w:smartTag" | "w:dir" | "w:bdo" => self.read_inline_children(sc, pb, k, rels, ctx, depth + 1),
+            "mc:AlternateContent" => {
+                if !self.inline_mark(pb, k, ctx)
+                    && let Some(c) = children_of_choice(k)
+                {
+                    self.read_inline_children(sc, pb, c, rels, ctx, depth + 1);
+                }
+            }
+            _ => self.read_inline_item(sc, pb, k, rels, ctx, depth),
+        }
+    }
+
+    // What is read of one element in a paragraph, in functions of their own that are never put into
+    // `read_inline`, `read_run` and `read_run_child`: those call each other once for every element an
+    // element is in, and hold no more on the stack than they need for that.
+
+    /// The context of the runs in the element `k` (a hyperlink, a tracked change, a content control or
+    /// a custom XML element) that stands in `ctx`.
+    #[inline(never)]
+    fn context_in(&mut self, k: &El, rels: &Rels, ctx: &RunCtx) -> Box<RunCtx> {
+        let mut c = Box::new(ctx.clone());
+        match k.name.as_str() {
             "w:hyperlink" => {
-                let mut c = ctx.clone();
                 let url = k.attr("r:id").and_then(|id| rels.by_id(id)).map(|r| r.target.clone());
                 let anchor = k.attr("w:anchor").filter(|a| !a.is_empty());
                 c.link = match (url, anchor) {
@@ -659,25 +707,46 @@ impl Reader<'_> {
                 {
                     c.sdt.push(w);
                 }
-                self.read_inline_children(sc, pb, k, rels, &c, depth + 1);
             }
-            "w:ins" | "w:moveTo" => {
-                let mut c = ctx.clone();
-                c.ins = Some(self.revision(RevisionKind::Insert, k));
-                self.read_inline_children(sc, pb, k, rels, &c, depth + 1);
+            "w:ins" | "w:moveTo" => c.ins = Some(self.revision(RevisionKind::Insert, k)),
+            "w:del" | "w:moveFrom" => c.del = Some(self.revision(RevisionKind::Delete, k)),
+            name => {
+                if name == "w:sdt" {
+                    c.control = Some(control_marks(k));
+                }
+                c.sdt.extend(self.wrapper(k));
             }
-            "w:del" | "w:moveFrom" => {
-                let mut c = ctx.clone();
-                c.del = Some(self.revision(RevisionKind::Delete, k));
-                self.read_inline_children(sc, pb, k, rels, &c, depth + 1);
-            }
-            "w:fldSimple" => {
-                let instr = k.attr("w:instr").unwrap_or("").to_string();
-                let props = k.child("w:r").and_then(|r| r.child("w:rPr")).map(|p| self.run_props(p, ctx)).unwrap_or_else(|| self.run_props_none(ctx));
-                self.begin_field(sc, props, instr, k);
-                self.separate_field(sc, pb);
-                self.read_inline_children(sc, pb, k, rels, ctx, depth + 1);
-                self.end_field(sc, pb);
+        }
+        c
+    }
+
+    /// Opens the field `k` (`w:fldSimple`) and starts its result.
+    #[inline(never)]
+    fn begin_simple_field(&mut self, sc: &mut StoryCtx, pb: &mut PB, k: &El, ctx: &RunCtx) {
+        let instr = k.attr("w:instr").unwrap_or("").to_string();
+        let props = k.child("w:r").and_then(|r| r.child("w:rPr")).map(|p| self.run_props(p, ctx)).unwrap_or_else(|| self.run_props_none(ctx));
+        self.begin_field(sc, props, instr, k);
+        self.separate_field(sc, pb);
+    }
+
+    /// Puts the mark of a template field that `k` is, if it is one, into the paragraph.
+    #[inline(never)]
+    fn inline_mark(&mut self, pb: &mut PB, k: &El, ctx: &RunCtx) -> bool {
+        let Some(o) = crate::doc_field::mark(k) else { return false };
+        let props = self.run_props_none(ctx);
+        pb.push_obj(o, &props);
+        true
+    }
+
+    /// An element of a paragraph that holds no other content of it.
+    #[inline(never)]
+    fn read_inline_item(&mut self, sc: &mut StoryCtx, pb: &mut PB, k: &El, rels: &Rels, ctx: &RunCtx, depth: usize) {
+        match k.name.as_str() {
+            // A drawing some programs put in the paragraph itself, read as in a run of its own.
+            "w:drawing" | "w:pict" | "w:object" => {
+                let props = self.run_props_none(ctx);
+                pb.in_run = false;
+                self.read_run_child(sc, pb, k, &props, rels, &mut None, depth + 1);
             }
             "w:bookmarkStart" | "w:bookmarkEnd" | "w:commentRangeStart" | "w:commentRangeEnd" | "w:permStart" | "w:permEnd" => {
                 if let Some(o) = self.marker(k) {
@@ -686,24 +755,6 @@ impl Reader<'_> {
                     pb.push_obj(o, &props);
                 }
             }
-            "w:sdt" => {
-                if let Some(c) = k.child("w:sdtContent") {
-                    let mut c2 = ctx.clone();
-                    c2.control = Some(control_marks(k));
-                    if let Some(w) = self.wrapper(k) {
-                        c2.sdt.push(w);
-                    }
-                    self.read_inline_children(sc, pb, c, rels, &c2, depth + 1);
-                }
-            }
-            "w:customXml" => {
-                let mut c2 = ctx.clone();
-                if let Some(w) = self.wrapper(k) {
-                    c2.sdt.push(w);
-                }
-                self.read_inline_children(sc, pb, k, rels, &c2, depth + 1);
-            }
-            "w:smartTag" | "w:dir" | "w:bdo" => self.read_inline_children(sc, pb, k, rels, ctx, depth + 1),
             "w:subDoc" => {
                 if let Some(o) = self.keep_element(k, rels) {
                     let props = self.run_props_none(ctx);
@@ -711,26 +762,18 @@ impl Reader<'_> {
                 }
             }
             "m:oMath" => {
-                let props = self.run_props_none(ctx);
+                let props = self.run_props(&super::math::whole_marks(k), ctx);
                 let math = super::math::read_omath(k, Default::default());
                 let linear = kition_office_core::math::to_linear(&math.nodes);
                 self.emit_obj(sc, pb, InlineObject::Equation { linear, display: false, math, uid: 0 }, &props);
             }
             "m:oMathPara" => {
-                let props = self.run_props_none(ctx);
                 let jc = super::math::para_jc(k);
                 for m in k.children("m:oMath") {
+                    let props = self.run_props(&super::math::whole_marks(m), ctx);
                     let math = super::math::read_omath(m, jc);
                     let linear = kition_office_core::math::to_linear(&math.nodes);
                     self.emit_obj(sc, pb, InlineObject::Equation { linear, display: true, math, uid: 0 }, &props);
-                }
-            }
-            "mc:AlternateContent" => {
-                if let Some(o) = crate::doc_field::mark(k) {
-                    let props = self.run_props_none(ctx);
-                    pb.push_obj(o, &props);
-                } else if let Some(c) = children_of_choice(k) {
-                    self.read_inline_children(sc, pb, c, rels, ctx, depth + 1);
                 }
             }
             // Some generators write a break directly under the paragraph instead of inside a run.
@@ -792,6 +835,7 @@ impl Reader<'_> {
     }
 
     /// Puts the wrapper `e` around the blocks read into `out` from `from` on (outermost first).
+    #[inline(never)]
     fn wrap_blocks(&mut self, e: &El, out: &mut Blocks, from: usize) {
         if out.len() <= from {
             return;
@@ -806,6 +850,18 @@ impl Reader<'_> {
     }
 
     fn read_run(&mut self, sc: &mut StoryCtx, pb: &mut PB, r: &El, rels: &Rels, ctx: &RunCtx, depth: usize) {
+        let Some(props) = self.run_start(sc, pb, r, ctx) else { return };
+        let mut note = None;
+        for k in r.els() {
+            self.read_run_child(sc, pb, k, &props, rels, &mut note, depth + 1);
+        }
+        self.run_end(sc, pb, note, props);
+    }
+
+    /// The formatting of the run `r`. `None` when the run is the custom mark of the note reference just
+    /// before it, which it goes with.
+    #[inline(never)]
+    fn run_start(&mut self, sc: &mut StoryCtx, pb: &mut PB, r: &El, ctx: &RunCtx) -> Option<Box<CharProps>> {
         // The custom mark of the reference just before: this run's text, when it holds only text.
         if let Some((kind, id, props)) = sc.custom_note.take() {
             let mut mark = String::new();
@@ -819,28 +875,30 @@ impl Reader<'_> {
             });
             if only_text && !mark.is_empty() && mark.chars().count() <= MAX_CUSTOM_MARK {
                 self.emit_obj(sc, pb, InlineObject::NoteRef { kind, id, custom: mark }, &props);
-                return;
+                return None;
             }
             self.emit_obj(sc, pb, InlineObject::NoteRef { kind, id, custom: String::new() }, &props);
         }
-        let props = match r.child("w:rPr") {
+        pb.in_run = false;
+        Some(Box::new(match r.child("w:rPr") {
             Some(p) => self.run_props(p, ctx),
             None => self.run_props_none(ctx),
-        };
-        pb.in_run = false;
-        let mut note: Option<(NoteKind, u32, Option<String>)> = None;
-        for k in r.els() {
-            self.read_run_child(sc, pb, k, &props, rels, &mut note, depth + 1);
-        }
-        match note.take() {
+        }))
+    }
+
+    /// The note reference `note` a run with `props` ends with.
+    #[inline(never)]
+    fn run_end(&mut self, sc: &mut StoryCtx, pb: &mut PB, note: Option<PendingNote>, props: Box<CharProps>) {
+        match note {
             // Its mark follows in the next run.
-            Some((kind, id, Some(custom))) if custom.is_empty() => sc.custom_note = Some((kind, id, props)),
+            Some((kind, id, Some(custom))) if custom.is_empty() => sc.custom_note = Some((kind, id, *props)),
             Some((kind, id, custom)) => self.emit_obj(sc, pb, InlineObject::NoteRef { kind, id, custom: custom.unwrap_or_default() }, &props),
             None => {}
         }
     }
 
     /// A custom-marked note reference still waiting for its mark: without one, it is numbered.
+    #[inline(never)]
     fn flush_custom_note(&mut self, sc: &mut StoryCtx, pb: &mut PB) {
         if let Some((kind, id, props)) = sc.custom_note.take() {
             self.emit_obj(sc, pb, InlineObject::NoteRef { kind, id, custom: String::new() }, &props);
@@ -855,24 +913,99 @@ impl Reader<'_> {
         k: &El,
         props: &CharProps,
         rels: &Rels,
-        note: &mut Option<(NoteKind, u32, Option<String>)>,
+        note: &mut Option<PendingNote>,
         depth: usize,
     ) {
-        if depth > crate::xml::MAX_DEPTH {
+        if depth > MAX_READ_DEPTH || self.goes_with_note(sc, pb, k, props, note) {
             return;
         }
+        match k.name.as_str() {
+            "w:drawing" | "w:pict" | "w:object" => self.run_object(sc, pb, k, props, rels),
+            "w:ruby" => {
+                // The base text, with the guide over it kept around its runs.
+                if let Some(base) = k.child("w:rubyBase") {
+                    let (ctx, unformatted) = &*self.ruby_context(k, props);
+                    for r in base.els() {
+                        if r.name == "w:r" && r.child("w:rPr").is_none() {
+                            for c in r.els() {
+                                self.read_run_child(sc, pb, c, unformatted, rels, note, depth + 1);
+                            }
+                        } else {
+                            self.read_inline(sc, pb, r, rels, ctx, depth + 1);
+                        }
+                    }
+                }
+            }
+            "mc:AlternateContent" => {
+                if !self.run_ink(sc, pb, k, props, rels)
+                    && let Some(c) = children_of_choice(k)
+                {
+                    for x in c.els() {
+                        self.read_run_child(sc, pb, x, props, rels, note, depth + 1);
+                    }
+                }
+            }
+            _ => self.read_run_item(sc, pb, k, props, note),
+        }
+    }
+
+    /// What `k` is to the note reference `note` just before it in its run: true when it is the
+    /// reference's custom mark. Before anything else the reference goes into the paragraph.
+    #[inline(never)]
+    fn goes_with_note(&mut self, sc: &mut StoryCtx, pb: &mut PB, k: &El, props: &CharProps, note: &mut Option<PendingNote>) -> bool {
         // A custom footnote mark: the text right after the reference is the mark.
         if let Some((_, _, Some(custom))) = note.as_mut()
             && k.name == "w:t"
         {
             custom.push_str(&clean_text(&k.text()));
-            return;
+            return true;
         }
         if k.name != "w:rPr"
             && let Some((kind, id, custom)) = note.take()
         {
             self.emit_obj(sc, pb, InlineObject::NoteRef { kind, id, custom: custom.unwrap_or_default() }, props);
         }
+        false
+    }
+
+    /// The contexts of the runs a phonetic guide (`w:ruby`) stands over, in a run with `props`: of those
+    /// with formatting of their own, and the formatting of the others.
+    #[inline(never)]
+    fn ruby_context(&mut self, ruby: &El, props: &CharProps) -> Box<(RunCtx, CharProps)> {
+        let mut ctx = RunCtx::of(props);
+        ctx.sdt.extend(marks::ruby(ruby).and_then(|guide| self.mark(&guide)));
+        let unformatted = CharProps { sdt: ctx.sdt.clone(), ..props.clone() };
+        Box::new((ctx, unformatted))
+    }
+
+    #[inline(never)]
+    fn run_object(&mut self, sc: &mut StoryCtx, pb: &mut PB, k: &El, props: &CharProps, rels: &Rels) {
+        let links = self.links.len();
+        let object = match k.name.as_str() {
+            "w:drawing" => self.read_drawing(sc, k, rels),
+            "w:pict" => self.read_pict(sc, k, rels),
+            _ => self.read_object(sc, k, rels),
+        };
+        let links = self.links.split_off(links);
+        // What Kition Doc does not model is kept as it was, unseen.
+        if let Some(o) = object.or_else(|| self.keep_run(k, rels)) {
+            let mut props = props.clone();
+            props.sdt.extend(links);
+            self.emit_obj(sc, pb, o, &props);
+        }
+    }
+
+    /// Puts the ink that `k` holds, if it does, into the paragraph.
+    #[inline(never)]
+    fn run_ink(&mut self, sc: &mut StoryCtx, pb: &mut PB, k: &El, props: &CharProps, rels: &Rels) -> bool {
+        let Some(o) = self.read_ink(sc, k, rels) else { return false };
+        self.emit_obj(sc, pb, o, props);
+        true
+    }
+
+    /// An element of a run that holds no other content of it.
+    #[inline(never)]
+    fn read_run_item(&mut self, sc: &mut StoryCtx, pb: &mut PB, k: &El, props: &CharProps, note: &mut Option<PendingNote>) {
         match k.name.as_str() {
             "w:t" | "w:delText" => {
                 let t = clean_text(&k.text());
@@ -917,21 +1050,6 @@ impl Reader<'_> {
                 Some("end") => self.end_field(sc, pb),
                 _ => {}
             },
-            "w:drawing" | "w:pict" | "w:object" => {
-                let links = self.links.len();
-                let object = match k.name.as_str() {
-                    "w:drawing" => self.read_drawing(sc, k, rels),
-                    "w:pict" => self.read_pict(sc, k, rels),
-                    _ => self.read_object(sc, k, rels),
-                };
-                let links = self.links.split_off(links);
-                // What Kition Doc does not model is kept as it was, unseen.
-                if let Some(o) = object.or_else(|| self.keep_run(k, rels)) {
-                    let mut props = props.clone();
-                    props.sdt.extend(links);
-                    self.emit_obj(sc, pb, o, &props);
-                }
-            }
             "w:footnoteReference" | "w:endnoteReference" => {
                 let foot = k.name == "w:footnoteReference";
                 let fid = k.attr("w:id").and_then(int).unwrap_or(i64::MIN);
@@ -968,34 +1086,6 @@ impl Reader<'_> {
                 InlineObject::Field { instr: "PAGE".into(), result: String::new(), locked: false, code_runs: Vec::new(), code_fields: Vec::new() },
                 props,
             ),
-            "w:ruby" => {
-                // The base text, with the guide over it kept around its runs.
-                if let Some(base) = k.child("w:rubyBase") {
-                    let mut ctx = RunCtx::of(props);
-                    ctx.sdt.extend(marks::ruby(k).and_then(|guide| self.mark(&guide)));
-                    let unformatted = CharProps { sdt: ctx.sdt.clone(), ..props.clone() };
-                    for r in base.els() {
-                        if r.name == "w:r" && r.child("w:rPr").is_none() {
-                            for c in r.els() {
-                                self.read_run_child(sc, pb, c, &unformatted, rels, note, depth + 1);
-                            }
-                        } else {
-                            self.read_inline(sc, pb, r, rels, &ctx, depth + 1);
-                        }
-                    }
-                }
-            }
-            "mc:AlternateContent" => {
-                if let Some(o) = self.read_ink(sc, k, rels) {
-                    self.emit_obj(sc, pb, o, props);
-                    return;
-                }
-                if let Some(c) = children_of_choice(k) {
-                    for x in c.els() {
-                        self.read_run_child(sc, pb, x, props, rels, note, depth + 1);
-                    }
-                }
-            }
             _ => {}
         }
     }
@@ -1835,6 +1925,7 @@ impl Reader<'_> {
 
     // ---- tables ----
 
+    #[inline(never)]
     fn read_table(&mut self, sc: &mut StoryCtx, t: &El, rels: &Rels, depth: usize) -> Option<Box<Table>> {
         let mut table = self.table_start(t)?;
         let margins = self.cell_margins(&table);

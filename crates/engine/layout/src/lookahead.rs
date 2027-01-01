@@ -129,6 +129,7 @@ fn measure(
         char_grid: ctx.char_grid,
         cells: ctx.cells.clone(),
         vertical: ctx.vertical,
+        margins: ctx.margins,
         upright: ctx.upright,
         kern_marks: ctx.kern_marks,
         boxes: Default::default(),

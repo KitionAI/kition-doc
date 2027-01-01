@@ -360,11 +360,12 @@ pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&Cha
     if framed && let Some(lines) = p.drop_cap.filter(|l| *l > 0) {
         let lines = n(lines.min(10) as i64);
         let space = p.drop_cap_space.filter(|s| s.is_finite() && *s > 0.0).map(|s| n((s * 20.0).round().min(31680.0) as i64));
-        let mut attrs = vec![("w:dropCap", "drop"), ("w:lines", lines.as_str())];
+        let margin = p.drop_cap_in_margin == Some(true);
+        let mut attrs = vec![("w:dropCap", if margin { "margin" } else { "drop" }), ("w:lines", lines.as_str())];
         if let Some(space) = &space {
             attrs.push(("w:hSpace", space.as_str()));
         }
-        attrs.extend([("w:wrap", "around"), ("w:vAnchor", "text"), ("w:hAnchor", "text")]);
+        attrs.extend([("w:wrap", "around"), ("w:vAnchor", "text"), ("w:hAnchor", if margin { "page" } else { "text" })]);
         w.empty("w:framePr", &attrs);
     }
     toggle(w, "w:widowControl", p.widow_control);

@@ -5,6 +5,7 @@
 use kition_doc_doc::numbering::Counters;
 use kition_doc_doc::props::{Align, Border, BorderStyle, Borders, HeightRule, Rgb, TextDirection, VAlign, VMerge};
 use kition_doc_doc::styles::{TableStyleParts, TableStyleProps};
+use kition_doc_doc::table::Cell;
 use kition_doc_doc::{Block, Blocks, Paragraph, StoryRef, Table};
 use kition_doc_geom::Rect;
 
@@ -143,6 +144,7 @@ pub fn measure_table_columns(doc: &kition_doc_doc::Document, t: &Table) -> Vec<(
     use kition_doc_doc::Block;
     let style = t.props.style.as_deref().and_then(|id| doc.styles.table_style(id));
     let margins_def = default_margins(t, style.as_ref());
+    let inside = table_borders(t, style.as_ref()).inside_v;
     let ncols = t.cols().clamp(1, kition_doc_doc::table::MAX_COLS);
     let fields = crate::FieldCtx::default();
     let kern_marks = doc.kerns_punctuation();
@@ -155,11 +157,13 @@ pub fn measure_table_columns(doc: &kition_doc_doc::Document, t: &Table) -> Vec<(
         for cell in &row.cells {
             let span = cell.span();
             let margins = cell.props.insets.unwrap_or(margins_def);
-            let side = margins[1].max(0.0) + margins[3].max(0.0);
+            let spaced = spaced_sides(t, cell, (g == 0, g + span >= ncols), inside.as_ref());
+            let side = margins[1].max(0.0) + margins[3].max(0.0) + spaced.0 + spaced.1;
             let text = style.as_ref().map(|st| region_text(st, region_of(t, style.as_ref(), ri, g, span, ncols)));
             let env = crate::para::ParaEnv {
                 doc,
                 width: MEASURE_WIDE,
+                margins: (0.0, 0.0),
                 label: None,
                 fields: &fields,
                 show_hidden: false,
@@ -250,18 +254,59 @@ pub fn autofit_widths(cols: &[(f32, f32)], avail: f32) -> Vec<f32> {
     cols.iter().map(|c| c.0 + (c.1 - c.0) * k).collect()
 }
 
-/// The first cell's left margin: how far its text sits inside the table's edge.
-pub(crate) fn first_cell_left_margin(ctx: &Ctx, t: &Table) -> f32 {
-    first_cell_left_margin_in(t, default_margins(t, table_style(ctx, t).as_ref()))
+/// How far the first cell's text sits inside the table's left edge.
+pub(crate) fn first_cell_inset(ctx: &Ctx, t: &Table) -> f32 {
+    let style = table_style(ctx, t);
+    side_insets(t, style.as_ref()).0
 }
 
-fn first_cell_left_margin_in(t: &Table, def: [f32; 4]) -> f32 {
-    t.rows.first().and_then(|r| r.cells.first()).and_then(|c| c.props.insets).unwrap_or(def)[1]
+/// How far the first row's text sits inside the table's edges: the first cell's left margin and the
+/// last one's right margin, with the room between the table's border and the cells when there is
+/// space between them.
+fn side_insets(t: &Table, style: Option<&TableStyleProps>) -> (f32, f32) {
+    let def = default_margins(t, style);
+    let inside = table_borders(t, style).inside_v;
+    let Some(row) = t.rows.first() else { return (def[1], def[3]) };
+    let sides = |cell: Option<&Cell>, first: bool, last: bool| {
+        let margins = cell.and_then(|c| c.props.insets).unwrap_or(def);
+        let spaced = cell.map_or((0.0, 0.0), |c| spaced_sides(t, c, (first, last), inside.as_ref()));
+        (margins[1] + spaced.0, margins[3] + spaced.1)
+    };
+    (sides(row.cells.first(), true, false).0, sides(row.cells.last(), false, true).1)
 }
 
-/// The first row's last cell's right margin: how far its text sits inside the table's edge.
-fn last_cell_right_margin_in(t: &Table, def: [f32; 4]) -> f32 {
-    t.rows.first().and_then(|r| r.cells.last()).and_then(|c| c.props.insets).unwrap_or(def)[3]
+/// The space on each side of a cell (`w:tblCellSpacing`), points: two cells stand twice as far
+/// apart. `None` when they share their borders.
+fn cell_spacing(t: &Table) -> Option<f32> {
+    t.props.cell_spacing.filter(|s| s.is_finite() && *s > 0.0).map(|s| s.min(1584.0))
+}
+
+/// How far the spaced-out cells of `t` stand from the edges of their columns, left and right. The
+/// table's own border is as far from the first and last cells as they are from one another.
+fn column_spacing(t: &Table, (first, last): (bool, bool)) -> (f32, f32) {
+    let s = cell_spacing(t).unwrap_or(0.0);
+    (if first { 2.0 * s } else { s }, if last { 2.0 * s } else { s })
+}
+
+/// What `cell` takes of its columns besides its margins and text in a table with space between its
+/// cells: the space and the cell's own borders (`inside`: the one the table gives it), left and
+/// right. Nothing where cells share their borders.
+fn spaced_sides(t: &Table, cell: &Cell, ends: (bool, bool), inside: Option<&Border>) -> (f32, f32) {
+    if cell_spacing(t).is_none() {
+        return (0.0, 0.0);
+    }
+    let (left, right) = column_spacing(t, ends);
+    let own = cell.props.borders.as_ref();
+    (left + visible_extent(own.and_then(|b| b.left.as_ref()).or(inside)), right + visible_extent(own.and_then(|b| b.right.as_ref()).or(inside)))
+}
+
+/// The style's borders, overlaid by the table's own side by side.
+fn table_borders(t: &Table, style: Option<&TableStyleProps>) -> Borders {
+    let mut borders = style.and_then(|s| s.parts.borders.clone()).unwrap_or_default();
+    if let Some(own) = &t.props.borders {
+        borders.overlay(own);
+    }
+    borders
 }
 
 /// A cell's borders from the table style's conditional regions it is in (`regions`: header row,
@@ -336,6 +381,11 @@ fn edge_extent(border: &Border) -> f32 {
     }
 }
 
+/// [`edge_extent`] of a border that shows, else nothing.
+fn visible_extent(border: Option<&Border>) -> f32 {
+    border.filter(|b| b.is_visible()).map_or(0.0, |b| edge_extent(b).clamp(0.0, 12.0))
+}
+
 /// The lines a cell's border draws along its edge from `a` to `b`: one, or a thick line of the
 /// border's width and a thin one beside it, in the same order on every edge. The two start on a
 /// horizontal edge and stand about a vertical one.
@@ -387,7 +437,8 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
     // A table's room is measured to its borders, a cell margin outside the text column on each
     // side: a percentage width is a share of that, and a table with no width of its own fits in
     // it from its indent.
-    let outside = first_cell_left_margin_in(t, margins_def).max(0.0) + last_cell_right_margin_in(t, margins_def).max(0.0);
+    let (inset_left, inset_right) = side_insets(t, style.as_ref());
+    let outside = inset_left.max(0.0) + inset_right.max(0.0);
     let room = avail + outside;
     let target = match (t.props.width_pct, t.props.width) {
         (Some(p), _) if p > 0.0 => Some(room * p / 100.0),
@@ -437,16 +488,16 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
     colx.push(acc);
     // The first cell's text lines up with the margin (plus the table's indent) in every
     // compatibility mode, the border a cell margin outside it.
-    // The style's borders, overlaid by the table's own side by side.
-    let mut tborders = parts.and_then(|p| p.borders.clone()).unwrap_or_default();
-    if let Some(own) = &t.props.borders {
-        tborders.overlay(own);
-    }
+    let tborders = table_borders(t, style.as_ref());
+    // With space between them, the cells have all their borders to themselves, and the table one of
+    // its own around them.
+    let spaced = cell_spacing(t).is_some();
+    let gap = cell_spacing(t).unwrap_or(0.0) * 2.0;
     let pal = ctx.doc.palette();
     let x = match t.props.align {
         Some(Align::Center) => (avail - total) / 2.0,
         Some(Align::Right) => avail - total,
-        _ => indent - first_cell_left_margin_in(t, margins_def),
+        _ => indent - inset_left,
     };
     let nrows = t.rows.len();
     let header_rows = t.props.look.header_row;
@@ -468,6 +519,8 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
     }
     let mut rows: Vec<Vec<CellBox>> = Vec::with_capacity(nrows);
     let mut heights: Vec<f32> = Vec::with_capacity(nrows);
+    // The room each row's bottom borders take at its foot (without space between rows, the last row's).
+    let mut ends = vec![0.0f32; nrows];
     for (ri, row) in t.rows.iter().enumerate() {
         let mut g = row.props.columns_before;
         let mut cells = Vec::with_capacity(row.cells.len());
@@ -480,7 +533,7 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
         let mut rh = 0.0f32;
         // The tallest cell margins plus border bands in the row.
         let mut row_insets = 0.0f32;
-        // The last row's bottom border, below the row.
+        // The bottom border, below the row's text.
         let mut row_end = 0.0f32;
         let is_header = header_rows && ri == 0;
         let is_total = t.props.look.total_row && ri + 1 == nrows && nrows > 1;
@@ -492,7 +545,6 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             let x0 = colx.get(g).copied().unwrap_or(acc);
             let x1 = colx.get((g + span).min(ncols)).copied().unwrap_or(acc);
             let margins = cell.props.insets.unwrap_or(margins_def);
-            let cw = (x1 - x0 - margins[1] - margins[3]).max(4.0);
             let mut fill = cell.props.shading.as_ref();
             let region = region_of(t, style.as_ref(), ri, g, span, ncols);
             let (_, _, first_col, last_col, _, col_band) = region;
@@ -537,14 +589,16 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             };
             let cb = cell.props.borders.clone().unwrap_or_default();
             let (first_g, last_g) = (g == 0, g + span >= ncols);
+            // Whether the cell shares its top, bottom, left and right borders with the table.
+            let outer = [ri == 0, ri + 1 == nrows, first_g, last_g].map(|at_edge| at_edge && !spaced);
             let rb = parts
                 .map(|p| region_borders(p, (ri, nrows), (first_g, last_g), [is_header, is_total, first_col, last_col, band, col_band]))
                 .unwrap_or_default();
             let mut borders = Borders {
-                top: edge(cb.top.or_else(|| rb.top.clone()), ri == 0, &tb.top, &tb.between),
-                bottom: edge(cb.bottom.or_else(|| rb.bottom.clone()), ri + 1 == nrows, &tb.bottom, &tb.between),
-                left: edge(cb.left.or_else(|| if first_g { rb.left.clone() } else { rb.inside_v.clone() }), first_g, &tb.left, &tb.inside_v),
-                right: edge(cb.right.or_else(|| if last_g { rb.right.clone() } else { rb.inside_v.clone() }), last_g, &tb.right, &tb.inside_v),
+                top: edge(cb.top.or_else(|| rb.top.clone()), outer[0], &tb.top, &tb.between),
+                bottom: edge(cb.bottom.or_else(|| rb.bottom.clone()), outer[1], &tb.bottom, &tb.between),
+                left: edge(cb.left.or_else(|| if first_g { rb.left.clone() } else { rb.inside_v.clone() }), outer[2], &tb.left, &tb.inside_v),
+                right: edge(cb.right.or_else(|| if last_g { rb.right.clone() } else { rb.inside_v.clone() }), outer[3], &tb.right, &tb.inside_v),
                 between: None,
                 inside_v: None,
             };
@@ -554,11 +608,23 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             {
                 borders.top = Some(b);
             }
-            // The cell's text keeps clear of its top border (and the last row's of its bottom
-            // border): the border sits on top of the cell margin, a double or triple line taking
+            // A cell of its own stands inside its columns, its borders inside it.
+            let (x0, x1, margins) = if spaced {
+                let (left, right) = column_spacing(t, (first_g, last_g));
+                let halves = [borders.left.as_ref(), borders.right.as_ref()].map(|b| visible_extent(b) / 2.0);
+                let (left, right) = (left + halves[0], right + halves[1]);
+                // Columns too narrow for the space keep a little of the cell.
+                let k = ((x1 - x0 - 4.0).max(0.0) / (left + right).max(0.01)).min(1.0);
+                (x0 + left * k, x1 - right * k, [margins[0], margins[1] + halves[0], margins[2], margins[3] + halves[1]])
+            } else {
+                (x0, x1, margins)
+            };
+            let cw = (x1 - x0 - margins[1] - margins[3]).max(4.0);
+            // The cell's text keeps clear of its top border (and the last row's, or that of any
+            // row standing apart, of its bottom border): the border sits on top of the cell margin, a double or triple line taking
             // its whole extent (a double-bordered table ends 1.5 pt lower).
-            let band = |b: Option<&Border>| b.filter(|b| b.is_visible()).map_or(0.0, |b| edge_extent(b).clamp(0.0, 12.0));
-            let (band_t, band_b) = (band(borders.top.as_ref()), if ri + 1 == nrows { band(borders.bottom.as_ref()) } else { 0.0 });
+            let band_t = visible_extent(borders.top.as_ref());
+            let band_b = if spaced || ri + 1 == nrows { visible_extent(borders.bottom.as_ref()) } else { 0.0 };
             let insets = top + margins[2] + band_t + band_b;
             let turn = cell.props.text_direction;
             let mut turned = None;
@@ -620,6 +686,7 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             _ => rh.max(4.0),
         };
         heights.push(rh);
+        ends[ri] = row_end;
         rows.push(cells);
     }
     // Vertically merged cells: grow the last row of the merge if the content is taller.
@@ -631,7 +698,7 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             while rows.get(end + 1).is_some_and(|r| r.iter().any(|c| c.g == g && c.vmerge == VMerge::Continue)) {
                 end += 1;
             }
-            let have: f32 = heights.get(ri..=end).map(|s| s.iter().sum()).unwrap_or(0.0);
+            let have: f32 = heights.get(ri..=end).map(|s| s.iter().sum()).unwrap_or(0.0) + gap * (end - ri) as f32;
             if h > have
                 && let Some(last) = heights.get_mut(end)
             {
@@ -666,7 +733,7 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             if c.vmerge == VMerge::Restart {
                 let mut k = ri + 1;
                 while cont.get(k).is_some_and(|v| v.contains(&c.g)) {
-                    span_h += heights.get(k).copied().unwrap_or(0.0);
+                    span_h += gap + heights.get(k).copied().unwrap_or(0.0);
                     k += 1;
                 }
             }
@@ -732,11 +799,18 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             let top_vis = c.vmerge != VMerge::Continue;
             let above = if top_vis { two(b.top.as_ref()) } else { 0.0 };
             // (The last row holds its bottom border's two lines; another row's stand in the row below.)
-            let foot = y1 - if ri + 1 == nrows { two(b.bottom.as_ref()) } else { 0.0 };
+            let last_of_merge = c.vmerge == VMerge::None || !cont.get(ri + 1).is_some_and(|v| v.contains(&c.g));
+            let foot = match ends.get(ri) {
+                _ if !last_of_merge => y1,
+                Some(end) if spaced => y1 - end,
+                _ if ri + 1 == nrows => y1 - two(b.bottom.as_ref()),
+                _ => y1,
+            };
+            // A cell merged with the one above runs on through the space between them.
+            let y0 = if top_vis { y0 } else { y0 - gap };
             if top_vis && let Some(e) = b.top.clone().filter(Border::is_visible) {
                 items.extend(edge_rules(Edge::Top, (from, y0), (to, y0), e));
             }
-            let last_of_merge = c.vmerge == VMerge::None || !cont.get(ri + 1).is_some_and(|v| v.contains(&c.g));
             if last_of_merge && let Some(e) = b.bottom.clone().filter(Border::is_visible) {
                 items.extend(edge_rules(Edge::Bottom, (from, foot), (to, foot), e));
             }
@@ -750,18 +824,29 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
         }
         out.push(RowLayout { height: rh, items });
     }
-    // Spacing between cells (`w:tblCellSpacing` holds half of it) opens above every row and below
-    // the last; the cells' borders then stand apart instead of sharing a line (two
-    // rows with 15.6 pt spacing are 95 pt taller).
-    if let Some(half) = t.props.cell_spacing.filter(|s| s.is_finite() && *s > 0.0) {
-        let border = t.props.borders.as_ref().and_then(|b| b.between.as_ref().or(b.top.as_ref())).filter(|b| b.is_visible()).map_or(0.0, |b| b.width);
-        let gap = (half * 2.0 + border).min(3168.0);
+    // The space between the cells opens above every row and below the last, inside the table's border.
+    if spaced {
+        let (above, below) = (visible_extent(tborders.top.as_ref()), visible_extent(tborders.bottom.as_ref()));
         let last = out.len().saturating_sub(1);
         for (ri, row) in out.iter_mut().enumerate() {
+            let lead = gap + if ri == 0 { above } else { 0.0 };
             for it in &mut row.items {
-                it.translate(0.0, gap);
+                it.translate(0.0, lead);
             }
-            row.height += gap + if ri == last { gap } else { 0.0 };
+            row.height += lead + if ri == last { gap + below } else { 0.0 };
+            let (from, to) = (-crate::half_width(tborders.left.as_ref()), total + crate::half_width(tborders.right.as_ref()));
+            let foot = row.height - if ri == last { below } else { 0.0 };
+            let edges = [
+                (Edge::Top, (from, 0.0), (to, 0.0), &tborders.top, ri == 0),
+                (Edge::Bottom, (from, foot), (to, foot), &tborders.bottom, ri == last),
+                (Edge::Left, (0.0, 0.0), (0.0, foot), &tborders.left, true),
+                (Edge::Right, (total, 0.0), (total, foot), &tborders.right, true),
+            ];
+            for (edge, a, b, border, _) in edges.into_iter().filter(|e| e.4) {
+                if let Some(border) = border.clone().filter(Border::is_visible) {
+                    row.items.extend(edge_rules(edge, a, b, border));
+                }
+            }
         }
     }
     TableLayout { x, width: total, rows: out }
@@ -1028,6 +1113,7 @@ pub(crate) fn each_cell(doc: &kition_doc_doc::Document, t: &Table, visit: &mut d
 /// with their own. `None` when every cell is empty.
 fn column_content(ctx: &mut Ctx, t: &Table, style: Option<&TableStyleProps>, depth: usize) -> Option<Vec<(f32, f32)>> {
     let margins_def = default_margins(t, style);
+    let inside = table_borders(t, style).inside_v;
     let mut cols = vec![(0.0f32, 0.0f32); t.cols().max(1)];
     let mut spanning = Vec::new();
     let mut any = false;
@@ -1040,7 +1126,9 @@ fn column_content(ctx: &mut Ctx, t: &Table, style: Option<&TableStyleProps>, dep
                 let (lo, hi) = blocks_content(ctx, &cell.blocks, text.as_ref(), depth);
                 any |= hi > 0.0;
                 let m = cell.props.insets.unwrap_or(margins_def);
-                let need = (lo + m[1] + m[3], hi + m[1] + m[3]);
+                let spaced = spaced_sides(t, cell, (g == 0, g + span >= cols.len()), inside.as_ref());
+                let side = m[1] + m[3] + spaced.0 + spaced.1;
+                let need = (lo + side, hi + side);
                 match cols.get_mut(g) {
                     Some(col) if span == 1 => *col = (col.0.max(need.0), col.1.max(need.1)),
                     _ => spanning.push((g, span, need)),

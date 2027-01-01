@@ -1,0 +1,32 @@
+format: 1
+id: regressions/issue-drop-cap-place
+feature: doc.layout.drop-cap
+intent: >-
+  A drop cap in the margin hangs beside its text, which keeps its left edge; one with no room beside
+  it stands above its text, which starts below it. Its highlight, underline and strikethrough are at
+  the letter. A .docx keeps which of the two it is.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_drop_cap.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_drop_cap_with_no_room_beside_it_stands_above_its_text
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_drop_cap_in_the_margin_leaves_the_text_its_edge
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_drop_cap_has_its_highlight_underline_and_strike
+  - cargo-test:
+      package: kition-doc-docx
+      filter: a_drop_cap_in_the_margin_round_trips
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

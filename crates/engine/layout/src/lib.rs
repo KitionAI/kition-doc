@@ -19,8 +19,10 @@ pub mod gridlines;
 pub mod hit;
 mod inline_groups;
 pub mod kinsoku;
+mod letters;
 mod lookahead;
 pub mod math;
+mod note_numbers;
 pub mod para;
 mod shown;
 mod spacing_units;
@@ -38,6 +40,7 @@ use kition_doc_doc::props::{Border, CharProps, Rgb, TableFloat, TextDirection};
 use kition_doc_doc::section::{BordersFrom, CharGrid, DocumentGrid, SectionProps, SectionStart};
 use kition_doc_doc::{Block, Blocks, Document, Paragraph, Path, StoryRef};
 use kition_doc_geom::{Point, Rect, Spin};
+use note_numbers::{NotePages, footnote_pages, note_numbers};
 
 pub use fields::FieldCtx;
 pub use fonts_needed::want_fonts;
@@ -346,6 +349,7 @@ struct Key {
     vertical: bool,
     upright: para::Upright,
     widen: Option<(usize, u32)>,
+    margins: Option<(u32, u32)>,
 }
 
 /// Memoised paragraph layouts.
@@ -439,6 +443,8 @@ struct Ctx<'a> {
     cells: Option<(DocumentGrid, f32, f32)>,
     /// The section's text runs top to bottom (see `turned_frame`).
     vertical: bool,
+    /// The paper left and right of the column the body's paragraph is laid out in.
+    margins: Option<(f32, f32)>,
     /// Which characters stand upright in the text being laid out, where it runs top to bottom.
     upright: para::Upright,
     /// Kerned text sets neighbouring full-width marks closer ([`Document::kerns_punctuation`]).
@@ -473,6 +479,7 @@ impl Ctx<'_> {
         let env = para::ParaEnv {
             doc: self.doc,
             width: 60.0,
+            margins: (0.0, 0.0),
             label: None,
             fields: &self.fields,
             show_hidden: false,
@@ -544,6 +551,8 @@ impl Ctx<'_> {
             .sum();
         let eq_number = self.eq_count;
         self.eq_count = self.eq_count.saturating_add(eq_here);
+        // Only a drop cap in the margin reaches out of the column.
+        let margins = self.margins.filter(|_| p.props.drop_cap_in_margin == Some(true));
         let key = Key {
             rev: p.rev,
             width: width.to_bits(),
@@ -561,7 +570,9 @@ impl Ctx<'_> {
             vertical: self.vertical,
             upright: self.upright,
             widen: widen.map(|(line, w)| (line, w.to_bits())),
+            margins: margins.map(|(left, right)| (left.to_bits(), right.to_bits())),
         };
+        let margins = margins.unwrap_or_default();
         self.cache.used.insert(key.clone());
         if let Some(pl) = self.cache.paras.get(&key) {
             self.cache.hits += 1;
@@ -571,6 +582,7 @@ impl Ctx<'_> {
         let env = para::ParaEnv {
             doc: self.doc,
             width,
+            margins,
             label,
             fields: &self.fields,
             show_hidden: self.opts.show_hidden,
@@ -626,41 +638,6 @@ fn left_out_objects(doc: &Document, p: &Paragraph, table_chr: Option<&CharProps>
         }
     }
     move |k| left.get(k).copied().unwrap_or(false)
-}
-
-/// Note part ids in document order → numbers (footnotes and endnotes numbered separately). With
-/// `hide_deleted`, notes whose reference mark is a tracked deletion are left out, as in the final text.
-fn note_numbers(doc: &Document, hide_deleted: bool) -> HashMap<u32, u32> {
-    let mut m = HashMap::new();
-    let (mut f, mut e) = (0u32, 0u32);
-    // Reading order, text boxes included where they are. A hidden reference mark still takes
-    // its number; a deleted one (or one in a deleted text box) does not.
-    let mut cur: Option<(usize, Vec<bool>)> = None;
-    doc.objects_in_reading_order_at(&mut |p, k| {
-        let key = p as *const Paragraph as usize;
-        if cur.as_ref().is_none_or(|(at, _)| *at != key) {
-            let deleted = left_out_objects(doc, p, None, true, hide_deleted);
-            cur = Some((key, (0..p.objects.len()).map(deleted).collect()));
-        }
-        if cur.as_ref().is_some_and(|(_, deleted)| deleted.get(k).copied().unwrap_or(false)) {
-            return false;
-        }
-        if let Some(InlineObject::NoteRef { kind, id, .. }) = p.objects.get(k) {
-            let n = match kind {
-                kition_doc_doc::para::NoteKind::Footnote => {
-                    f += 1;
-                    f
-                }
-                kition_doc_doc::para::NoteKind::Endnote => {
-                    e += 1;
-                    e
-                }
-            };
-            m.insert(*id, n);
-        }
-        true
-    });
-    m
 }
 
 /// Additional distance after the preceding paragraph's raw space-after was applied.
@@ -855,8 +832,8 @@ fn box_float_table_rect(
 /// itself.
 fn float_table_outset(ctx: &Ctx, t: &kition_doc_doc::Table, f: &TableFloat) -> f32 {
     match f.h_align {
-        None => table::first_cell_left_margin(ctx, t),
-        Some(FloatAlign::Start) if f.h_rel != Anchor::Page => table::first_cell_left_margin(ctx, t),
+        None => table::first_cell_inset(ctx, t),
+        Some(FloatAlign::Start) if f.h_rel != Anchor::Page => table::first_cell_inset(ctx, t),
         Some(_) => 0.0,
     }
 }
@@ -1075,14 +1052,20 @@ struct PageBuilder<'a> {
     carry: Vec<NoteBox>,
     /// Page bottom before footnotes took space.
     orig_bottom: f32,
+    /// The paragraph being placed takes no room and stays on its page, however full that is (see
+    /// [`place_para`]).
+    stays: bool,
     /// The previous paragraph: (style, contextual spacing, space after) for contextual spacing.
     prev: Option<(String, bool, f32)>,
     /// Wrap areas of floating objects on this page (see [`wrap_areas`]).
     excl: Vec<(Rect, para::Clear)>,
     /// The wrap areas the paragraph being placed was laid out around (relative to it).
     para_excl: Vec<para::Exclusion>,
-    /// The body's empty paragraphs that only end a section (by block): they take no room.
+    /// The body's paragraphs that only end a section or a page (by block): they take no room.
     marks: std::collections::HashSet<usize>,
+    palette: kition_doc_doc::Palette,
+    /// The colour of the page.
+    paper: Rgb,
     /// Where the floating objects on this page that may not overlap others stand, by anchor
     /// (block, object).
     apart: Vec<((usize, usize), Rect)>,
@@ -1183,9 +1166,16 @@ impl ColumnRegion {
 }
 
 /// Text, tables and pictures of the body: what makes a column hold something.
-/// Whether `it` is the line of a body paragraph that only ends a section (block in `marks`).
+/// Whether `it` is the line of a body paragraph that only ends a section or a page (block in `marks`).
 fn is_mark(marks: &std::collections::HashSet<usize>, it: &Placed) -> bool {
     matches!(it, Placed::Lines { story: StoryRef::Body, path, .. } if path.0.len() == 1 && path.0.first().is_some_and(|b| marks.contains(&(*b as usize))))
+}
+
+/// Whether `it` is lines with a border, or with shading in another colour than `paper`, the page's.
+fn is_framed(it: &Placed, pal: &kition_doc_doc::Palette, paper: Rgb) -> bool {
+    let Placed::Lines { para, .. } = it else { return false };
+    let mut borders = para.rp.borders.iter().flat_map(|b| [&b.top, &b.left, &b.bottom, &b.right, &b.between]).flatten();
+    pal.opt(para.rp.shading.as_ref()).is_some_and(|c| c != paper) || borders.any(Border::is_visible)
 }
 
 fn region_content(it: &Placed) -> bool {
@@ -1328,13 +1318,19 @@ impl PageBuilder<'_> {
     fn notes_h(&self) -> f32 {
         if self.notes.is_empty() { 0.0 } else { NOTE_SEP + self.notes.iter().map(|n| n.h).sum::<f32>() }
     }
-    /// The lowest bottom of the body text and tables on the current page.
+    /// Where the lines of the paragraph being placed must end.
+    fn foot(&self) -> f32 {
+        if self.stays { f32::MAX / 4.0 } else { self.bottom }
+    }
+    /// The lowest bottom of the body text and tables on the current page, and of what takes no room but is
+    /// there to see.
     fn body_floor(&self) -> f32 {
         let Some(pg) = self.pages.last() else { return self.top };
         pg.items
             .iter()
             .skip(self.page_items_start)
             .filter(|it| matches!(it, Placed::Lines { story: StoryRef::Body, .. } | Placed::Cell { story: StoryRef::Body, .. }))
+            .filter(|it| !is_mark(&self.marks, it) || is_framed(it, &self.palette, self.paper))
             .map(|it| v_span(it).1)
             .fold(self.top, f32::max)
     }
@@ -1475,6 +1471,7 @@ impl PageBuilder<'_> {
             self.bottom = self.bottom.min(bottom).max(body_top + 1.0);
         }
         self.orig_bottom = self.bottom;
+        self.stays = false;
         self.y = self.top;
         // Notes continued from the page before come first in this page's note area.
         if !self.carry.is_empty() && !self.web {
@@ -1516,6 +1513,11 @@ impl PageBuilder<'_> {
     }
     fn col_w(&self) -> f32 {
         self.cols.get(self.col).map(|c| c.1).unwrap_or_else(|| self.sect.text_width())
+    }
+    /// The paper left and right of the current column.
+    fn margins(&self) -> (f32, f32) {
+        let left = self.col_x();
+        (left, self.sect.page_width - left - self.col_w())
     }
     fn at_top(&self) -> bool {
         self.y <= self.top + 0.01 && !(self.mid_page && self.cols.len() <= 1)
@@ -1785,9 +1787,35 @@ pub fn layout(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> 
 }
 
 /// [`layout`] with the paragraph cache as it is.
+///
+/// Footnotes numbered from the start on each page need the pages they are on, which their numbers'
+/// widths can change: the pages are laid out again with the numbers they give until those hold, a
+/// few times at most (then the last numbers stand, the same at the references and the notes).
 fn layout_passes(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> DocLayout {
     let t0 = now_ms();
-    let (first, reach) = layout_pass(doc, cache, opts, ReachBack::new());
+    let mut numbers = note_numbers(doc, opts.hide_deleted, &NotePages::new());
+    let mut laid = layout_numbered(doc, cache, opts, &numbers);
+    if numbers.is_empty() || !note_numbers::by_page(doc) {
+        return laid;
+    }
+    for _ in 0..MAX_NOTE_NUMBER_PASSES {
+        let next = note_numbers(doc, opts.hide_deleted, &footnote_pages(doc, &laid));
+        if next == numbers {
+            break;
+        }
+        numbers = next;
+        laid = layout_numbered(doc, cache, opts, &numbers);
+    }
+    DocLayout { ms: now_ms() - t0, ..laid }
+}
+
+/// How many times the pages are laid out again for footnotes numbered from the start on each page.
+const MAX_NOTE_NUMBER_PASSES: usize = 4;
+
+/// The document laid out with its notes numbered `numbers`.
+fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, numbers: &HashMap<u32, u32>) -> DocLayout {
+    let t0 = now_ms();
+    let (first, reach) = layout_pass(doc, cache, opts, ReachBack::new(), numbers);
     if reach.is_empty() {
         return first;
     }
@@ -1798,7 +1826,7 @@ fn layout_passes(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) 
     // stands. Objects newly reaching back are left for the next edit to settle.
     let mut seeds = reach;
     for _ in 0..MAX_REACH_BACK_PASSES {
-        let (next, again) = layout_pass(doc, cache, opts, seeds.clone());
+        let (next, again) = layout_pass(doc, cache, opts, seeds.clone(), numbers);
         let settled: ReachBack = seeds
             .iter()
             .filter(|(key, (page, rect, _, _))| again.get(key).is_some_and(|(p, r, _, _)| p == page && r == rect))
@@ -1821,7 +1849,7 @@ const MAX_REACH_BACK_PASSES: usize = 3;
 
 /// One layout of the document, with wrap areas `seeds` known on their pages before their text;
 /// with the floating objects reaching back into earlier columns (see [`PageBuilder::reach_back`]).
-fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, seeds: ReachBack) -> (DocLayout, ReachBack) {
+fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, seeds: ReachBack, notes: &HashMap<u32, u32>) -> (DocLayout, ReachBack) {
     let t0 = now_ms();
     let env = env_hash(doc, opts);
     if env != cache.env {
@@ -1836,7 +1864,6 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         peek.env = peek_env;
     }
     peek.used.clear();
-    let notes = note_numbers(doc, opts.hide_deleted);
     let notes_hash = hash_of(&{
         let mut v: Vec<_> = notes.iter().map(|(a, b)| (*a, *b)).collect();
         v.sort();
@@ -1852,7 +1879,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
             pages: 1,
             section_pages: 1,
             section: 1,
-            notes: Arc::new(notes),
+            notes: Arc::new(notes.clone()),
             title: doc.properties.title.as_str().into(),
             author: doc.properties.author.as_str().into(),
             ..Default::default()
@@ -1864,6 +1891,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         char_grid: None,
         cells: None,
         vertical: false,
+        margins: None,
         upright: para::Upright::default(),
         kern_marks: doc.kerns_punctuation(),
         boxes: kition_doc_doc::BoxBudget::default(),
@@ -1891,6 +1919,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
     };
     // Turned sections are laid out on their page turned upright (see `turned_frame`).
     let frames: Vec<Option<SectionProps>> = sections.iter().map(|(_, s)| (!web).then(|| turned_frame(s)).flatten()).collect();
+    let palette = doc.palette();
     let mut pb = PageBuilder {
         pages: Vec::new(),
         floats: HashMap::new(),
@@ -1907,6 +1936,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         notes: Vec::new(),
         carry: Vec::new(),
         orig_bottom: 0.0,
+        stays: false,
         prev: None,
         excl: Vec::new(),
         para_excl: Vec::new(),
@@ -1916,9 +1946,11 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
             .body
             .iter()
             .enumerate()
-            .filter(|(_, b)| matches!(&***b, Block::Para(p) if p.section.is_some() && p.text.is_empty()))
+            .filter(|(_, b)| matches!(&***b, Block::Para(p) if (p.section.is_some() && p.text.is_empty()) || only_breaks_page(doc, p)))
             .map(|(i, _)| i)
             .collect(),
+        paper: palette.opt(doc.settings.page_color.as_ref()).unwrap_or(Rgb::WHITE),
+        palette,
         float_tables: Vec::new(),
         line_no: None,
         page_items_start: 0,
@@ -2454,7 +2486,7 @@ fn float_items(o: &InlineObject, rect: Rect, outer: (Spin, Point), story: StoryR
             spin,
         }],
         InlineObject::Shape { kind, geometry, fill, stroke, effects, .. } => vec![Placed::Shape {
-            rect,
+            rect: display::drawn_rect(o, rect),
             kind: *kind,
             geometry: geometry.clone(),
             fill: fill.clone(),
@@ -2541,7 +2573,10 @@ fn anchor_floats(
     }
     let rel = rel_exclusions(&pb.excl, col_x, y0);
     pb.para_excl = rel.clone();
-    (rects, ctx.para_labelled(p, ctx.line_width(p, width), None, &rel, label.clone()))
+    ctx.margins = Some(pb.margins());
+    let pl = ctx.para_labelled(p, ctx.line_width(p, width), None, &rel, label.clone());
+    ctx.margins = None;
+    (rects, pl)
 }
 
 /// Where a paragraph's floating objects are positioned from, when they aren't placed already:
@@ -2824,10 +2859,10 @@ fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: usize, 
     if p.section.is_some() && p.text.is_empty() && ctx.doc.styles.resolve_para(&p.props).numbering.is_none() {
         // Taking no room, it never moves to another column or page. Before a section on a new
         // page it is still the paragraph the next one's space before collapses with.
-        let (y, prev, bottom) = (pb.y, pb.prev.clone(), pb.bottom);
-        pb.bottom = f32::MAX / 4.0;
+        let (y, prev) = (pb.y, pb.prev.clone());
+        pb.stays = true;
         place_para_lines(ctx, pb, p, block, section_end, body_top);
-        pb.bottom = bottom;
+        pb.stays = false;
         if pb.next_continuous {
             (pb.y, pb.prev) = (y, prev);
         }
@@ -2835,20 +2870,14 @@ fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: usize, 
     }
     // A paragraph holding only a page break stays at the foot of a full page rather than making
     // a blank page of its own.
-    if p.text.chars().all(|c| c == kition_doc_doc::para::PAGE_BREAK)
-        && !p.text.is_empty()
-        && ctx.doc.styles.resolve_para(&p.props).numbering.is_none()
-    {
-        let (pages, bottom) = (pb.pages.len(), pb.bottom);
-        pb.bottom = f32::MAX / 4.0;
-        place_para_lines(ctx, pb, p, block, section_end, body_top);
-        // The break started the next page, which has its own foot.
-        if pb.pages.len() == pages {
-            pb.bottom = bottom;
-        }
-        return;
-    }
+    pb.stays = only_breaks_page(ctx.doc, p);
     place_para_lines(ctx, pb, p, block, section_end, body_top);
+    pb.stays = false;
+}
+
+/// Whether paragraph `p` holds nothing but page breaks, and shows no number.
+fn only_breaks_page(doc: &Document, p: &Paragraph) -> bool {
+    !p.text.is_empty() && p.text.chars().all(|c| c == kition_doc_doc::para::PAGE_BREAK) && doc.styles.resolve_para(&p.props).numbering.is_none()
 }
 
 /// Notes which of paragraph `p`'s floating objects (placed at `rects`, from the paragraph's
@@ -2928,7 +2957,7 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
     // Keep lines together: if it doesn't fit but would on an empty column, move it.
     if pl.rp.keep_lines || pl.rp.keep_next {
         let (following, gap) = if pl.rp.keep_next && !pl.lines.iter().any(|line| matches!(line.end, LineEnd::PageBreak | LineEnd::ColumnBreak)) {
-            lookahead::height(ctx, block, section_end, width, &pl.rp, pb.bottom - pb.top - pl.height, pb.bottom - pb.top)
+            lookahead::height(ctx, block, section_end, width, &pl.rp, pb.foot() - pb.top - pl.height, pb.foot() - pb.top)
         } else {
             (0.0, 0.0)
         };
@@ -2950,12 +2979,12 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
                 need = need.max(next + rest);
             }
         }
-        let capacity = pb.bottom - pb.top;
+        let capacity = pb.foot() - pb.top;
         let continues_chain = block.checked_sub(1).and_then(|index| ctx.doc.body.get(index)).is_some_and(|previous| {
             matches!(&**previous, Block::Para(paragraph) if paragraph.section.is_none() && ctx.doc.styles.resolve_para(&paragraph.props).keep_next)
         });
         let starts_oversized_chain = following > 0.0 && need > capacity && !continues_chain;
-        if pb.y + need > pb.bottom && !at_top && !section_head && (need <= capacity || starts_oversized_chain) {
+        if pb.y + need > pb.foot() && !at_top && !section_head && (need <= capacity || starts_oversized_chain) {
             pb.advance(block, body_top);
             top = pb.y;
             pb.y += if starts_section { before } else { pl.rp.space_before.min(0.0) };
@@ -3011,7 +3040,7 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
             }
             let extra: f32 = line_notes.iter().map(|n| n.h).sum::<f32>()
                 + if pb.notes.is_empty() && new_notes.is_empty() && !line_notes.is_empty() { NOTE_SEP } else { 0.0 };
-            let limit = pb.bottom
+            let limit = pb.foot()
                 - new_notes.iter().map(|n| n.h).sum::<f32>()
                 - if pb.notes.is_empty() && !new_notes.is_empty() { NOTE_SEP } else { 0.0 }
                 - extra;
@@ -3098,6 +3127,7 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         // the page before) get what's left under it and continue on the next page.
         if !pb.notes.is_empty()
             && !pb.web
+            && !pb.stays
             && let Some(placed_bottom) = item_bottom(y, &pl, l0, l1)
             && placed_bottom > pb.bottom + 0.01
         {
@@ -3191,7 +3221,9 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         if l0 < n && (pb.col_w() - laid_width).abs() > 0.01 {
             let rel = std::mem::take(&mut pb.para_excl);
             let widen = Some((l0, ctx.line_width(p, pb.col_w())));
+            ctx.margins = Some(pb.margins());
             pl = ctx.para_widened(p, ctx.line_width(p, base_width), None, &rel, label.clone(), widen);
+            ctx.margins = None;
             pb.para_excl = rel;
             laid_width = pb.col_w();
             n = pl.lines.len();
@@ -3210,13 +3242,14 @@ fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &kition_doc_doc::Table, b
         let outset = float_table_outset(ctx, t, &f);
         let h: f32 = tl.rows.iter().map(|r| r.height).sum();
         if h <= pb.bottom - pb.top + 0.01 && place_floating_table(pb, &tl, &f, outset) {
+            take_row_notes(ctx, pb, t, 0..t.rows.len());
             return;
         }
         // Too tall for the rest of the page below its anchor: it starts where its offset puts
         // it and carries the rows that don't fit to the next page's top, still floating, the
         // text after it starting there and wrapping around them.
         if h <= pb.bottom - pb.top + 0.01 && f.v_rel == Anchor::Paragraph && f.v_align.is_none() && f.y.is_finite() {
-            split_floating_table(pb, &tl, &f, outset, block, body_top);
+            split_floating_table(ctx, pb, t, &tl, &f, block, body_top);
             return;
         }
         // Too tall for a page: it runs across pages like a table in the text, from its
@@ -3289,19 +3322,35 @@ fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &kition_doc_doc::Table, b
     }
 }
 
-/// The footnotes referenced in row `ri` of `t` (its cells' paragraphs and nested tables, in order)
-/// that aren't at the page's foot yet, laid out.
+/// Puts the footnotes referenced in `rows` of the floating table `t`, placed on the current page, at
+/// the page's foot.
+fn take_row_notes(ctx: &mut Ctx, pb: &mut PageBuilder, t: &kition_doc_doc::Table, rows: std::ops::Range<usize>) {
+    let before = pb.notes_h();
+    for ri in rows {
+        let notes = row_notes(ctx, pb, t, ri);
+        pb.notes.extend(notes);
+    }
+    pb.bottom -= pb.notes_h() - before;
+}
+
+/// The footnotes referenced in row `ri` of `t` (its cells' paragraphs, their text boxes and nested
+/// tables, in order) that aren't at the page's foot yet, laid out.
 fn row_notes(ctx: &mut Ctx, pb: &PageBuilder, t: &kition_doc_doc::Table, ri: usize) -> Vec<NoteBox> {
-    fn collect(blocks: &Blocks, ids: &mut Vec<u32>, depth: usize) {
+    fn collect(doc: &Document, blocks: &Blocks, ids: &mut Vec<u32>, depth: usize) {
         for block in blocks {
             match &**block {
                 Block::Para(p) => {
-                    ids.extend(p.objects.iter().filter_map(|o| if let InlineObject::NoteRef { id, .. } = o { Some(*id) } else { None }))
+                    for o in &p.objects {
+                        if let InlineObject::NoteRef { id, .. } = o {
+                            ids.push(*id);
+                        }
+                        ids.extend(o.text_boxes().into_iter().flat_map(|id| doc.notes_in_text_box(id)));
+                    }
                 }
                 Block::Table(t) if depth < 8 => {
                     for row in &t.rows {
                         for cell in &row.cells {
-                            collect(&cell.blocks, ids, depth + 1);
+                            collect(doc, &cell.blocks, ids, depth + 1);
                         }
                     }
                 }
@@ -3314,7 +3363,7 @@ fn row_notes(ctx: &mut Ctx, pb: &PageBuilder, t: &kition_doc_doc::Table, ri: usi
         return Vec::new();
     }
     for cell in t.rows.get(ri).map(|r| r.cells.as_slice()).unwrap_or(&[]) {
-        collect(&cell.blocks, &mut ids, 0);
+        collect(ctx.doc, &cell.blocks, &mut ids, 0);
     }
     let mut notes: Vec<NoteBox> = Vec::new();
     for id in ids {
@@ -3371,7 +3420,16 @@ fn place_floating_table(pb: &mut PageBuilder, tl: &table::TableLayout, f: &Table
 /// Place floating table `tl` positioned from its anchor that runs past the page's foot: the rows
 /// that fit where its offset puts it, the rest at the next page's top, both floating (text wraps
 /// around them); the text after it continues on the next page.
-fn split_floating_table(pb: &mut PageBuilder, tl: &table::TableLayout, f: &TableFloat, outset: f32, block: usize, body_top: f32) {
+fn split_floating_table(
+    ctx: &mut Ctx,
+    pb: &mut PageBuilder,
+    t: &kition_doc_doc::Table,
+    tl: &table::TableLayout,
+    f: &TableFloat,
+    block: usize,
+    body_top: f32,
+) {
+    let outset = float_table_outset(ctx, t, f);
     let [dl, dt, dr, db] = f.dist_from_text();
     let w = tl.width.clamp(1.0, 100_000.0);
     let x = float_table_x(pb, w, f, outset);
@@ -3400,11 +3458,13 @@ fn split_floating_table(pb: &mut PageBuilder, tl: &table::TableLayout, f: &Table
     let (here, rest) = tl.rows.split_at(first.min(tl.rows.len()));
     if !here.is_empty() {
         place(pb, here, top);
+        take_row_notes(ctx, pb, t, 0..here.len());
     }
     pb.advance(block, body_top);
     if !rest.is_empty() {
         let y = pb.top;
         place(pb, rest, y);
+        take_row_notes(ctx, pb, t, here.len()..tl.rows.len());
     }
 }
 
@@ -3551,15 +3611,21 @@ mod tests_auto_spacing;
 #[cfg(test)]
 mod tests_bidi;
 #[cfg(test)]
+mod tests_cell_spacing;
+#[cfg(test)]
 mod tests_column_start;
 #[cfg(test)]
 mod tests_compression;
 #[cfg(test)]
 mod tests_control_marks;
 #[cfg(test)]
+mod tests_drop_cap;
+#[cfg(test)]
 mod tests_east_asian_justify;
 #[cfg(test)]
 mod tests_equation_lines;
+#[cfg(test)]
+mod tests_equation_marks;
 #[cfg(test)]
 mod tests_field_tabs;
 #[cfg(test)]
@@ -3574,6 +3640,10 @@ mod tests_keep_list;
 mod tests_keep_table;
 #[cfg(test)]
 mod tests_metafile_text;
+#[cfg(test)]
+mod tests_note_numbers;
+#[cfg(test)]
+mod tests_note_places;
 #[cfg(test)]
 mod tests_paragraph_borders;
 #[cfg(test)]

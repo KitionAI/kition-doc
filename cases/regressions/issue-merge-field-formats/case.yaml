@@ -1,0 +1,30 @@
+format: 1
+id: regressions/issue-merge-field-formats
+feature: doc.mailings.merge
+intent: >-
+  A merge gives the values as the list has them. When fields in the text ask for a format that the letters do not show, the
+  answer names up to three of them with the letters of their switches, each once, and counts the others; the texts in
+  their codes, and fields that are hidden or deleted or in a text box that is, are not named. Otherwise the answer has no
+  note.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/merged_letters.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: merged_letters
+      filter: the_answer_names_the_formats_that_the_letters_do_not_show
+  - cargo-test:
+      package: kition-doc-engine
+      lib: true
+      filter: a_look_is_asked_of_a_value_once
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

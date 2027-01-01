@@ -29,6 +29,13 @@ const FAMILIES: &[&str] = &[
     "Shippori Mincho",
     "NanumGothic",
     crate::KOREAN_FALLBACK_LOCAL_NAME,
+    crate::ARABIC_FALLBACK_FAMILY,
+    crate::THAI_FALLBACK_FAMILY,
+    crate::DEVANAGARI_FALLBACK_FAMILY,
+    crate::MATH_SIGNS_FAMILY,
+    crate::SIGNS_FAMILIES[0],
+    crate::SIGNS_FAMILIES[1],
+    crate::EMOJI_FAMILY,
     "Calibri",
     "No Such Font",
 ];
@@ -230,6 +237,115 @@ fn a_text_is_drawn_before_its_font_came() {
     assert_eq!((word::line_metrics(&real), widths(&set)), (lines, widths(&glyphs)));
 }
 
+/// A radical of Chinese characters, which a text copied out of a PDF often holds for the ideograph,
+/// is drawn with the ideograph by a font without it, before the font came and after. The text keeps
+/// its own character.
+#[test]
+fn a_radical_is_drawn_with_the_ideograph_it_looks_like() {
+    let db = FontDb::from_package();
+    let (radicals, ideographs) = ("\u{2f45}\u{2f2f}\u{2ed3}", "\u{65b9}\u{5de5}\u{957f}");
+    let latin = db.face("Arimo", "Regular");
+    for (radical, ideograph) in radicals.chars().zip(ideographs.chars()) {
+        assert!(!latin.covers(radical) && latin.drawn_as(radical) == radical, "a font with neither draws neither");
+        let face = db.fallback_for(radical, latin.id()).unwrap();
+        assert_eq!((face.family.as_str(), face.drawn_as(radical)), ("Droid Sans Fallback", ideograph));
+    }
+    let set = |text: &str| {
+        let face = db.face("Droid Sans Fallback", "Regular");
+        shape(&face, text, &[], |c| c).into_iter().map(|glyph| (glyph.gid, glyph.cluster, glyph.x_advance)).collect::<Vec<_>>()
+    };
+    assert_eq!(set(radicals), set(ideographs));
+    let asked: Vec<_> = db.interim_text().into_iter().map(|text| text.characters).collect();
+    assert!(asked.iter().any(|text| text.contains('\u{65b9}')) && !asked.iter().any(|text| text.contains('\u{2f45}')), "{asked:?}");
+
+    let Some(files) = files() else { return };
+    let droid = "droid-sans-fallback/DroidSansFallbackFull.ttf";
+    db.add_package_font(droid, files.iter().find(|(file, _)| *file == droid).unwrap().1.clone());
+    let drawn = set(radicals);
+    assert!(drawn == set(ideographs) && drawn.iter().all(|(gid, ..)| *gid != 0), "{drawn:?}");
+}
+
+/// Emoji, and Arabic letters, are drawn with fonts of the kit's own; those fonts change no other
+/// character, though they have digits, letters and signs too.
+#[test]
+fn emoji_and_arabic_have_fonts_of_the_kit() {
+    let db = FontDb::from_package();
+    let latin = db.face("Source Sans 3", "Regular");
+    let family = |c: char| db.fallback_for(c, latin.id()).map(|face| face.family.clone());
+    for c in ['\u{1f680}', '\u{1f600}', '\u{2705}', '\u{2b50}', '\u{1f1e8}'] {
+        assert_eq!(family(c).as_deref(), Some(crate::EMOJI_FAMILY), "{c:?}");
+    }
+    for c in ['\u{633}', '\u{644}', '\u{6cc}', '\u{663}'] {
+        assert_eq!(family(c).as_deref(), Some(crate::ARABIC_FALLBACK_FAMILY), "{c:?}");
+    }
+    let (emoji, arabic) = (db.face(crate::EMOJI_FAMILY, "Regular"), db.face(crate::ARABIC_FALLBACK_FAMILY, "Regular"));
+    for c in ['1', '#', '\u{a9}'] {
+        assert!(emoji.covers(c) && !emoji.stands_in_for(c), "{c:?}");
+    }
+    assert!(arabic.covers('A') && !arabic.stands_in_for('A') && !arabic.stands_in_for('\u{2026}'));
+
+    let Some(files) = files() else { return };
+    let file = "noto-color-emoji/Noto-COLRv1.ttf";
+    db.add_package_font(file, files.iter().find(|(name, _)| *name == file).unwrap().1.clone());
+    let emoji = db.face(crate::EMOJI_FAMILY, "Regular");
+    assert!(emoji.is_in_colour(emoji.glyph_for('\u{1f680}')) && !emoji.is_in_colour(emoji.glyph_for(' ')));
+    // A family of three, a flag and a number in a key are one picture each.
+    for text in ["\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", "\u{1f1e8}\u{1f1f3}", "1\u{fe0f}\u{20e3}"] {
+        let drawn = shape(&emoji, text, &[], |c| c);
+        assert_eq!(drawn.iter().filter(|glyph| emoji.is_in_colour(glyph.gid)).count(), 1, "{text:?}: {drawn:?}");
+    }
+}
+
+/// Signs that are no emoji by themselves are drawn in the text's colour, and Thai and Hindi with their
+/// letters, by fonts of the kit's own, which change no other character.
+#[test]
+fn signs_thai_and_devanagari_have_fonts_of_the_kit() {
+    let db = FontDb::from_package();
+    let latin = db.face("Source Sans 3", "Regular");
+    let family = |c: char| db.fallback_for(c, latin.id()).map(|face| face.family.clone());
+    let [signs, more_signs] = crate::SIGNS_FAMILIES;
+    for (c, of) in [
+        ('\u{27a4}', signs),                     // an arrowhead of a list
+        ('\u{2726}', signs),                     // a star with four points
+        ('\u{2699}', more_signs),                // a gear, which has an emoji form too
+        ('\u{22c5}', crate::MATH_SIGNS_FAMILY),  // a dot operator
+        ('\u{1d465}', crate::MATH_SIGNS_FAMILY), // an italic x of the math alphabets
+        ('\u{0e01}', crate::THAI_FALLBACK_FAMILY),
+        ('\u{0915}', crate::DEVANAGARI_FALLBACK_FAMILY),
+        ('\u{0964}', crate::DEVANAGARI_FALLBACK_FAMILY),
+        ('\u{1f4bb}', crate::EMOJI_FAMILY), // a computer
+    ] {
+        assert_eq!(family(c).as_deref(), Some(of), "{c:?}");
+    }
+    for (name, others) in [
+        (crate::THAI_FALLBACK_FAMILY, "A1"),
+        (crate::DEVANAGARI_FALLBACK_FAMILY, "A1"),
+        (crate::MATH_SIGNS_FAMILY, "A1\u{3b1}"),
+        (signs, "1\u{2b50}"),
+        (more_signs, "A1"),
+    ] {
+        let face = db.face(name, "Regular");
+        assert!(face.named(name) && others.chars().all(|c| !face.stands_in_for(c)), "{name}");
+    }
+    assert!(db.package_wants().is_empty(), "a lookup asks for no file");
+
+    // A word is one run, with the joiners in it.
+    let runs = crate::face_runs("\u{915}\u{94d}\u{200d}\u{937}", crate::FaceRef::of(&latin), false, false);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+
+    let Some(files) = files() else { return };
+    for (name, file, text, glyphs) in [
+        // Three letters that join in one, and a vowel sign that stands before its letter.
+        (crate::DEVANAGARI_FALLBACK_FAMILY, "noto-sans-devanagari/NotoSansDevanagari-Variable.ttf", "\u{915}\u{94d}\u{937}", 1),
+        (crate::DEVANAGARI_FALLBACK_FAMILY, "noto-sans-devanagari/NotoSansDevanagari-Variable.ttf", "\u{915}\u{93f}", 2),
+        (crate::THAI_FALLBACK_FAMILY, "noto-sans-thai/NotoSansThai-Variable.ttf", "\u{e01}\u{e49}", 2),
+    ] {
+        db.add_package_font(file, files.iter().find(|(name, _)| *name == file).unwrap().1.clone());
+        let drawn = shape(&db.face(name, "Regular"), text, &[], |c| c);
+        assert!(drawn.len() == glyphs && drawn.iter().all(|glyph| glyph.gid != 0), "{text:?}: {drawn:?}");
+    }
+}
+
 /// Chinese, Japanese and Korean text takes, before its font came, the room it takes in it: its lines
 /// and pages stay when it comes.
 #[test]
@@ -319,22 +435,22 @@ fn a_lent_face_fills_in_for_no_other_font() {
     let db = FontDb::with_font_dirs(Vec::new());
     db.set_system_fallback(false);
     let latin = db.face("Source Sans 3", "Regular");
-    let c = '\u{0E01}';
+    let c = '\u{0E81}';
     assert!(db.fallback_for(c, latin.id()).is_none());
-    assert_eq!(lend(&db, &[TestFont::new("Opened Before").chars("ก")]), 1);
+    assert_eq!(lend(&db, &[TestFont::new("Opened Before").chars("\u{0E81}")]), 1);
     assert!(db.face("Opened Before", "Regular").is_lent() && db.face("Opened Before", "Regular").covers(c));
     assert!(db.fallback_for(c, latin.id()).is_none(), "the document before it named that font");
 
     // A font for the script is found by its name, on a host that has one.
-    db.set_lendable(vec![family("Thonburi", None), family("Opened Before", None)]);
-    let thai = db.fallback_for(c, latin.id()).unwrap();
-    assert_eq!(thai.family, "Thonburi");
-    shape(&thai, "ก", &[], |c| c);
-    assert_eq!(asked(&db), [("Thonburi".to_owned(), false, false)]);
-    assert_eq!(lend(&db, &[TestFont::new("Thonburi").chars("ก")]), 1);
-    assert!(db.fallback_for(c, latin.id()).is_some_and(|face| face.is_lent() && face.family == "Thonburi"));
-    // A picture is no character of a script, whose fonts are known by name.
-    assert!(db.fallback_for('😀', latin.id()).is_none());
+    db.set_lendable(vec![family("Lao Sangam MN", None), family("Opened Before", None)]);
+    let lao = db.fallback_for(c, latin.id()).unwrap();
+    assert_eq!(lao.family, "Lao Sangam MN");
+    shape(&lao, "\u{0E81}", &[], |c| c);
+    assert_eq!(asked(&db), [("Lao Sangam MN".to_owned(), false, false)]);
+    assert_eq!(lend(&db, &[TestFont::new("Lao Sangam MN").chars("\u{0E81}")]), 1);
+    assert!(db.fallback_for(c, latin.id()).is_some_and(|face| face.is_lent() && face.family == "Lao Sangam MN"));
+    // A picture is no character of a script, whose fonts are known by name: no font of the host draws it.
+    assert!(!db.fallback_for('😀', latin.id()).is_some_and(|face| face.is_lent()));
 }
 
 /// Which of two faces as near a text's weight draws it does not depend on which was lent first.

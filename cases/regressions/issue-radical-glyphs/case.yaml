@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-radical-glyphs
+feature: doc.layout.east-asian-font
+intent: >-
+  Text copied out of a PDF often holds radicals of Chinese characters (U+2F00 to U+2FD5 and U+2E80 to
+  U+2EF3) where it means the ideographs that look the same. The Chinese font of the kit has none of them,
+  so they were boxes in a document and in its PDF. A font without a radical draws it with the ideograph it
+  looks like, when it has that; the text itself is not changed.
+layer: unit
+dimension: fidelity
+source:
+  kind: issue
+  from: Test of the web tools with files of other programs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-fonts, filter: a_radical_is_drawn_with_the_ideograph_it_looks_like }
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+since: "2026-12-30"

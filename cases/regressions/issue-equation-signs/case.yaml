@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-equation-signs
+feature: doc.equations.edit
+intent: >-
+  Operators, arrows over letters, braces and double-struck letters of an equation showed as boxes, and brackets
+  and roots stayed as small as a letter, where no font for equations is installed, as in a browser. They come from a font
+  the kit brings, asked for once an equation needs it; the letters keep their font.
+layer: gate
+source:
+  kind: issue
+  from: Converting files with equations in the browser (2026-12-30)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: signs_a_text_font_lacks_or_has_too_small_come_from_the_font_with_them }
+  - cargo-test: { package: kition-doc-kit, test: equation_signs }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-30"

@@ -49,6 +49,9 @@ pub(crate) struct Reader<'p> {
     revs: HashMap<(u8, String, String), u32>,
     media_by_path: HashMap<String, String>,
     hf_by_path: HashMap<String, u32>,
+    /// While a header or footer is read: the parts of those a section of it names, which are read
+    /// after it, one after another.
+    hf_named: Option<Vec<(String, u32)>>,
     pub footnotes: HashMap<i64, u32>,
     /// What stands among the footnotes and the endnotes beside those of the text, and the highest
     /// number there ([`Names::marks`]).
@@ -138,6 +141,7 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
         revs: HashMap::new(),
         media_by_path: HashMap::new(),
         hf_by_path: HashMap::new(),
+        hf_named: None,
         footnotes: HashMap::new(),
         note_marks: Default::default(),
         last_note: [0; 2],
@@ -792,16 +796,33 @@ impl Reader<'_> {
         if self.parts_full(if footer { "footer" } else { "header" }) {
             return None;
         }
-        // Reserve the id first so a (malformed) self-reference can't recurse.
+        // Reserve the id first: a (malformed) header can name itself.
         let kind = if footer { PartKind::Footer } else { PartKind::Header };
         let id = self.doc.add_part(kind, Blocks::new());
         self.hf_by_path.insert(path.to_string(), id);
+        // So can one name another, that one the next, and so on: none is read inside another.
+        if let Some(named) = &mut self.hf_named {
+            named.push((path.to_string(), id));
+            return Some(id);
+        }
+        self.hf_named = Some(Vec::new());
+        self.read_header_footer(path, id);
+        while let Some((path, id)) = self.hf_named.as_mut().and_then(Vec::pop) {
+            self.read_header_footer(&path, id);
+        }
+        self.hf_named = None;
+        Some(id)
+    }
+
+    /// Reads the content of the header or footer `id` from the part `path`.
+    fn read_header_footer(&mut self, path: &str, id: u32) {
         let root = match self.xml(path) {
             Ok(Some(r)) => r,
-            Ok(None) => return Some(id),
+            Ok(None) => return,
             Err(e) => {
+                let footer = self.doc.parts.get(&id).is_some_and(|part| part.kind == PartKind::Footer);
                 self.unread.push((if footer { rt::FOOTER } else { rt::HEADER }, path.to_string(), e));
-                return Some(id);
+                return;
             }
         };
         let rels = self.pkg.rels(path);
@@ -814,7 +835,6 @@ impl Reader<'_> {
         {
             p.blocks = blocks;
         }
-        Some(id)
     }
 
     fn read_theme(&mut self, path: &str) -> Result<(), DocxError> {
@@ -1212,11 +1232,13 @@ impl Reader<'_> {
                     if let Some(f) = k.child_val("w:numFmt") {
                         s.footnote_format = NumFormat::from_ooxml(f);
                     }
+                    s.footnote_numbering = props::note_numbering(k);
                 }
                 "w:endnotePr" => {
                     if let Some(f) = k.child_val("w:numFmt") {
                         s.endnote_format = NumFormat::from_ooxml(f);
                     }
+                    s.endnote_numbering = props::note_numbering(k);
                 }
                 "w:documentProtection" => {
                     let enforced = k.attr("w:enforcement").is_some_and(|v| !matches!(v, "0" | "false" | "off"));

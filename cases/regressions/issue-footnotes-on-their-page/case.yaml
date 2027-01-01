@@ -1,0 +1,33 @@
+format: 1
+id: regressions/issue-footnotes-on-their-page
+feature: doc.references.notes-toc
+intent: >-
+  Every footnote stands at the foot of the page that refers to it, whatever ends that page: a page
+  break or column break in a paragraph of its own, a break inside a paragraph, a paragraph that
+  starts a page, a section's end. So does one referred to in a floating table or in a text box in a
+  table's cell.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_note_places.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_page_ending_in_any_way_keeps_its_footnotes
+  - cargo-test:
+      package: kition-doc-layout
+      filter: what_ends_a_full_page_leaves_the_footnotes_their_room
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_floating_table_has_its_footnotes_at_the_foot
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_text_box_in_a_table_cell_has_its_footnote_at_the_foot
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

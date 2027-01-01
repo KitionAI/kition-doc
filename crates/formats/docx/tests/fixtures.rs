@@ -148,6 +148,22 @@ fn a_drop_caps_distance_from_the_text_round_trips() {
 }
 
 #[test]
+fn a_drop_cap_in_the_margin_round_trips() {
+    let body = r#"
+<w:p><w:pPr><w:framePr w:dropCap="margin" w:lines="3" w:hSpace="180" w:wrap="around" w:vAnchor="text" w:hAnchor="page"/><w:rPr><w:sz w:val="120"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="120"/></w:rPr><w:t>O</w:t></w:r></w:p>
+<w:p><w:r><w:t>nce upon a time</w:t></w:r></w:p>
+<w:p><w:pPr><w:framePr w:dropCap="drop" w:lines="2" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/></w:pPr><w:r><w:t>T</w:t></w:r></w:p>
+<w:p><w:r><w:t>here was</w:t></w:r></w:p>"#;
+    let d = read_body(body);
+    let caps = |d: &Document| paras(d).iter().map(|p| (p.text.clone(), p.props.drop_cap, p.props.drop_cap_in_margin)).collect::<Vec<_>>();
+    assert_eq!(caps(&d), [("Once upon a time".to_string(), Some(3), Some(true)), ("There was".to_string(), Some(2), None)]);
+    // The paragraph's mark is the text's, not one of the letter's size.
+    assert_eq!(paras(&d)[0].mark.size, None);
+    let written = kition_doc_docx::write(&d).unwrap();
+    assert_eq!(caps(&kition_doc_docx::read(&written).unwrap()), caps(&d));
+}
+
+#[test]
 fn table_cell_spacing_round_trips() {
     let body = r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblCellSpacing w:w="312" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>"#;
     let d = read_body(body);

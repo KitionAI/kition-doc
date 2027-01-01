@@ -1,0 +1,42 @@
+format: 1
+id: regressions/issue-note-numbering
+feature: doc.references.notes-toc
+intent: >-
+  Footnote and endnote numbers start with the number a .docx gives (w:numStart) and start over on
+  each page or in each section (w:numRestart) as its settings say, or a section for its own notes.
+  The reference and its note have one number, the same in every layout, also where the number's width
+  moves the reference to another page.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_note_numbers.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: footnotes_start_over_on_each_page
+  - cargo-test:
+      package: kition-doc-layout
+      filter: footnotes_start_with_the_number_they_are_given
+  - cargo-test:
+      package: kition-doc-layout
+      filter: notes_start_over_in_each_section
+  - cargo-test:
+      package: kition-doc-layout
+      filter: endnotes_start_where_they_are_told
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_note_referred_to_twice_has_one_number
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_footnote_whose_number_moves_its_line_has_one_number
+  - cargo-test:
+      package: kition-doc-docx
+      filter: where_notes_start_counting_is_read_and_written
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

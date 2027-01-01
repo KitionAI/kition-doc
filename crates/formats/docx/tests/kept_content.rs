@@ -433,6 +433,58 @@ fn note_options_stay_in_the_settings_and_the_sections() {
 }
 
 #[test]
+fn an_equation_has_the_marks_its_text_and_structures_have() {
+    use kition_doc_doc::Color;
+    use kition_doc_doc::props::{CharProps, Highlight, Rgb, Underline};
+    let marks = r#"<w:strike/><w:color w:val="C00000"/><w:highlight w:val="yellow"/><w:u w:val="single"/>"#;
+    let equation = |text: &str, more: &str, control: &str| {
+        format!(
+            r#"<w:p><m:oMath><m:d><m:dPr><m:ctrlPr><w:rPr>{control}</w:rPr></m:ctrlPr></m:dPr><m:e><m:r><w:rPr>{text}</w:rPr><m:t>x</m:t></m:r></m:e></m:d><m:r><w:rPr>{more}</w:rPr><m:t>+1</m:t></m:r></m:oMath></w:p>"#
+        )
+    };
+    let blue = r#"<w:color w:val="0000C0"/>"#;
+    let (doc, xml) = body(&[equation(marks, marks, marks), equation(marks, blue, blue), equation("", "", "")].concat());
+    let props: Vec<CharProps> =
+        doc.body.iter().filter_map(|b| if let Block::Para(p) = &**b { p.run_ranges().next().map(|(_, c)| (*c).clone()) } else { None }).collect();
+    let [all, brackets, none] = &props[..] else { panic!("{props:?}") };
+    assert_eq!(all.color, Some(Color::from(Rgb(0xC0, 0, 0))));
+    assert_eq!((all.underline, all.highlight, all.strike.single), (Some(Underline::Single), Some(Highlight::Yellow), Some(true)));
+    // The brackets' colour is the equation's; marks on some of its text are not.
+    assert_eq!(*brackets, CharProps { color: Some(Color::from(Rgb(0, 0, 0xC0))), ..Default::default() });
+    assert_eq!(*none, CharProps::default());
+    // The file says what it did.
+    assert_eq!(xml.matches(marks).count(), 4, "{xml}");
+}
+
+#[test]
+fn where_notes_start_counting_is_read_and_written() {
+    use kition_doc_doc::section::{LineNumberRestart, NoteNumbering};
+    let settings = format!(
+        r#"<?xml version="1.0"?><w:settings {NS}><w:footnotePr><w:pos w:val="beneathText"/><w:numFmt w:val="decimal"/><w:numStart w:val="4"/><w:numRestart w:val="eachPage"/></w:footnotePr><w:endnotePr><w:numRestart w:val="eachSect"/></w:endnotePr></w:settings>"#
+    );
+    let section = r#"<w:sectPr><w:footnotePr><w:pos w:val="beneathText"/><w:numRestart w:val="continuous"/></w:footnotePr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>"#;
+    let bytes = package(
+        &format!("<w:p><w:r><w:t>one</w:t></w:r></w:p>{section}"),
+        &[("rId1", "settings", "settings.xml", false)],
+        &[("word/settings.xml", settings.as_bytes())],
+    );
+    let (mut doc, _) = round_trip(&bytes);
+    assert_eq!(doc.settings.footnote_numbering, NoteNumbering { start: Some(4), restart: Some(LineNumberRestart::Page) });
+    assert_eq!(doc.settings.endnote_numbering, NoteNumbering { start: None, restart: Some(LineNumberRestart::Section) });
+    assert_eq!(doc.last_section.footnote_numbering, NoteNumbering { start: None, restart: Some(LineNumberRestart::Continuous) });
+    // Set otherwise, that is what the file says, beside what it kept.
+    doc.settings.footnote_numbering = NoteNumbering::default();
+    doc.last_section.footnote_numbering = NoteNumbering { start: Some(2), restart: None };
+    doc.last_section.endnote_numbering = NoteNumbering { start: None, restart: Some(LineNumberRestart::Section) };
+    let written = kition_doc_docx::write(&doc).unwrap();
+    has(&part(&written, "word/settings.xml"), r#"<w:footnotePr><w:pos w:val="beneathText"/><w:numFmt w:val="decimal"/></w:footnotePr>"#);
+    has(
+        &part(&written, "word/document.xml"),
+        r#"<w:footnotePr><w:pos w:val="beneathText"/><w:numStart w:val="2"/></w:footnotePr><w:endnotePr><w:numRestart w:val="eachSect"/></w:endnotePr><w:type "#,
+    );
+}
+
+#[test]
 fn embedded_fonts_stay_in_the_file() {
     let table = format!(
         r#"<?xml version="1.0"?><w:fonts {NS}><w:font w:name="House Serif"><w:charset w:val="00"/><w:family w:val="roman"/><w:pitch w:val="variable"/><w:embedRegular r:id="rId1" w:fontKey="{{11111111-2222-3333-4444-555555555555}}"/></w:font></w:fonts>"#

@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"value"?: bool}"#),
         CommandSpec::new("format.underline", "Underline", "Home › Font", underline)
             .key("Mod+U")
-            .params(r#"{"value"?: bool, "style"?: "single|words|double|thick|dotted|dashed|dotDash|dotDotDash|wavy|wavyDouble"}"#),
+            .params(r#"{"value"?: bool, "style"?: "single|words|double|thick|dotted|dottedThick|dashed|dashedThick|longDashed|longDashedThick|dotDash|dotDashThick|dotDotDash|dotDotDashThick|wavy|wavyThick|wavyDouble"}"#),
         CommandSpec::new("format.doubleUnderline", "Double Underline", "Home › Font › Underline", |s, _| {
             underline(s, &json!({"style": "double"}))
         })
@@ -401,6 +401,7 @@ fn color(s: &mut Session, v: &Value) -> CmdResult {
     apply(s, &|x| {
         x.color = Some(c.clone());
         x.color_kept = None;
+        x.drop_text_fill();
     })
 }
 

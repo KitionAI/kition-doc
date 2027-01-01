@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { close } from './close.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
@@ -32,6 +33,6 @@ try {
   assert.equal(await page.frameLocator('#kit').getByTestId('doc-unsaved').count(), 0, 'scrolling never edits the document')
   console.log(`PASS ${which}: scrolling stops at the document pages`)
 } finally {
-  await browser.close()
-  await server.close()
+  await close('browser', browser)
+  await close('server', server)
 }

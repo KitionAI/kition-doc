@@ -2,14 +2,17 @@
 //! quote, code…), list membership, alignment and formatted inline spans; tables of cells holding
 //! blocks. [`to_doc`] and [`from_doc`] convert between it and the full [`Document`].
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use kition_doc_doc::numbering::{AbstractNum, Level, ListKind, Num, levels_for};
+use kition_doc_doc::controls::{check_symbol, control_xml};
+use kition_doc_doc::numbering::{AbstractNum, Level, LevelSuffix, ListKind, Num, levels_for};
 use kition_doc_doc::para::{InlineObject, NoteKind, OBJ, PAGE_BREAK, Run};
 use kition_doc_doc::props::{Border, BorderStyle, Borders, CellProps, CharProps, NumRef, ParaProps, RowProps, Underline, VMerge, VertAlign};
 use kition_doc_doc::section::NumFormat;
 use kition_doc_doc::styles::{Style, StyleKind};
-use kition_doc_doc::{Align, Block, Blocks, Document, Paragraph, Rgb, Table, para_block};
+use kition_doc_doc::{Align, Block, Blocks, ContentControl, ControlKind, Document, Paragraph, PartKind, Rgb, Table, Wrapper, para_block};
+use kition_office_core::math::{Arg, Math, parse_linear, to_linear};
 
 /// Font used for code spans and code blocks.
 pub const MONO_FONT: &str = "Courier New";
@@ -17,6 +20,13 @@ pub const MONO_FONT: &str = "Courier New";
 pub const CODE_STYLE: &str = "Code";
 /// Nesting limit for tables in tables (hostile input).
 pub const MAX_DEPTH: usize = 8;
+/// How much further in a quote in a quote stands, points.
+const QUOTE_STEP: f32 = 36.0;
+/// Quotes in quotes that still move in.
+const MAX_QUOTES: u8 = 8;
+/// What the second and later copies of the notes of a text may take in all, bytes (hostile input: many
+/// references to one long note).
+const MAX_NOTE_COPIES: usize = 1 << 24;
 
 /// Character formatting the text formats can express.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -64,6 +74,15 @@ pub enum Inline {
         linear: String,
         display: bool,
     },
+    /// An equation with its structure, in a format that writes formulas ([`from_doc_marked`]).
+    Formula {
+        nodes: Arg,
+        display: bool,
+    },
+    /// The mark of a note, by its label in [`Flow::notes`]. With no such note it is the text `[^label]`.
+    Note(String, Fmt),
+    /// A check box, and whether it is checked.
+    Check(bool),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -91,6 +110,8 @@ pub struct ListInfo {
 pub struct Para {
     pub kind: Kind,
     pub list: Option<ListInfo>,
+    /// Of a quote: how many quotes more it stands in.
+    pub quoted: u8,
     pub align: Option<Align>,
     pub page_break: bool,
     pub inlines: Vec<Inline>,
@@ -113,12 +134,16 @@ impl Para {
         }
         self.inlines.push(Inline::Text(s.to_string(), f.clone()));
     }
-    /// The plain text (images and anchors left out; equations as their linear text).
+    /// The plain text (images and anchors left out; equations as their linear text, the mark of a note as
+    /// `[^label]`).
     pub fn text(&self) -> String {
         let mut s = String::new();
         for i in &self.inlines {
             match i {
                 Inline::Text(t, _) | Inline::Equation { linear: t, .. } => s.push_str(t),
+                Inline::Formula { nodes, .. } => s.push_str(&to_linear(nodes)),
+                Inline::Note(label, _) => s.push_str(&note_text(label)),
+                Inline::Check(checked) => s.push(check_symbol("", *checked)),
                 Inline::Image(_) | Inline::Anchor(_) | Inline::Figure(_) => {}
             }
         }
@@ -251,7 +276,15 @@ pub struct Meta {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Flow {
     pub blocks: Vec<FBlock>,
+    /// What the notes say, by their labels, in a format that has notes; in the others they stand below
+    /// the text.
+    pub notes: Vec<(String, Vec<FBlock>)>,
     pub meta: Meta,
+}
+
+/// The mark of the note `label` as text.
+pub fn note_text(label: &str) -> String {
+    format!("[^{label}]")
 }
 
 /// `inlines` with equations as their linear text (default formatting), for formats that have no
@@ -344,9 +377,66 @@ fn append(p: &mut Paragraph, text: &str, props: &CharProps, obj: Option<InlineOb
 
 struct Builder<'a> {
     doc: &'a mut Document,
+    notes: HashMap<&'a str, &'a [FBlock]>,
+    /// The notes that have a mark in the text already, and what further copies of them may still take.
+    marked: HashSet<&'a str>,
+    copies: usize,
+    /// A note is being written: it has no notes of its own.
+    in_note: bool,
+    /// Check boxes so far.
+    boxes: u32,
 }
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
+    /// The footnote `label`, and its mark for the text.
+    fn note(&mut self, label: &str) -> Option<InlineObject> {
+        let (label, blocks) = self.notes.get_key_value(label).map(|(label, blocks)| (*label, *blocks)).filter(|_| !self.in_note)?;
+        if !self.marked.insert(label) {
+            // Every mark has a footnote of its own.
+            self.copies = self.copies.checked_sub(weight(blocks))?;
+        }
+        self.in_note = true;
+        let mut said = self.blocks(blocks, 0);
+        self.in_note = false;
+        for block in &mut said {
+            if let Block::Para(p) = Arc::make_mut(block)
+                && p.props.style.is_none()
+            {
+                p.props.style = Some("FootnoteText".into());
+            }
+        }
+        let id = self.doc.add_part(PartKind::Footnote, Vec::new());
+        let mark = InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: String::new() };
+        let mut first = Paragraph::new();
+        append(&mut first, "", &mark_props(), Some(mark.clone()));
+        append(&mut first, " ", &CharProps::default(), None);
+        match said.first_mut().map(Arc::make_mut) {
+            Some(Block::Para(p)) if p.props.numbering.is_none() => {
+                p.text.insert_str(0, &first.text);
+                p.runs.splice(0..0, first.runs).for_each(drop);
+                p.objects.splice(0..0, first.objects).for_each(drop);
+                p.normalize();
+                p.touch();
+            }
+            _ => {
+                first.props.style = Some("FootnoteText".into());
+                said.insert(0, para_block(first));
+            }
+        }
+        if let Some(part) = self.doc.parts.get_mut(&id) {
+            part.blocks = said;
+        }
+        Some(mark)
+    }
+
+    /// The properties of a check box's sign: the control around it.
+    fn check_box(&mut self, checked: bool) -> CharProps {
+        self.boxes += 1;
+        let control = ContentControl { kind: ControlKind::Checkbox, checked, ..Default::default() };
+        let xml = control_xml(control.kind, self.boxes);
+        CharProps { sdt: vec![Wrapper { id: self.boxes, xml, content_control: Some(Box::new(control)) }], ..Default::default() }
+    }
+
     fn para(&mut self, p: &Para, list_num: Option<u32>) -> Paragraph {
         let mut out = Paragraph::new();
         let style = match p.kind {
@@ -369,6 +459,10 @@ impl Builder<'_> {
         out.props.align = p.align;
         if p.page_break {
             out.props.page_break_before = Some(true);
+        }
+        if p.kind == Kind::Quote && p.quoted > 0 && p.list.is_none() {
+            let own = self.doc.styles.resolve_para(&out.props).indent_left;
+            out.props.indent_left = Some(own + QUOTE_STEP * f32::from(p.quoted.min(MAX_QUOTES)));
         }
         // Inlines are appended in order, so build the runs directly: inserting each one through
         // `Paragraph::insert_text` rescans every earlier run and is quadratic in their number.
@@ -413,6 +507,19 @@ impl Builder<'_> {
                         append(&mut out, "", &CharProps::default(), Some(obj));
                     }
                 }
+                Inline::Formula { nodes, display } => {
+                    let math = Math { nodes: nodes.clone(), ..Default::default() };
+                    let obj = InlineObject::Equation { linear: to_linear(nodes), display: *display, math, uid: 0 };
+                    append(&mut out, "", &CharProps::default(), Some(obj));
+                }
+                Inline::Note(label, f) => match self.note(label) {
+                    Some(mark) => append(&mut out, "", &mark_props(), Some(mark)),
+                    None => append(&mut out, &note_text(label), &char_props(f), None),
+                },
+                Inline::Check(checked) => {
+                    let props = self.check_box(*checked);
+                    append(&mut out, &check_symbol("", *checked).to_string(), &props, None);
+                }
             }
         }
         out.normalize();
@@ -420,25 +527,38 @@ impl Builder<'_> {
         out
     }
 
-    /// A new list instance whose levels follow the kinds used in `group` (first use per level).
-    fn new_list(&mut self, group: &[ListInfo]) -> u32 {
+    /// A new list instance whose levels follow the kinds used in `group` (first use per level). `group`
+    /// also has whether an item starts with a check box: a level with such items only has no bullets.
+    fn new_list(&mut self, group: &[(ListInfo, bool)]) -> u32 {
         let num_levels = levels_for(ListKind::Numbered);
         let bul_levels = levels_for(ListKind::Bullet);
         let mut kinds: [Option<bool>; 9] = [None; 9];
-        for li in group {
-            if let Some(k) = kinds.get_mut(li.level.min(8) as usize)
+        let mut boxes: [Option<bool>; 9] = [None; 9];
+        for (li, has_box) in group {
+            let at = li.level.min(8) as usize;
+            if let Some(k) = kinds.get_mut(at)
                 && k.is_none()
             {
                 *k = Some(li.ordered);
             }
+            if let Some(only) = boxes.get_mut(at) {
+                *only = Some(only.unwrap_or(true) && *has_box && !li.ordered);
+            }
         }
         // Levels nobody used follow the first level's kind.
-        let first = group.first().map(|l| l.ordered).unwrap_or(false);
+        let first = group.first().map(|(l, _)| l.ordered).unwrap_or(false);
         let levels: Vec<Level> = (0..9)
             .map(|i| {
                 let ordered = kinds.get(i).copied().flatten().unwrap_or(first);
                 let src = if ordered { &num_levels } else { &bul_levels };
-                src.get(i).cloned().unwrap_or_default()
+                let mut level = src.get(i).cloned().unwrap_or_default();
+                if boxes.get(i).copied().flatten() == Some(true) {
+                    // The check box stands in the place of the bullet.
+                    level.format = NumFormat::None;
+                    level.text.clear();
+                    level.suffix = LevelSuffix::Nothing;
+                }
+                level
             })
             .collect();
         let numbering = &mut self.doc.numbering;
@@ -458,7 +578,7 @@ impl Builder<'_> {
                     // A run of consecutive list paragraphs is one list, until a top-level item of
                     // the other kind (bulleted or numbered) starts a new one.
                     let mut j = i;
-                    let mut group: Vec<ListInfo> = Vec::new();
+                    let mut group: Vec<(ListInfo, bool)> = Vec::new();
                     let mut top: Option<bool> = None;
                     while let Some(FBlock::Para(q)) = blocks.get(j) {
                         let Some(li) = q.list else { break };
@@ -468,7 +588,7 @@ impl Builder<'_> {
                             }
                             top = Some(li.ordered);
                         }
-                        group.push(li);
+                        group.push((li, matches!(q.inlines.first(), Some(Inline::Check(_)))));
                         j += 1;
                     }
                     let num = self.new_list(&group);
@@ -548,6 +668,25 @@ impl Builder<'_> {
     }
 }
 
+/// How the mark of a footnote looks.
+fn mark_props() -> CharProps {
+    CharProps { style: Some("FootnoteReference".into()), ..Default::default() }
+}
+
+/// About how many bytes a copy of `blocks` takes.
+fn weight(blocks: &[FBlock]) -> usize {
+    let inline = |i: &Inline| match i {
+        Inline::Text(text, _) => 64 + text.len(),
+        Inline::Image(img) => 1024 + img.data.len(),
+        _ => 1024,
+    };
+    let block = |b: &FBlock| match b {
+        FBlock::Para(p) => 1024 + p.inlines.iter().map(inline).sum::<usize>(),
+        FBlock::Table(t) => 1024 + t.rows.iter().flatten().map(|c| 1024 + weight(&c.blocks)).sum::<usize>(),
+    };
+    blocks.iter().map(block).sum()
+}
+
 fn finite_or(v: f32, d: f32) -> f32 {
     if v.is_finite() { v } else { d }
 }
@@ -556,11 +695,13 @@ fn finite_or(v: f32, d: f32) -> f32 {
 pub fn to_doc(flow: &Flow) -> Document {
     let mut doc = Document::new();
     doc.numbering = Default::default();
-    let uses_code = uses_kind(&flow.blocks, Kind::Code, 0);
+    let uses_code = std::iter::once(&flow.blocks).chain(flow.notes.iter().map(|(_, note)| note)).any(|b| uses_kind(b, Kind::Code, 0));
     if uses_code {
         doc.styles.upsert(code_style());
     }
-    let body = Builder { doc: &mut doc }.blocks(&flow.blocks, 0);
+    let notes = flow.notes.iter().map(|(label, note)| (label.as_str(), note.as_slice())).collect();
+    let mut builder = Builder { doc: &mut doc, notes, marked: HashSet::new(), copies: MAX_NOTE_COPIES, in_note: false, boxes: 0 };
+    let body = builder.blocks(&flow.blocks, 0);
     doc.body = body;
     let m = &flow.meta;
     doc.properties.title = m.title.clone();
@@ -673,13 +814,23 @@ fn media_ext(key: &str, data: &[u8]) -> String {
     }
 }
 
+/// How a format has the marks of the notes.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Marks {
+    #[default]
+    Raised,
+    /// In brackets, in a format that can not raise them.
+    Bracketed,
+    /// It has notes of its own, which go by their labels; and formulas and check boxes.
+    Labels,
+}
+
 /// The footnotes and endnotes the text of a flow refers to.
 #[derive(Default)]
 struct Notes {
     /// In the order of their marks.
     marked: Vec<MarkedNote>,
-    /// Marks stand in brackets, in a format that can not raise them.
-    bracketed: bool,
+    marks: Marks,
     /// The note being written, and whether its own mark came in it.
     writing: Option<(u32, bool)>,
 }
@@ -705,26 +856,47 @@ impl Notes {
         }
         let number = self.marked.iter().filter(|note| note.kind == kind).count() as u32 + 1;
         let mark = match kind {
+            // The labels of the footnotes and the endnotes are one row of numbers.
+            _ if self.marks == Marks::Labels => (self.marked.len() + 1).to_string(),
             _ if !custom.is_empty() => custom.to_owned(),
             NoteKind::Footnote => doc.settings.footnote_format.format(number),
             NoteKind::Endnote => doc.settings.endnote_format.format(number),
         };
-        let mark = if self.bracketed { format!("[{mark}]") } else { mark };
+        let mark = if self.marks == Marks::Bracketed { format!("[{mark}]") } else { mark };
         self.marked.push(MarkedNote { id, kind, mark: mark.clone(), custom: custom.to_owned() });
         mark
     }
 
-    /// The notes as they stand below the text, after a line: the footnotes, then the endnotes.
-    fn below(mut self, doc: &Document) -> Vec<FBlock> {
-        let (mut footnotes, mut endnotes) = (Vec::new(), Vec::new());
+    /// The mark of the note `id` for the text; nothing for the one a note with a label has before its text.
+    fn inline(&mut self, doc: &Document, kind: NoteKind, id: u32, custom: &str, f: &Fmt) -> Option<Inline> {
+        let own = self.writing.is_some_and(|(writing, _)| writing == id);
+        let mark = self.mark(doc, kind, id, custom);
+        match self.marks {
+            Marks::Labels => (!own).then(|| Inline::Note(mark, Fmt::default())),
+            _ => Some(Inline::Text(mark, Fmt { sup: true, sub: false, ..f.clone() })),
+        }
+    }
+
+    /// The notes and what they say, in the order of their marks.
+    fn all(&mut self, doc: &Document) -> Vec<(MarkedNote, Vec<FBlock>)> {
+        let mut all = Vec::new();
         let mut at = 0;
         // A note's own text may refer to another one, which then is one more here.
         while let Some(note) = self.marked.get(at).cloned() {
             if let Some(part) = doc.parts.get(&note.id) {
                 let said = self.said(doc, &note, &part.blocks);
-                if note.kind == NoteKind::Footnote { footnotes.extend(said) } else { endnotes.extend(said) }
+                all.push((note, said));
             }
             at += 1;
+        }
+        all
+    }
+
+    /// The notes as they stand below the text, after a line: the footnotes, then the endnotes.
+    fn below(mut self, doc: &Document) -> Vec<FBlock> {
+        let (mut footnotes, mut endnotes) = (Vec::new(), Vec::new());
+        for (note, said) in self.all(doc) {
+            if note.kind == NoteKind::Footnote { footnotes.extend(said) } else { endnotes.extend(said) }
         }
         footnotes.extend(endnotes);
         if !footnotes.is_empty() {
@@ -748,7 +920,19 @@ impl Notes {
             let after = text.trim_start().strip_prefix(&note.custom);
             runs.take(1).any(|run| run == note.custom) || after.is_some_and(|after| !(word(note.custom.chars().last()) && word(after.chars().next())))
         };
-        if !has_mark && (note.custom.is_empty() || !written()) {
+        if self.marks == Marks::Labels {
+            // Its label stands before it, so its mark does not.
+            let by_hand = !has_mark && !note.custom.is_empty() && written();
+            if let Some(FBlock::Para(first)) = said.first_mut() {
+                if by_hand
+                    && let Some(Inline::Text(text, _)) = first.inlines.iter_mut().find(|i| matches!(i, Inline::Text(..)))
+                    && let Some(after) = text.trim_start().strip_prefix(&note.custom)
+                {
+                    *text = after.to_owned();
+                }
+                first.trim();
+            }
+        } else if !has_mark && (note.custom.is_empty() || !written()) {
             let mut marked = Para::default();
             marked.push_text(&note.mark, &Fmt { sup: true, ..Default::default() });
             marked.push_text(" ", &Fmt::default());
@@ -761,24 +945,42 @@ impl Notes {
     }
 }
 
+/// The check box the text of a run is the sign of: its control's id, and whether it is checked.
+fn check_box(props: &CharProps) -> Option<(u32, bool)> {
+    let controls = props.sdt.iter().filter_map(|w| Some((w.id, w.content_control.as_deref()?)));
+    controls.filter(|(_, control)| control.kind == ControlKind::Checkbox).map(|(id, control)| (id, control.checked)).next_back()
+}
+
 /// A document paragraph as flow paragraphs: a page break character inside the text ends the
 /// paragraph, and the text after it starts a new one that carries `page_break`.
 fn flow_paras(doc: &Document, p: &Paragraph, notes: &mut Notes) -> Vec<Para> {
     let (kind, list) = para_kind(doc, p);
     let mut done: Vec<Para> = Vec::new();
-    let mut out = Para { kind, list, align: p.props.align, page_break: p.props.page_break_before.unwrap_or(false), inlines: Vec::new() };
+    let quoted = if kind == Kind::Quote && list.is_none() { quoted(doc, p) } else { 0 };
+    let mut out = Para { kind, list, quoted, align: p.props.align, page_break: p.props.page_break_before.unwrap_or(false), inlines: Vec::new() };
     let in_code = kind == Kind::Code;
+    let mut last_box = None;
     let mut k = 0usize;
     for (range, props) in p.run_ranges() {
         let Some(text) = p.text.get(range.clone()) else { continue };
         let hidden = props.hidden.unwrap_or(false) || props.del.is_some();
+        if notes.marks == Marks::Labels
+            && let Some((id, checked)) = check_box(props)
+        {
+            k += text.matches(OBJ).count();
+            if !hidden && last_box != Some(id) {
+                out.inlines.push(Inline::Check(checked));
+                last_box = Some(id);
+            }
+            continue;
+        }
         let f = fmt_of(doc, props, in_code);
         let mut buf = String::new();
         for c in text.chars() {
             if c == PAGE_BREAK {
                 if !hidden {
                     out.push_text(&std::mem::take(&mut buf), &f);
-                    let next = Para { kind, list: None, align: p.props.align, page_break: true, inlines: Vec::new() };
+                    let next = Para { kind, list: None, quoted, align: p.props.align, page_break: true, inlines: Vec::new() };
                     let prev = std::mem::replace(&mut out, next);
                     if prev.inlines.is_empty() {
                         out.page_break |= prev.page_break;
@@ -825,8 +1027,13 @@ fn flow_paras(doc: &Document, p: &Paragraph, notes: &mut Notes) -> Vec<Para> {
                     }
                     // The linear format is the shared form; an equation known only by its
                     // structure gets it from there.
-                    let linear = if linear.is_empty() { kition_office_core::math::to_linear(&math.nodes) } else { linear.clone() };
-                    out.inlines.push(Inline::Equation { linear, display: *display });
+                    let linear = if linear.is_empty() { to_linear(&math.nodes) } else { linear.clone() };
+                    out.inlines.push(if notes.marks == Marks::Labels {
+                        let nodes = if math.nodes.is_empty() || math.linear { parse_linear(&linear) } else { math.nodes.clone() };
+                        Inline::Formula { nodes, display: *display }
+                    } else {
+                        Inline::Equation { linear, display: *display }
+                    });
                 }
                 Some(InlineObject::BookmarkStart { name }) if name != "_GoBack" => {
                     if !buf.is_empty() {
@@ -838,7 +1045,11 @@ fn flow_paras(doc: &Document, p: &Paragraph, notes: &mut Notes) -> Vec<Para> {
                     if !buf.is_empty() {
                         out.push_text(&std::mem::take(&mut buf), &f);
                     }
-                    out.push_text(&notes.mark(doc, *kind, *id, custom), &Fmt { sup: true, sub: false, ..f.clone() });
+                    match notes.inline(doc, *kind, *id, custom, &f) {
+                        Some(Inline::Text(mark, f)) => out.push_text(&mark, &f),
+                        Some(mark) => out.inlines.push(mark),
+                        None => {}
+                    }
                 }
                 Some(o) => buf.push_str(o.plain_text()),
                 None => {}
@@ -850,6 +1061,16 @@ fn flow_paras(doc: &Document, p: &Paragraph, notes: &mut Notes) -> Vec<Para> {
     }
     done.push(out);
     done
+}
+
+/// How many quotes more than its style says the quote `p` stands in, from its left indent.
+fn quoted(doc: &Document, p: &Paragraph) -> u8 {
+    if p.props.indent_left.is_none() {
+        return 0;
+    }
+    let own = ParaProps { style: p.props.style.clone(), ..Default::default() };
+    let more = (doc.styles.resolve_para(&p.props).indent_left - doc.styles.resolve_para(&own).indent_left) / QUOTE_STEP;
+    (1..=MAX_QUOTES).find(|n| (more - f32::from(*n)).abs() < 0.05).unwrap_or(0)
 }
 
 fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, notes: &mut Notes) -> Vec<FBlock> {
@@ -908,15 +1129,27 @@ pub fn from_doc(doc: &Document) -> Flow {
 
 /// [`from_doc`] for a format without raised text: the marks of the notes stand in brackets.
 pub fn from_doc_unraised(doc: &Document) -> Flow {
-    flow_of(doc, Notes { bracketed: true, ..Default::default() })
+    flow_of(doc, Notes { marks: Marks::Bracketed, ..Default::default() })
+}
+
+/// [`from_doc`] for a format that has notes, formulas and check boxes of its own: [`Flow::notes`],
+/// [`Inline::Formula`] and [`Inline::Check`].
+pub fn from_doc_marked(doc: &Document) -> Flow {
+    flow_of(doc, Notes { marks: Marks::Labels, ..Default::default() })
 }
 
 fn flow_of(doc: &Document, mut notes: Notes) -> Flow {
     let c = &doc.properties;
     let mut blocks = flow_blocks(doc, &doc.body, 0, &mut notes);
-    blocks.extend(notes.below(doc));
+    let mut labelled = Vec::new();
+    if notes.marks == Marks::Labels {
+        labelled.extend(notes.all(doc).into_iter().map(|(note, said)| (note.mark, said)));
+    } else {
+        blocks.extend(notes.below(doc));
+    }
     Flow {
         blocks,
+        notes: labelled,
         meta: Meta {
             title: c.title.clone(),
             author: c.author.clone(),

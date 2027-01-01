@@ -20,7 +20,7 @@ features:
     status: partial
     paths: [crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/formats/docx/tests/fixtures.rs, crates/engine/layout/src/display.rs, crates/engine/layout/src/lib.rs]
     gap: Only plain stretched text paths are drawn (no VML text path shapes other than the plain one), the fill's opacity is shown over a white page, and picture watermarks' washout is not applied.
-    cases: [regressions/issue-vml-art-text, regressions/issue-art-text-turn]
+    cases: [regressions/issue-vml-art-text, regressions/issue-art-text-turn, regressions/issue-watermark-in-pdf]
     since: "2026-11-17"
   - id: doc.layout.section-pages
     title: Section and page breaks start their pages - no blank page for an empty section mark, no empty line after a paragraph-ending page break, and blank even or odd filler pages without headers or footers
@@ -55,17 +55,17 @@ features:
     priority: P1
     status: partial
     paths: [crates/engine/layout/src/para.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/props.rs, crates/engine/doc/src/props.rs]
-    gap: A drop cap with no room beside it (the text should then start below it) still squeezes the text into a narrow column; margin drop caps hang like dropped ones.
-    cases: [regressions/issue-drop-cap-size-space]
+    gap: The editor's Drop Cap drops into the text only; one in the margin comes from a .docx.
+    cases: [regressions/issue-drop-cap-size-space, regressions/issue-drop-cap-place]
     since: "2026-11-17"
   - id: doc.layout.text-outline
-    title: Text with a visible outline (w14 text effects) is drawn as outlined letters, and text with a blurred shadow, glow or reflection as ink
+    title: Text effects (w14) are drawn, an outline, a solid, gradient or empty fill, a shadow, a glow and a reflection; letters with an outline or a blurred effect are ink, the others stay text
     dimension: [fidelity]
     priority: P1
     status: partial
-    paths: [crates/formats/docx/src/read/props.rs, crates/engine/doc/src/props.rs, crates/engine/layout/src/display.rs]
-    gap: Colour modifiers in text effects (lumMod, tint, shade) and gradients beyond their first stop are not applied, and the shadow, glow, reflection and 3-D effects themselves are not drawn (their letters are only drawn as ink).
-    cases: [regressions/issue-text-outline-read, regressions/issue-text-outline-draw, regressions/issue-text-outline-warp, regressions/issue-text-blur-read, regressions/issue-text-blur-draw]
+    paths: [crates/engine/doc/src/text_look.rs, crates/formats/docx/src/read/props.rs, crates/engine/doc/src/props.rs, crates/engine/layout/src/letters.rs, crates/engine/layout/src/display.rs]
+    gap: 3-D effects, dashed outlines and an outline with a gradient (drawn in its first colour) are not drawn. Art text bent to a shape has no shadow, glow or reflection, and vertical text with upright letters neither these nor a gradient. The blur of a reflection is not drawn. No command sets the effects.
+    cases: [regressions/issue-text-outline-read, regressions/issue-text-outline-draw, regressions/issue-text-outline-warp, regressions/issue-text-blur-read, regressions/issue-text-blur-draw, regressions/issue-text-gradient-and-no-fill, regressions/issue-text-shadow-glow-reflection, regressions/issue-text-outline-in-kdoc, regressions/issue-text-shadow-without-a-size, regressions/issue-text-shadow-blur-spreads]
     since: "2026-11-17"
   - id: doc.drawing.picture-adjust
     title: Pictures are drawn with their colour adjustments (brightness, contrast, washout, grey scale, black and white, opacity)
@@ -105,13 +105,13 @@ features:
     cases: [regressions/issue-vml-stroke]
     since: "2026-11-17"
   - id: doc.layout.table-cell-spacing
-    title: Spacing between table cells takes room above every row and below the last
+    title: Spacing between table cells sets every cell apart as a box of its own inside the table's border
     dimension: [fidelity, conversion]
     priority: P1
     status: partial
     paths: [crates/engine/layout/src/table.rs, crates/engine/doc/src/props.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/write/props.rs]
-    gap: Only the vertical room is laid out; cells aren't inset across the row, row-level spacing (w:trPr/w:tblCellSpacing) is ignored, and the cells' separate borders are drawn as shared lines.
-    cases: [regressions/issue-table-cell-spacing]
+    gap: Row-level spacing (w:trPr/w:tblCellSpacing) is ignored, and where a table goes on on another page its border is open there.
+    cases: [regressions/issue-table-cell-spacing, regressions/issue-table-cell-spacing-across]
     since: "2026-11-17"
   - id: doc.layout.turned-sections
     title: Sections whose text runs top to bottom or bottom to top lay their body out turned, East Asian letters upright
@@ -202,7 +202,7 @@ features:
     status: partial
     paths: [crates/engine/doc/src/para.rs, crates/engine/layout/src/eq_field.rs, crates/engine/layout/src/para.rs, crates/engine/layout/src/display.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/eq_fields.rs, crates/kdm/kdm-model/tests/eq_fields.rs]
     gap: Fractions, brackets, boxes, displacement, arrays, radicals and integrals are not yet compared with a reference; justified overstrike, Phonetic Guide alignments other than centred, line breaks between adjacent EQ fields, stacked superscripts and EQ fields nested in other fields remain incomplete.
-    cases: [regressions/issue-eq-field-code]
+    cases: [regressions/issue-eq-field-code, regressions/issue-enclosed-characters]
     since: "2026-11-17"
   - id: doc.layout.two-lines
     title: Combined text uses two editable sub-rows in one logical line
@@ -247,7 +247,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/para.rs, crates/engine/layout/src/display.rs, crates/engine/layout/src/tests_field_tabs.rs, crates/formats/docx/src/read/story.rs]
     gap: Hyperlink results are not clickable, general field-result word wrapping and mixed-direction field flows still require reference validation.
-    cases: [regressions/issue-field-result-tabs, regressions/issue-hyperlink-field-text, regressions/issue-tab-leader-fill, regressions/issue-dot-leader-step]
+    cases: [regressions/issue-field-result-tabs, regressions/issue-hyperlink-field-text, regressions/issue-tab-leader-fill, regressions/issue-dot-leader-step, regressions/issue-tab-leader-fonts]
     since: "2026-11-17"
   - id: doc.layout.formula-fields
     title: Formula fields compute again from the fields nested in their code, so a page number inside a formula shows each page's number
@@ -473,7 +473,7 @@ features:
     paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/collab.rs, crates/engine/engine/src/session.rs, crates/engine/engine/src/cmd/format.rs, crates/engine/engine/src/cmd/para.rs, crates/engine/engine/src/cmd/table.rs, web/src/dialogs/**, web/src/fontSizes.ts, web/src/App.tsx, web/src/keys.ts, web/src/ContextMenu.tsx, web/src/ReadModeBar.tsx, web/src/ribbon/**, web/src/strings.ts, web/tests/hand/dialogs.mjs, web/tests/hand/census.mjs]
     target: "WPS Office; Word"
     gap: "No Go To, Page Setup, Manage Styles, Borders and Shading, Tabs or Symbol window of its own: they open the command's generic parameters. Crop and Corrections have none either and are off the Picture Format tab; the command search still has them. The Chinese font list is a short one for now (and the layout picks East Asian faces by script, so the font chosen is kept for the file more than drawn); Chinese sizes are named in the Font dialog only (the ribbon's size box has points). Table Properties' cell margins are a second undo step. No ruler or gridlines: their buttons are off the ribbon. Open, Save As, Print, Options, New Window and Split say what the host does instead. Buttons on the References and Review tabs that have nothing to act on (no table of contents, no notes, no changes, no comments) say so or are grey; Ignore All, the proofing list, the thesaurus, the reviewing pane's list, the accessibility check and Researcher are not on the ribbon."
-    cases: [regressions/issue-show-marks, regressions/issue-font-dialog, regressions/issue-table-design-menus, regressions/issue-track-changes-state, regressions/issue-paragraph-dialog, regressions/issue-read-mode-reads-only, doc.editor.dialogs/alignment-pressed, doc.editor.dialogs/binding-agent-none, doc.editor.dialogs/binding-marks, doc.editor.dialogs/binding-requests, doc.editor.dialogs/binding-table-read, doc.editor.dialogs/census-home, doc.editor.dialogs/census-insert, doc.editor.dialogs/census-pictureformat, doc.editor.dialogs/census-review, doc.editor.dialogs/census-tabledesign, doc.editor.dialogs/chinese-labels, doc.editor.dialogs/font-chinese-size, doc.editor.dialogs/layout-indents, doc.editor.dialogs/link, doc.editor.dialogs/read-mode, doc.editor.dialogs/table-properties, doc.editor.dialogs/word-count]
+    cases: [regressions/issue-show-marks, regressions/issue-font-dialog, regressions/issue-table-design-menus, regressions/issue-track-changes-state, regressions/issue-paragraph-dialog, regressions/issue-read-mode-reads-only, doc.editor.dialogs/alignment-pressed, doc.editor.dialogs/binding-agent-none, doc.editor.dialogs/binding-marks, doc.editor.dialogs/binding-requests, doc.editor.dialogs/binding-table-read, doc.editor.dialogs/census-home, doc.editor.dialogs/census-insert, doc.editor.dialogs/census-pictureformat, doc.editor.dialogs/census-review, doc.editor.dialogs/census-tabledesign, doc.editor.dialogs/chinese-labels, doc.editor.dialogs/font-chinese-size, doc.editor.dialogs/layout-indents, doc.editor.dialogs/link, doc.editor.dialogs/read-mode, doc.editor.dialogs/table-properties, doc.editor.dialogs/word-count, regressions/issue-browser-that-does-not-close]
     since: "2026-11-28"
   - id: doc.editor.picture-by-hand
     title: "Pictures by hand: a click selects a picture with its frame, eight round handles (paper inside, a ring in the kit's colour) and a rotation handle on a stem above, never the text's selection tint; a handle takes a press within 7 screen pixels of its centre (the nearest wins, at any zoom); the pointer is a double arrow along a handle (turned with the picture), a turning arrow on the rotation handle and move over a picture; a corner keeps the ratio unless Shift is held, Cmd (or Alt) sizes about the centre, an edge changes one way, and a resized inline picture stays inline; an inline picture dragged shows a dashed bar where in the text it lands and lands there inline (one text.move), a floating one moves freely; the rotation handle turns it (one arrange.rotation); each gesture is one command and one undo step, Escape drops it; Layout Options beside the picture (and Picture Format's and Layout's Wrap Text) opens In Line with Text and the six wrappings, the current one checked; Size has the width, the height, the ratio lock and the angle; selecting a picture shows Picture Format and letting it go brings back the tab it came from, a double click shows it again; the person's Backspace after an inline picture selects it first and the next deletes it, and letters typed on a selected picture go before it"
@@ -599,6 +599,8 @@ features:
       - regressions/issue-nondrawable-font
       - regressions/issue-late-font-registration
       - regressions/issue-korean-text
+      - regressions/issue-emoji-and-arabic-fonts
+      - regressions/issue-signs-thai-and-devanagari-fonts
       - regressions/issue-watermark-fonts
       - regressions/issue-regional-cjk-fallback
       - regressions/issue-east-asian-font-hint
@@ -607,6 +609,7 @@ features:
       - regressions/issue-package-fonts
       - regressions/issue-text-before-its-fonts
       - regressions/issue-headless-package-fonts
+      - regressions/issue-radical-glyphs
     since: "2026-11-17"
   - id: doc.platform.file-parameters
     title: File parameters declare their actual read, write or create access
@@ -639,7 +642,7 @@ features:
     status: has
     paths: [bindings/wasm/src/acts.rs, bindings/wasm/src/context.rs, bindings/wasm/src/family.rs, bindings/wasm/src/place.rs, crates/engine/doc/src/lib.rs, crates/kdm/kdm-model/model/schema.json, bindings/headless/tests/concurrent_writes.rs]
     gap: Independent comparison retains conservative family holds. Comment reports include detached threads, and destructive writes must hold the content and metadata they discard. Private geometry facts are eager. Existing saved-file identity and convergence limitations remain documented in agent/guide.md.
-    cases: [regressions/issue-refusals-formats, regressions/issue-refusals-missing-range, regressions/issue-refusals-cell-path, regressions/issue-split-anchor, regressions/issue-shortened-endpoint, regressions/issue-outside-reread-identity, regressions/issue-saved-file-reread, regressions/issue-table-order, regressions/issue-inline-scope, regressions/issue-media-scope, regressions/issue-watermark-selection, regressions/issue-comment-save-identity, regressions/issue-search-split-style, regressions/issue-scan-metadata, regressions/issue-paragraph-replacement-inputs, regressions/issue-table-style-inputs, regressions/issue-picture-inputs, regressions/issue-paragraph-inspector, regressions/issue-unused-style-inputs, regressions/issue-list-off, regressions/issue-list-definition-inputs, regressions/issue-list-properties, regressions/issue-named-comments, regressions/issue-shape-frame-appearance, regressions/issue-table-properties, regressions/issue-absolute-characters, regressions/issue-section-inputs, regressions/issue-short-references, regressions/issue-paragraph-inputs, regressions/issue-design-inputs, regressions/issue-direct-character-style, regressions/issue-paragraph-text, regressions/issue-unused-selection, regressions/issue-reference-metadata, regressions/issue-stable-tool-ids, regressions/issue-object-params-are-guarded, regressions/issue-call-context-changes-nothing, regressions/issue-write-by-position, regressions/issue-independent-writer-rounds, regressions/issue-saved-file-reads-back, regressions/issue-paragraph-id-follows-text, regressions/issue-what-a-write-holds, regressions/issue-guard-matrix, regressions/issue-independent-reading-declarations, regressions/issue-independent-reading-classes, regressions/issue-autoformat-reads, regressions/issue-block-kind, regressions/issue-call-selection, regressions/issue-column-reading, regressions/issue-comment-anchors, regressions/issue-comment-ids, regressions/issue-compare-body, regressions/issue-drawing-anchor, regressions/issue-drawing-destination, regressions/issue-drawing-id-scan, regressions/issue-drawing-paths, regressions/issue-drawing-readings, regressions/issue-empty-readings, regressions/issue-equation-number, regressions/issue-group-anchors, regressions/issue-ink-geometry, regressions/issue-layout-frame, regressions/issue-layout-reading, regressions/issue-list-containers, regressions/issue-list-neighbours, regressions/issue-merge-source, regressions/issue-next-style, regressions/issue-part-ids, regressions/issue-paste-delimiters, regressions/issue-paste-id-scan, regressions/issue-picture-number, regressions/issue-reject-equation, regressions/issue-section-breaks, regressions/issue-sort-reads, regressions/issue-split-join-reads, regressions/issue-story-scans, regressions/issue-table-point, regressions/issue-table-points, regressions/issue-clipboard, regressions/issue-agent-clipboard, regressions/issue-agent-own-clipboard, regressions/issue-comment-format, regressions/issue-discarded-table, regressions/issue-inspector-report, regressions/issue-deleted-comment, regressions/issue-recursive-headers, regressions/issue-drawing-frame, regressions/issue-connector, regressions/issue-move-layout, regressions/issue-compare-discarded-table, regressions/issue-declaration-comparison, regressions/issue-cells-two-tables, regressions/issue-paragraph-id, regressions/issue-pure-commands, regressions/issue-replace-anchors, regressions/issue-section-in-header, regressions/issue-merged-paragraph-deleted, regressions/issue-spacing-and-replace-all-inputs]
+    cases: [regressions/issue-refusals-formats, regressions/issue-refusals-missing-range, regressions/issue-refusals-cell-path, regressions/issue-split-anchor, regressions/issue-shortened-endpoint, regressions/issue-outside-reread-identity, regressions/issue-saved-file-reread, regressions/issue-table-order, regressions/issue-inline-scope, regressions/issue-media-scope, regressions/issue-watermark-selection, regressions/issue-comment-save-identity, regressions/issue-search-split-style, regressions/issue-scan-metadata, regressions/issue-paragraph-replacement-inputs, regressions/issue-table-style-inputs, regressions/issue-picture-inputs, regressions/issue-paragraph-inspector, regressions/issue-unused-style-inputs, regressions/issue-list-off, regressions/issue-list-definition-inputs, regressions/issue-list-properties, regressions/issue-named-comments, regressions/issue-shape-frame-appearance, regressions/issue-table-properties, regressions/issue-absolute-characters, regressions/issue-section-inputs, regressions/issue-short-references, regressions/issue-paragraph-inputs, regressions/issue-design-inputs, regressions/issue-direct-character-style, regressions/issue-paragraph-text, regressions/issue-unused-selection, regressions/issue-reference-metadata, regressions/issue-stable-tool-ids, regressions/issue-object-params-are-guarded, regressions/issue-call-context-changes-nothing, regressions/issue-write-by-position, regressions/issue-independent-writer-rounds, regressions/issue-saved-file-reads-back, regressions/issue-paragraph-id-follows-text, regressions/issue-what-a-write-holds, regressions/issue-guard-matrix, regressions/issue-independent-reading-declarations, regressions/issue-independent-reading-classes, regressions/issue-autoformat-reads, regressions/issue-block-kind, regressions/issue-call-selection, regressions/issue-column-reading, regressions/issue-comment-anchors, regressions/issue-comment-ids, regressions/issue-compare-body, regressions/issue-drawing-anchor, regressions/issue-drawing-destination, regressions/issue-drawing-id-scan, regressions/issue-drawing-paths, regressions/issue-drawing-readings, regressions/issue-empty-readings, regressions/issue-equation-number, regressions/issue-group-anchors, regressions/issue-ink-geometry, regressions/issue-layout-frame, regressions/issue-layout-reading, regressions/issue-list-containers, regressions/issue-list-neighbours, regressions/issue-merge-source, regressions/issue-next-style, regressions/issue-part-ids, regressions/issue-paste-delimiters, regressions/issue-paste-id-scan, regressions/issue-picture-number, regressions/issue-reject-equation, regressions/issue-section-breaks, regressions/issue-sort-reads, regressions/issue-split-join-reads, regressions/issue-story-scans, regressions/issue-table-point, regressions/issue-table-points, regressions/issue-clipboard, regressions/issue-agent-clipboard, regressions/issue-agent-own-clipboard, regressions/issue-comment-format, regressions/issue-discarded-table, regressions/issue-inspector-report, regressions/issue-deleted-comment, regressions/issue-recursive-headers, regressions/issue-drawing-frame, regressions/issue-connector, regressions/issue-move-layout, regressions/issue-compare-discarded-table, regressions/issue-declaration-comparison, regressions/issue-cells-two-tables, regressions/issue-paragraph-id, regressions/issue-pure-commands, regressions/issue-replace-anchors, regressions/issue-section-in-header, regressions/issue-merged-paragraph-deleted, regressions/issue-spacing-and-replace-all-inputs, regressions/issue-agent-pastes-given-rtf]
     since: "2026-11-17"
   - id: doc.security.workspace
     title: The kit reads and writes only its workspace's files, through its host, and starts no program
@@ -702,7 +705,7 @@ features:
     status: has
     commands: [format.state, list.get, style.inspect, view.state, equation.get, file.inspect, file.text, file.paragraph, file.selection, file.layout, drawing.describe, ink.state, readAloud.status]
     requirements: [AX13]
-    cases: [doc.agent.observe/title-line, regressions/issue-summary-is-a-size, doc.agent.observe/whole-template]
+    cases: [doc.agent.observe/title-line, regressions/issue-summary-is-a-size, doc.agent.observe/whole-template, regressions/issue-listed-objects-have-ids]
     since: "2026-11-17"
   - id: doc.agent.act
     title: An agent formats words inside a paragraph
@@ -780,10 +783,10 @@ features:
     priority: P1
     status: partial
     commands: [file.new, file.open, file.save, file.saveAs, file.close, file.versions, file.recover, file.autosave]
-    paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/tests/source_date_epoch.rs]
+    paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/tests/source_date_epoch.rs, crates/formats/formats/src/markdown.rs, crates/formats/formats/src/formula.rs]
     target: "Word"
-    gap: DOCX round trips are tested at the format level (crates/formats/docx/tests); no case reopens a whole document through the commands.
-    cases: [regressions/issue-1, regressions/issue-save-unchanged-same-bytes, regressions/issue-text-encodings, regressions/issue-text-told-by-few-characters, regressions/issue-opening-notes-follow-the-file]
+    gap: DOCX round trips are tested at the format level (crates/formats/docx/tests); no case reopens a whole document through the commands. In a Markdown file an array, a numbered formula (\tag) and a formula with a command the shared converter does not know stay as their source; a footnote with several marks becomes one footnote for each, and its label becomes a number.
+    cases: [regressions/issue-1, regressions/issue-save-unchanged-same-bytes, regressions/issue-text-encodings, regressions/issue-text-told-by-few-characters, regressions/issue-opening-notes-follow-the-file, regressions/issue-markdown-formulas, regressions/issue-markdown-footnotes, regressions/issue-markdown-task-lists, regressions/issue-markdown-nested-quotes, regressions/issue-markdown-bar-in-code, regressions/issue-second-file-says-what-was-not-read]
     since: "2026-11-17"
   - id: doc.file.kdoc
     title: "The .kdoc file, Kition Doc's own format: a ZIP of mimetype, meta.json (docId) and content.json (the KDM content), pictures as asset references, for an explicit choice and Kition One (new documents are .docx); Save as Kition Document beside a .docx and Export › Word Document beside a .kdoc"
@@ -801,7 +804,7 @@ features:
     status: has
     paths: [crates/formats/docx/src/doc_id.rs, bindings/headless/src/lib.rs, crates/formats/docx/src/read/embed.rs, crates/formats/docx/src/write/embed.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/doc/src/props.rs, crates/kdm/kdm-model/src/refs.rs, crates/formats/docx/src/control.rs, crates/formats/docx/src/doc_field.rs, crates/engine/engine/src/opened.rs, crates/formats/docx/src/over.rs, crates/formats/docx/src/names.rs, crates/formats/docx/src/grammar.rs, bindings/wasm/tests/unchanged_parts.rs]
     gap: Content controls are read into the model (name, label, kind, lock, placeholder, list items, date and date format, check box state) and written back, and are the document's form fields (doc.forms.fields); a wrapper is kept around the paragraphs, tables, table rows and runs it held, not around table cells; the parts headers and footers relate to without a writer of their own are not kept. Smart tags and text direction elements around runs, a paragraph's frame other than a drop cap's, mirrored indents and text direction, a table's right-to-left order, a section's printer settings, fields nested in a field's result, and drawings whose elements are of a namespace Kition Doc does not know are not kept yet; content of another file (`w:altChunk`) is kept but not shown. A chart's members that the drawing description does not name (an axis's format, a title's or legend's format, the chart and plot areas, data points and their formats, label formats, whether a stacked line or area is stacked to 100%, further trendlines and error bars) are read, stored, shown and kept in the file while the chart is not edited, but a change to one of them made in Kition is not written to the .docx, because the chart part is written by patching the part as read for the described members only; a writer of the whole chart part from the stored chart is planned after launch.
-    cases: [regressions/issue-space-mark-on-every-text, regressions/issue-indent-in-characters-comes-back, doc.file.docx/keeps-unknown-parts, doc.file.docx/unchanged-content, doc.file.docx/doc-id, doc.file.docx/new-document, doc.file.docx/content-controls, regressions/issue-missing-picture-saved, doc.file.docx/template-fields, regressions/issue-drawing-outside-a-run, regressions/issue-docx-keeps-what-it-says, regressions/issue-docx-unreadable-part, regressions/issue-docx-damaged-part-opens, regressions/issue-bound-controls, regressions/issue-drop-cap-parted, regressions/issue-drop-cap-edit-body, regressions/issue-drop-cap-new-file, regressions/issue-field-result-limit, regressions/issue-docx-content-limits, regressions/issue-large-drawing-group, regressions/issue-row-in-many-elements, regressions/issue-text-box-in-deep-tables, regressions/issue-deep-tables-small-stack, regressions/issue-nesting-left-out-is-said, regressions/issue-rectangle-with-words-stays-a-shape]
+    cases: [regressions/issue-space-mark-on-every-text, regressions/issue-indent-in-characters-comes-back, doc.file.docx/keeps-unknown-parts, doc.file.docx/unchanged-content, doc.file.docx/doc-id, doc.file.docx/new-document, doc.file.docx/content-controls, regressions/issue-missing-picture-saved, doc.file.docx/template-fields, regressions/issue-drawing-outside-a-run, regressions/issue-docx-keeps-what-it-says, regressions/issue-docx-unreadable-part, regressions/issue-docx-damaged-part-opens, regressions/issue-bound-controls, regressions/issue-drop-cap-parted, regressions/issue-drop-cap-edit-body, regressions/issue-drop-cap-new-file, regressions/issue-field-result-limit, regressions/issue-docx-content-limits, regressions/issue-large-drawing-group, regressions/issue-row-in-many-elements, regressions/issue-text-box-in-deep-tables, regressions/issue-deep-tables-small-stack, regressions/issue-nesting-left-out-is-said, regressions/issue-rectangle-with-words-stays-a-shape, regressions/issue-deep-elements-small-stack, regressions/issue-headers-name-each-other, regressions/issue-tables-too-deep-to-save, regressions/issue-paragraph-ids-in-deep-tables, regressions/issue-template-field-in-deep-tables]
     since: "2026-12-03"
   - id: doc.forms.fields
     title: "A document's content controls are its form fields: form.listFields reads each by name with its kind, value kind and value; form.fill fills them by exact name in one undo step and answers the receipt (entered, unmatched, omitted, requiredEmpty, rejected with its reason); controls of one name are linked; a repeating section takes rows (one item per object: a goods list) and a building block control takes another .docx (letterhead insertion); form.reset, form.addField, form.setProps, form.deleteField and form.removeField; restricted to filling in forms, only the fields' content changes"
@@ -832,7 +835,7 @@ features:
     target: "Word"
     gap: File › Export… (the editor frame's export dialog) writes PDF, PNG and DOCX through the host (regressions/issue-export-through-host); Print… runs through the host's print (`file.print` answers the PDF) and has no editor case, and no case reopens an exported PDF.
     since: "2026-11-17"
-    cases: [regressions/issue-export-bytes, regressions/issue-export-kdoc-as-docx, regressions/issue-export-through-host, regressions/issue-agent-export-handoff, regressions/issue-pdf-pages-without-deletions]
+    cases: [regressions/issue-export-bytes, regressions/issue-export-kdoc-as-docx, regressions/issue-export-through-host, regressions/issue-agent-export-handoff, regressions/issue-pdf-pages-without-deletions, regressions/issue-automatic-colour-in-pdf]
   - id: doc.file.info
     title: "Properties, info, options, user name, encryption, protection, accessibility, inspection, compatibility and sharing"
     dimension: [function, security]
@@ -842,7 +845,7 @@ features:
     paths: [crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/lib.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor.
-    cases: [doc.file.info/save-reopen, regressions/issue-password-on-save, regressions/issue-open-password]
+    cases: [doc.file.info/save-reopen, regressions/issue-password-on-save, regressions/issue-open-password, regressions/issue-office-2007-password]
     since: "2026-11-17"
   - id: doc.text.typing
     title: "Typing, paragraphs, breaks, tabs, deleting and special characters"
@@ -907,7 +910,7 @@ features:
     paths: [crates/engine/engine/src/cmd/format.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/tests_bidi.rs]
     target: "Word"
     gap: Save and reopen as .docx is proven by command for bold, italic, underline, strikethrough, size, font, highlight, superscript and colour; the feature's other commands are covered by engine tests only.
-    cases: [doc.format.character/save-reopen, regressions/issue-5, regressions/issue-theme-font-alone, regressions/issue-emptied-paragraph-font, regressions/issue-bookmark-plain-text, regressions/issue-replaced-text-format]
+    cases: [doc.format.character/save-reopen, regressions/issue-5, regressions/issue-theme-font-alone, regressions/issue-emptied-paragraph-font, regressions/issue-bookmark-plain-text, regressions/issue-replaced-text-format, regressions/issue-underline-styles]
     since: "2026-11-17"
   - id: doc.format.paragraph
     title: "Paragraph alignment, direction, indents, spacing, shading, borders, sort, pagination, tabs and outline level"
@@ -1004,7 +1007,7 @@ features:
     paths: [crates/engine/engine/src/cmd/equation.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/session.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.equations.edit/save-reopen, regressions/issue-linear-equation-reopened]
+    cases: [doc.equations.edit/save-reopen, regressions/issue-linear-equation-reopened, regressions/issue-equation-marks, regressions/issue-equation-signs]
     since: "2026-11-17"
   - id: doc.layout.page-setup
     title: "Margins, orientation, size, columns, breaks, hyphenation, vertical alignment and section properties"
@@ -1085,7 +1088,7 @@ features:
     paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/fmt_revisions.rs, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/files.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. Columns inserted or deleted, single cells deleted and tables inserted while changes are tracked are made at once, not as tracked changes; accepting a selected block of rows acts on the first one only.
-    cases: [doc.review.track-changes/save-reopen, regressions/issue-tracked-rows, regressions/issue-reject-all-heading-levels, regressions/issue-reject-paragraph-break, regressions/issue-reject-break-before-text, regressions/issue-emptied-paragraph-keeps-its-mark, regressions/issue-comparison-keeps-the-document, regressions/issue-compare-paragraph-resources]
+    cases: [doc.review.track-changes/save-reopen, regressions/issue-tracked-rows, regressions/issue-tracked-row-in-the-file, regressions/issue-reject-all-heading-levels, regressions/issue-reject-paragraph-break, regressions/issue-reject-break-before-text, regressions/issue-emptied-paragraph-keeps-its-mark, regressions/issue-comparison-keeps-the-document, regressions/issue-compare-paragraph-resources]
     since: "2026-11-17"
   - id: doc.review.proofing
     title: "Spelling and grammar, AutoCorrect, word count, thesaurus, language, restrict editing and Read Aloud"
@@ -1118,7 +1121,7 @@ features:
     paths: [crates/engine/engine/src/cmd/references.rs, crates/engine/engine/src/cmd/citations.rs, bindings/wasm/src/check.rs, crates/engine/engine/src/cmd/speech.rs, crates/engine/engine/src/cmd/table_formula.rs, crates/engine/engine/src/print.rs, crates/engine/layout/src/lib.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote, regressions/issue-localized-toc, doc.references.notes-toc/save-reopen, regressions/issue-note-keeps-selection, regressions/issue-ref-over-paragraphs, regressions/issue-ref-over-paragraphs-code, regressions/issue-ref-into-a-table, regressions/issue-ref-nested-result, regressions/issue-page-note-ref-paragraphs, regressions/issue-field-across-cells, regressions/issue-local-field-edits, regressions/issue-long-reference-code]
+    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote, regressions/issue-localized-toc, doc.references.notes-toc/save-reopen, regressions/issue-note-keeps-selection, regressions/issue-ref-over-paragraphs, regressions/issue-ref-over-paragraphs-code, regressions/issue-ref-into-a-table, regressions/issue-ref-nested-result, regressions/issue-page-note-ref-paragraphs, regressions/issue-field-across-cells, regressions/issue-local-field-edits, regressions/issue-long-reference-code, regressions/issue-footnotes-on-their-page, regressions/issue-note-numbering, regressions/issue-break-alone-after-footnotes]
     since: "2026-11-17"
   - id: doc.references.citations-index
     title: "Citations, bibliography, tables of figures and authorities, and index"
@@ -1137,11 +1140,11 @@ features:
     priority: P2
     status: partial
     commands: [mailMerge.start, mailMerge.recipients, mailMerge.editRecipients, mailMerge.insertField, mailMerge.addressBlock, mailMerge.greetingLine, mailMerge.rules, mailMerge.matchFields, mailMerge.highlightFields, mailMerge.preview, mailMerge.next, mailMerge.previous, mailMerge.findRecipient, mailMerge.checkErrors, mailMerge.finish, mailMerge.envelopes, mailMerge.labels]
-    paths: [crates/engine/engine/src/cmd/mailings.rs, bindings/wasm/src/files.rs]
+    paths: [crates/engine/engine/src/cmd/mailings.rs, crates/engine/engine/src/cmd/mailings/beside.rs, crates/engine/engine/src/cmd/mailings/formats.rs, bindings/wasm/src/files.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
     since: "2026-11-17"
-    cases: [regressions/issue-merge-empty-range, doc.mailings.merge/save-reopen, regressions/issue-envelope-address-indent, regressions/issue-merge-skip-rule, regressions/issue-merge-comparisons, regressions/issue-merge-reading-limits, regressions/issue-merge-nested-fields, regressions/issue-merge-literal-values, regressions/issue-merge-decimal-order, regressions/issue-merge-list-limits]
+    cases: [regressions/issue-merge-empty-range, doc.mailings.merge/save-reopen, regressions/issue-envelope-address-indent, regressions/issue-merge-skip-rule, regressions/issue-merge-comparisons, regressions/issue-merge-reading-limits, regressions/issue-merge-nested-fields, regressions/issue-merge-literal-values, regressions/issue-merge-decimal-order, regressions/issue-merge-list-limits, regressions/issue-merge-own-recipient, regressions/issue-merge-unfilled-field, regressions/issue-merge-unknown-rule, regressions/issue-merge-field-formats]
   - id: doc.pictures.edit
     title: "Picture size, crop, alt text, effects, background removal, compression, styles and borders"
     dimension: [function, fidelity]
@@ -1172,8 +1175,8 @@ features:
     commands: [drawing.insert, drawing.delete, drawing.transform, drawing.format, drawing.text, drawing.reconnect, drawing.connect, drawing.group, drawing.ungroup, drawing.arrange, drawing.chart, drawing.ink, drawing.erase]
     paths: [crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/cmd/ink.rs, bindings/wasm/src/files.rs, crates/formats/docx/src/read/chart.rs, crates/formats/docx/src/read/chart_paint.rs]
     target: "Word"
-    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. A line's arrowheads are read, set and saved, but not drawn. In a .docx a pen's pressure is not kept.
-    cases: [regressions/issue-2, regressions/issue-written-run-fonts, regressions/issue-text-box-paragraph-spacing, regressions/issue-text-box-list-line-ends, regressions/issue-text-box-lists-and-arrows, doc.drawing.objects/save-reopen, regressions/issue-picture-drawn-at-a-place, regressions/issue-erase-ink-at-a-point, regressions/issue-effects-room, regressions/issue-shape-with-text-kind, regressions/issue-chart-fills-and-outlines, regressions/issue-chart-own-theme, regressions/issue-chart-trend-kinds, regressions/issue-chart-empty-title, regressions/issue-newer-chart-kept, regressions/issue-grouped-picture-id, regressions/issue-group-reserves-ids, regressions/issue-describe-large-group, regressions/issue-ungroup-unnumbered-shapes, regressions/issue-scatter-trendline-sides, regressions/issue-table-is-not-drawn, regressions/issue-insert-names-what-it-does-not-take, regressions/issue-drawing-page-named, regressions/issue-ink-page-named, regressions/issue-object-to-another-page, regressions/issue-ink-page-none-or-two, regressions/issue-object-has-room-on-its-page, regressions/issue-chart-wrap, regressions/issue-picture-rests-on-its-page]
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. In a .docx a pen's pressure is not kept.
+    cases: [regressions/issue-2, regressions/issue-written-run-fonts, regressions/issue-text-box-paragraph-spacing, regressions/issue-text-box-list-line-ends, regressions/issue-text-box-lists-and-arrows, doc.drawing.objects/save-reopen, regressions/issue-picture-drawn-at-a-place, regressions/issue-erase-ink-at-a-point, regressions/issue-effects-room, regressions/issue-shape-with-text-kind, regressions/issue-chart-fills-and-outlines, regressions/issue-chart-own-theme, regressions/issue-chart-trend-kinds, regressions/issue-chart-empty-title, regressions/issue-newer-chart-kept, regressions/issue-grouped-picture-id, regressions/issue-group-reserves-ids, regressions/issue-describe-large-group, regressions/issue-ungroup-unnumbered-shapes, regressions/issue-scatter-trendline-sides, regressions/issue-table-is-not-drawn, regressions/issue-insert-names-what-it-does-not-take, regressions/issue-drawing-page-named, regressions/issue-ink-page-named, regressions/issue-object-to-another-page, regressions/issue-ink-page-none-or-two, regressions/issue-object-has-room-on-its-page, regressions/issue-chart-wrap, regressions/issue-picture-rests-on-its-page, regressions/issue-line-direction, regressions/issue-line-arrowheads, regressions/issue-shape-faces-shaded]
     since: "2026-11-17"
   - id: doc.draw.ink-tools
     title: "Draw tab pens, highlighter and eraser"

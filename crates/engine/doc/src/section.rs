@@ -365,6 +365,25 @@ pub enum LineNumberRestart {
     Continuous,
 }
 
+/// Where the numbers of footnotes or endnotes start. In a section, what is left out is as the
+/// document's settings say, and a first number other than the section's before starts them anew.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct NoteNumbering {
+    /// The first note's number, and the one each restart begins with (left out: 1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<u32>,
+    /// Where the numbers start over (left out: nowhere). Endnotes do not start over on each page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restart: Option<LineNumberRestart>,
+}
+
+impl NoteNumbering {
+    pub fn is_unset(&self) -> bool {
+        *self == NoteNumbering::default()
+    }
+}
+
 /// Page setup and section-level settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -462,6 +481,10 @@ pub struct SectionProps {
     pub page_number_format: NumFormat,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_numbers: Option<LineNumbering>,
+    #[serde(skip_serializing_if = "NoteNumbering::is_unset")]
+    pub footnote_numbering: NoteNumbering,
+    #[serde(skip_serializing_if = "NoteNumbering::is_unset")]
+    pub endnote_numbering: NoteNumbering,
     pub vertical_align: VAlign,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_borders: Option<Borders>,
@@ -531,6 +554,8 @@ impl Default for SectionProps {
             page_number_start: None,
             page_number_format: NumFormat::Decimal,
             line_numbers: None,
+            footnote_numbering: NoteNumbering::default(),
+            endnote_numbering: NoteNumbering::default(),
             vertical_align: VAlign::Top,
             page_borders: None,
             page_borders_relative_to: BordersFrom::Page,

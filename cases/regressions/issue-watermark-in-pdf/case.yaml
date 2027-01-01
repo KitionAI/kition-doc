@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-watermark-in-pdf
+feature: doc.drawing.vml-art-text
+intent: Art text, as an old text watermark is, fills its shape and turns with it in a PDF as on the screen, in a header too. What it says is still found and copied in the file.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/pdf/src/tests_drawn.rs, after a .docx whose watermark was tiny in its PDF
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-pdf
+      filter: art_text_fills_its_shape_in_a_file_and_can_be_found
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

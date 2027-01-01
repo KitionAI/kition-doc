@@ -271,3 +271,99 @@ fn what_is_nested_too_deep_is_counted() {
     let text = doc.plain_text(kition_doc_doc::StoryRef::Body);
     assert!(text.contains('甲') && text.contains('乙'), "{text}");
 }
+
+/// `bytes` read on the stack a program's thread has: 1 MB in a browser.
+fn on_a_small_stack(bytes: Vec<u8>) -> kition_doc_doc::Document {
+    let read = move || read(&bytes).expect("read");
+    std::thread::Builder::new().stack_size(1 << 20).spawn(read).expect("a thread").join().expect("the file is read")
+}
+
+/// Elements around text, one inside another as deep as a file may have them, take little of the stack:
+/// around the text of a paragraph, around paragraphs, and in a run, in the body and in the innermost table.
+#[test]
+fn elements_as_deep_as_they_are_read_are_read_on_a_small_stack() {
+    const MC: &str = r#"xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
+    // The document, its body, the paragraph, the run and its text are elements too.
+    let room = 256 - 5;
+    let run = "<w:r><w:t>Innermost</w:t></w:r>";
+    let paragraph = format!("<w:p>{run}</w:p>");
+    // What opens and closes one of them, how many elements that is, and what they are around.
+    let around_text = [
+        (r#"<w:ins w:id="1" w:author="A">"#, "</w:ins>", 1),
+        (r#"<w:del w:id="1" w:author="A">"#, "</w:del>", 1),
+        (r#"<w:smartTag w:uri="u" w:element="e">"#, "</w:smartTag>", 1),
+        (r#"<w:customXml w:uri="u" w:element="e">"#, "</w:customXml>", 1),
+        (r#"<w:hyperlink w:anchor="a" w:tooltip="t">"#, "</w:hyperlink>", 1),
+        (r#"<w:fldSimple w:instr="QUOTE a">"#, "</w:fldSimple>", 1),
+        ("<w:sdt><w:sdtPr/><w:sdtContent>", "</w:sdtContent></w:sdt>", 2),
+        (r#"<mc:AlternateContent><mc:Choice Requires="w14">"#, "</mc:Choice></mc:AlternateContent>", 2),
+        ("<w:r><w:ruby><w:rt/><w:rubyBase>", "</w:rubyBase></w:ruby></w:r>", 3),
+        ("<w:r><w:rPr><w:b/></w:rPr><w:ruby><w:rt/><w:rubyBase>", "</w:rubyBase></w:ruby></w:r>", 3),
+    ];
+    let around_paragraphs = [
+        (r#"<w:ins w:id="1" w:author="A">"#, "</w:ins>", 1),
+        (r#"<w:smartTag w:uri="u" w:element="e">"#, "</w:smartTag>", 1),
+        (r#"<w:customXml w:uri="u" w:element="e">"#, "</w:customXml>", 1),
+        ("<w:sdt><w:sdtPr/><w:sdtContent>", "</w:sdtContent></w:sdt>", 2),
+        (r#"<mc:AlternateContent><mc:Choice Requires="w14">"#, "</mc:Choice></mc:AlternateContent>", 2),
+    ];
+    let in_a_run = (r#"<mc:AlternateContent><mc:Choice Requires="w14">"#, "</mc:Choice></mc:AlternateContent>", 2);
+    // In as many tables as are kept, three elements each, there is room for so many fewer.
+    let tables = kition_doc_doc::MAX_TABLE_DEPTH;
+    let in_tables = |inner: String| format!("{}{inner}{}", "<w:tbl><w:tr><w:tc>".repeat(tables), "</w:tc></w:tr></w:tbl>".repeat(tables));
+    let nested = |(open, close, elements): (&str, &str, usize), inner: &str, room: usize| {
+        let times = room / elements;
+        format!("{}{inner}{}", open.repeat(times), close.repeat(times))
+    };
+    let of = |room: usize| {
+        let mut bodies: Vec<String> = around_text.iter().map(|one| format!("<w:p>{}</w:p>", nested(*one, run, room))).collect();
+        bodies.extend(around_paragraphs.iter().map(|one| nested(*one, &paragraph, room)));
+        bodies.push(format!("<w:p><w:r>{}</w:r></w:p>", nested(in_a_run, "<w:t>Innermost</w:t>", room)));
+        bodies
+    };
+    let mut bodies = of(room);
+    bodies.extend(of(room - 3 * tables).into_iter().map(in_tables));
+    for body in bodies {
+        let xml = format!("<w:document {W_NS} {MC}><w:body>{body}</w:body></w:document>");
+        let doc = on_a_small_stack(doc_zip(xml.as_bytes()));
+        let said = doc.plain_text(kition_doc_doc::StoryRef::Body);
+        // A field in a field's result is part of that result, which stands for it.
+        assert!(said.contains("Innermost"), "{said:?}: {}", &body[..80]);
+    }
+}
+
+/// Headers whose sections name one another are read one after another, each once.
+#[test]
+fn headers_that_name_each_other_are_read_on_a_small_stack() {
+    const HEADERS: usize = 300;
+    let sect = r#"<w:sectPr><w:headerReference w:type="default" r:id="rId1"/></w:sectPr>"#;
+    // Each names the next one, and the last the first.
+    let rels = |to: usize| {
+        let to = to % HEADERS;
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header{to}.xml"/></Relationships>"#
+        )
+    };
+    let mut parts = vec![
+        ("_rels/.rels".to_string(), ROOT_RELS.to_string()),
+        ("word/document.xml".into(), format!("<w:document {W_NS}><w:body><w:p/>{sect}</w:body></w:document>")),
+        ("word/_rels/document.xml.rels".into(), rels(0)),
+    ];
+    for i in 0..HEADERS {
+        let text = format!("<w:p><w:pPr>{sect}</w:pPr><w:r><w:t>Header {i}</w:t></w:r></w:p>");
+        parts.push((format!("word/header{i}.xml"), format!("<w:hdr {W_NS}>{text}</w:hdr>")));
+        parts.push((format!("word/_rels/header{i}.xml.rels"), rels(i + 1)));
+    }
+    let entries: Vec<(&str, &[u8])> = parts.iter().map(|(name, xml)| (name.as_str(), xml.as_bytes())).collect();
+    let doc = on_a_small_stack(zip(&entries));
+    let headers: Vec<String> = doc
+        .parts
+        .iter()
+        .filter(|(_, part)| part.kind == kition_doc_doc::PartKind::Header)
+        .map(|(id, _)| doc.plain_text(kition_doc_doc::StoryRef::Part(*id)))
+        .collect();
+    let every: Vec<String> = (0..HEADERS).map(|i| format!("Header {i}")).collect();
+    assert_eq!(headers, every);
+    let first = doc.last_section.headers.default.expect("the document's header");
+    assert_eq!(doc.plain_text(kition_doc_doc::StoryRef::Part(first)), "Header 0");
+}

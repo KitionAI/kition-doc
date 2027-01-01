@@ -2,8 +2,8 @@
 //! Standard 2.0 A21): pictures whose image the document lacks, internal links and field
 //! references to bookmarks that do not exist, fields whose result is an error, note references
 //! without their note, headings with no text, table rows that do not fill the table's grid,
-//! indents that leave a line no room, pictures without alternative text, fonts drawn with a substitute, a watermark with characters
-//! no font has, tracked changes left in the document, a blank last page that only empty paragraphs
+//! indents that leave a line no room, pictures without alternative text, fonts drawn with a substitute, text and watermarks with
+//! characters no font has, tracked changes left in the document, a blank last page that only empty paragraphs
 //! make, and what does not fit where it is (KHP A40):
 //! text past its text box or its exact-height row, objects and table columns off the page, and rows
 //! a page break cuts. A target names its paragraph by the id an agent names it by (`para:` and eight hex
@@ -27,6 +27,8 @@ use kition_kit::diagnostics::{Diagnostic, ObjectRef, Severity, Target};
 
 /// At most this many diagnostics of one code; the rest are counted in one `doc.truncated`.
 pub const PER_CODE: usize = 100;
+/// At most this many characters no font has are named.
+const NAMED_LETTERS: usize = 20;
 
 /// Everything worth fixing in the document, errors first. `layout` (when given) adds the page of
 /// findings in the body, and what does not fit its page or its box.
@@ -34,7 +36,8 @@ pub fn check(doc: &Document, layout: Option<&DocLayout>) -> Vec<Diagnostic> {
     let bookmarks = bookmarks(doc);
     let overflows = layout.map(|layout| layout.overflows(doc)).unwrap_or_default();
     let cut = overflows.iter().filter_map(|overflow| if let Overflow::TextBox(id) = overflow { Some(*id) } else { None }).collect();
-    let mut walk = Walk { doc, layout, bookmarks: &bookmarks, cut, found: Found::default(), fonts: BTreeMap::new(), tracked: 0 };
+    let mut walk =
+        Walk { doc, layout, bookmarks: &bookmarks, cut, found: Found::default(), fonts: BTreeMap::new(), undrawn: Undrawn::default(), tracked: 0 };
     walk.blocks(StoryRef::Body, &doc.body, &[]);
     for (id, part) in &doc.parts {
         walk.blocks(StoryRef::Part(*id), &part.blocks, &[]);
@@ -43,7 +46,7 @@ pub fn check(doc: &Document, layout: Option<&DocLayout>) -> Vec<Diagnostic> {
         walk.overflow(overflow);
     }
     walk.blank_end();
-    let Walk { mut found, fonts, tracked, .. } = walk;
+    let Walk { mut found, fonts, undrawn, tracked, .. } = walk;
     for (family, target) in fonts {
         found.push(
             Diagnostic::new(
@@ -52,6 +55,19 @@ pub fn check(doc: &Document, layout: Option<&DocLayout>) -> Vec<Diagnostic> {
                 format!("The font \"{family}\" is not available here: its text is drawn with a substitute, so lines may break differently."),
             )
             .on(target),
+        );
+    }
+    if let Some(first) = undrawn.first {
+        let some: String = undrawn.letters.iter().take(NAMED_LETTERS).collect();
+        let more = undrawn.letters.len().saturating_sub(NAMED_LETTERS);
+        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+        found.push(
+            Diagnostic::new(
+                "doc.missing-glyph",
+                Severity::Warning,
+                format!("No font here has {} characters of the text (\"{some}\"{more}): each is drawn as an empty box.", undrawn.count),
+            )
+            .on(first),
         );
     }
     if let Some(letters) = watermark_boxes(doc) {
@@ -79,10 +95,32 @@ fn watermark_boxes(doc: &Document) -> Option<String> {
     let watermark = doc.settings.watermark.as_ref()?;
     let charset = doc.settings.font_charset(&watermark.font);
     let face = kition_doc_fonts::word::resolve_with_charset(&watermark.font, charset, false, false).face;
-    let drawn =
-        |c: char| c.is_whitespace() || c.is_control() || face.covers(c) || kition_doc_fonts::FontDb::global().fallback_for(c, face.id()).is_some();
-    let letters: BTreeSet<char> = watermark.text.chars().filter(|c| !drawn(*c)).collect();
+    let letters: BTreeSet<char> = watermark.text.chars().filter(|c| !is_drawn(*c, &[face])).collect();
     (!letters.is_empty()).then(|| letters.into_iter().collect())
+}
+
+/// Whether text set in `faces` shows `c`: it takes no ink, or one of them, or a font that stands in, has it.
+fn is_drawn(c: char, faces: &[kition_doc_fonts::FaceRef]) -> bool {
+    let own = faces.first().map_or(u32::MAX, |face| face.id());
+    c == OBJ
+        || c.is_whitespace()
+        || c.is_control()
+        || takes_no_ink(c)
+        || faces.iter().any(|face| face.covers(c))
+        || kition_doc_fonts::FontDb::global().fallback_for(c, own).is_some()
+}
+
+/// Characters that only say how others are set: joiners, directions, variation selectors, tags.
+fn takes_no_ink(c: char) -> bool {
+    matches!(u32::from(c), 0xAD | 0x34F | 0x61C | 0x180B..=0x180F | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0xFE00..=0xFE0F | 0xFEFF | 0xE0000..=0xE0FFF)
+}
+
+/// The characters of the text no font has: how many there are, which, and where the first is.
+#[derive(Default)]
+struct Undrawn {
+    count: usize,
+    letters: BTreeSet<char>,
+    first: Option<Target>,
 }
 
 /// Every bookmark name in the document.
@@ -154,6 +192,8 @@ struct Walk<'a> {
     found: Found,
     /// Substituted font families, with where each is first used.
     fonts: BTreeMap<String, Target>,
+    /// The characters no font has.
+    undrawn: Undrawn,
     /// Paragraphs with tracked insertions or deletions.
     tracked: usize,
 }
@@ -242,6 +282,7 @@ impl Walk<'_> {
                     self.fonts.insert(font, target);
                 }
             }
+            self.undrawn(story, &path, p, start - run.len..start, &run.props);
         }
         if tracked {
             self.tracked += 1;
@@ -251,6 +292,22 @@ impl Walk<'_> {
             let Some(object) = p.objects.get(k) else { break };
             self.object(story, &path, off, object);
         }
+    }
+
+    /// The characters of `range` that no font has.
+    fn undrawn(&mut self, story: StoryRef, path: &Path, p: &Paragraph, range: std::ops::Range<usize>, props: &kition_doc_doc::CharProps) {
+        let Some(text) = p.text.get(range).filter(|text| !text.is_ascii()) else { return };
+        let look = self.doc.styles.resolve_char(p.props.style.as_deref(), props);
+        let faces = [&look.font, &look.font_ea, &look.font_cs].map(|font| kition_doc_fonts::word::resolve(font, false, false).face);
+        let undrawn: Vec<char> = text.chars().filter(|c| !is_drawn(*c, &faces)).collect();
+        if undrawn.is_empty() {
+            return;
+        }
+        if self.undrawn.first.is_none() {
+            self.undrawn.first = Some(self.target(story, path));
+        }
+        self.undrawn.count += undrawn.len();
+        self.undrawn.letters.extend(undrawn);
     }
 
     /// Indents as wide as the column the paragraph is in: its first line, or every line, has no room
@@ -895,6 +952,18 @@ mod tests {
         if kition_doc_fonts::FontDb::global().has_family("Droid Sans Fallback") {
             assert_eq!(says("\u{673a}\u{5bc6}"), Vec::<String>::new());
         }
+    }
+
+    /// Text of the document with such characters is counted, and the first paragraph named.
+    #[test]
+    fn text_with_characters_no_font_has() {
+        let mut doc = Document::new();
+        doc.body = vec![para("Body \u{200d}\u{fe0f}"), para("a\u{378}b\u{378}"), para("\u{379}")];
+        let found: Vec<_> = check(&doc, None).into_iter().filter(|d| d.code == "doc.missing-glyph").collect();
+        let [one] = &found[..] else { panic!("{found:?}") };
+        assert!(one.message.contains("No font here has 3 characters") && one.message.contains("\"\u{378}\u{379}\""), "{one:?}");
+        doc.body.truncate(1);
+        assert!(!check(&doc, None).iter().any(|d| d.code == "doc.missing-glyph"));
     }
 
     #[test]

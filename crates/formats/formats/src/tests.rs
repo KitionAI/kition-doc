@@ -446,6 +446,138 @@ fn markdown_text_shapes() {
     assert!(md.contains("![tiny]("));
 }
 
+fn from_md(md: &str) -> Document {
+    import("md", md.as_bytes()).unwrap().unwrap()
+}
+
+fn to_md(d: &Document) -> String {
+    String::from_utf8(export("md", d).unwrap().unwrap()).unwrap()
+}
+
+fn body_paras(d: &Document) -> Vec<&Paragraph> {
+    d.body.iter().filter_map(|b| if let Block::Para(p) = &**b { Some(p) } else { None }).collect()
+}
+
+/// Formulas stayed as their source. One that is not understood still does, and prices are none.
+#[test]
+fn markdown_formulas_are_equations() {
+    let d = from_md(
+        "Energy $E = mc^2$ now, the $n$th.\n\n$$\n\\int_0^1 x^2 dx\n$$\n\nUnknown $\\foo{a}_b*c*$ here.\n\n\
+         $5 and $10, $5-$10, $HOME/$USER and $5. We grew to 10M$.\n\nFrom $$ - $$$.\n",
+    );
+    let equations: Vec<(String, bool, bool)> = body_paras(&d)
+        .iter()
+        .flat_map(|p| &p.objects)
+        .filter_map(|o| match o {
+            InlineObject::Equation { linear, display, math, .. } => Some((linear.clone(), *display, math.is_empty())),
+            _ => None,
+        })
+        .collect();
+    let said: Vec<(&str, bool, bool)> = equations.iter().map(|(linear, display, bare)| (linear.as_str(), *display, *bare)).collect();
+    assert_eq!(said, [("E=mc^2", false, false), ("n", false, false), ("∫_0^1▒(x^2dx)", true, false)]);
+    let texts: Vec<&str> = body_paras(&d).iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(texts[2], "Unknown $\\foo{a}_b*c*$ here.");
+    assert_eq!(texts[3..], ["$5 and $10, $5-$10, $HOME/$USER and $5. We grew to 10M$.", "From $$ - $$$."]);
+    let md = to_md(&d);
+    assert!(md.starts_with("Energy $E=mc^2$ now, the $n$th.\n\n$$\\int_0^1 x^2dx$$\n\n"), "{md}");
+    let back = from_md(&md);
+    assert_eq!(to_md(&back), md);
+    assert_eq!(body_paras(&back).iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), texts);
+    // Letters alone would read as words, and a digit after the formula as a price.
+    let mut p = Paragraph::with_text("Speed ", CharProps::default());
+    for (linear, after) in [("速度", "1"), ("|x|", " end")] {
+        let equation = InlineObject::Equation { linear: linear.into(), display: false, math: Default::default(), uid: 0 };
+        p.insert_object(p.len(), equation, &CharProps::default()).unwrap();
+        p.insert_text(p.len(), after, &CharProps::default()).unwrap();
+    }
+    let mut d = Document::new();
+    d.body = vec![para_block(p)];
+    let md = to_md(&d);
+    let back = from_md(&md);
+    assert_eq!(body_paras(&back)[0].text, body_paras(&d)[0].text, "{md}");
+    assert_eq!(to_md(&back), md);
+}
+
+/// Footnotes stayed as `[^1]` and a line at the end.
+#[test]
+fn markdown_footnotes_are_footnotes() {
+    let d = from_md(
+        "Text[^1] and more[^b].\n\n| A |\n| --- |\n| x[^1] |\n\n[^1]: First *note*,\n    one line.\n\n    Second paragraph.\n\
+         [^b]: Other[^1].\n\n[^c]: Nobody asks.\n\n[^d]: In code.\n\nLast `[^d]` [^e] [^f](https://example.com/f).\n",
+    );
+    let said: Vec<Vec<String>> = d
+        .parts
+        .values()
+        .filter(|part| matches!(part.kind, PartKind::Footnote))
+        .map(|part| part.blocks.iter().map(|b| if let Block::Para(p) = &**b { p.text.clone() } else { String::new() }).collect())
+        .collect();
+    let mark = kition_doc_doc::para::OBJ;
+    let first = vec![format!("{mark} First note, one line."), "Second paragraph.".to_string()];
+    assert_eq!(said, [first.clone(), vec![format!("{mark} Other[^1].")], first]);
+    let texts: Vec<&str> = body_paras(&d).iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(texts[0], format!("Text{mark} and more{mark}."));
+    assert_eq!(texts[1..], ["[^c]: Nobody asks.", "Last [^d] [^e] ^f.", "[^d]: In code."]);
+    let md = to_md(&d);
+    assert!(md.starts_with("Text[^1] and more[^2].\n\n| A |\n| --- |\n| x[^3] |\n"), "{md}");
+    assert!(md.contains("\n[^1]: First *note*, one line.\n\n    Second paragraph.\n[^2]: Other\\[^1\\].\n[^3]: First"), "{md}");
+    assert_eq!(to_md(&from_md(&md)), md);
+    // Many marks of one long note do not each take a copy.
+    let started = std::time::Instant::now();
+    let md = format!("{}\n\n[^1]: {}\n", "[^1] ".repeat(20_000), "long ".repeat(20_000));
+    assert!(from_md(&md).parts.len() < 20_000);
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+}
+
+/// The boxes of a task list stayed as `[x]` and `[ ]`.
+#[test]
+fn markdown_tasks_are_check_boxes() {
+    let md =
+        "- [x] Done *now*\n- [ ] Open\n    - [ ] Inner\n- Not a task\n\nText\n\n- [ ] Only\n- [x] Tasks\n\nText\n\n1. [ ] One\n2. \\[ \\] Text\n";
+    let d = from_md(md);
+    let boxes: Vec<(String, bool)> = body_paras(&d)
+        .iter()
+        .filter_map(|p| {
+            let control = p.runs.first()?.props.sdt.first()?.content_control.clone()?;
+            assert_eq!(control.kind, kition_doc_doc::ControlKind::Checkbox);
+            Some((p.text.clone(), control.checked))
+        })
+        .collect();
+    let want = [("☒ Done now", true), ("☐ Open", false), ("☐ Inner", false), ("☐ Only", false), ("☒ Tasks", true), ("☐ One", false)];
+    assert_eq!(boxes, want.map(|(text, checked)| (text.to_string(), checked)));
+    let bullet = |text: &str| {
+        let p = body_paras(&d).into_iter().find(|p| p.text.contains(text)).unwrap();
+        let at = p.props.numbering.unwrap();
+        d.numbering.level(at.num, at.level).unwrap().text.clone()
+    };
+    // The box is the bullet, but in a list that has items without one.
+    assert_eq!(["Open", "Inner", "Only", "One"].map(|text| bullet(text).is_empty()), [false, true, true, false]);
+    assert_eq!(to_md(&d), md);
+}
+
+/// A quote in a quote stood where the outer one does.
+#[test]
+fn markdown_quotes_in_quotes_stand_further_in() {
+    let d = from_md("> Outer\n> > Inner\n> > > Third\n>\n> Back\n");
+    let indent = |p: &Paragraph| d.styles.resolve_para(&p.props).indent_left;
+    let indents: Vec<f32> = body_paras(&d).into_iter().map(indent).collect();
+    assert_eq!(indents.iter().map(|x| x - indents[0]).collect::<Vec<_>>(), [0.0, 36.0, 72.0, 0.0]);
+    assert!(body_paras(&d).iter().all(|p| p.props.style.as_deref() == Some("Quote")));
+    let md = "> Outer\n\n> > Inner\n\n> > > Third\n\n> Back\n";
+    assert_eq!(to_md(&d), md);
+    assert_eq!(to_md(&from_md(md)), md);
+}
+
+/// A `|` in the code of a cell made a column of its own.
+#[test]
+fn a_bar_in_a_markdown_cell_keeps_the_columns() {
+    let md = "| A | B |\n| --- | --- |\n| `x \\| y` | it\\`s \\| one |\n| ``a`\\|b`` | $\\vert x\\vert$ |\n| [c](u\\|v) | d |\n";
+    let d = from_md(md);
+    let table = flat(&d).into_iter().find_map(|b| if let FBlock::Table(t) = b { Some(t) } else { None }).unwrap();
+    let cells: Vec<Vec<String>> = table.rows.iter().map(|r| r.iter().map(|c| c.text()).collect()).collect();
+    assert_eq!(cells, [["A", "B"], ["x | y", "it`s | one"], ["a`|b", "|x|"], ["c", "d"]]);
+    assert_eq!(to_md(&d), md);
+}
+
 #[test]
 fn code_blocks_and_rules() {
     let d = import("md", b"```\nfn main() {}\n  indented\n```\n\n***\n\nafter").unwrap().unwrap();

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-office-2007-password
+feature: doc.file.info
+intent: >-
+  A Word document encrypted as Office 2007 does (standard encryption: AES, the key straight from the
+  password) could not be opened with its password. It opens with it, says when the password is
+  missing or wrong, and is saved under the same password. The file was encrypted without Kition.
+layer: gate
+dimension: [security, function]
+source: { kind: issue, from: Test of the web tools with files of other programs, license: owned }
+steps:
+  - cargo-test: { package: kition-doc-kit, test: open_password, filter: a_file_encrypted_as_office_2007_does_opens_with_its_password }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+since: "2026-12-30"
+timeout_s: 900

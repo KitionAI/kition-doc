@@ -36,7 +36,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use kition_doc_doc::controls::{check_symbol, format_date, iso_date};
+use kition_doc_doc::controls::{W_NS, check_symbol, control_xml, format_date, iso_date};
 use kition_doc_doc::para::{InlineObject, OBJ};
 use kition_doc_doc::props::CharProps;
 use kition_doc_doc::{Block, Blocks, ContentControl, ControlKind, ControlOption, Document, Paragraph, Path, Pos, Row, StoryRef, Wrapper};
@@ -1635,9 +1635,6 @@ pub(super) fn last_wrapper_id(doc: &Document) -> u32 {
     top
 }
 
-const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const W14_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
-
 /// `form.addField`: a content control around the selection (in one paragraph), or around the
 /// selected paragraphs (rich text only), or at the caret with its placeholder.
 fn add_field(s: &mut Session, v: &Value) -> CmdResult {
@@ -1669,8 +1666,7 @@ fn add_field(s: &mut Session, v: &Value) -> CmdResult {
         cc.checked = on;
     }
     let id = last_wrapper_id(&s.doc).saturating_add(1);
-    let namespaces = if kind == ControlKind::Checkbox { format!(" xmlns:w14=\"{W14_NS}\"") } else { String::new() };
-    let xml = format!("<w:sdt xmlns:w=\"{W_NS}\"{namespaces}><w:sdtPr><w:id w:val=\"{}\"/></w:sdtPr></w:sdt>", 0x4B00_0000u32.saturating_add(id));
+    let xml = control_xml(kind, id);
     let (a, b) = s.sel.ordered();
     if a.story != b.story {
         return Err(CmdError::Params(format!("{CMD}: select within one story")));

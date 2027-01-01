@@ -5,6 +5,7 @@
 // export command answers the same bytes.
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { close } from './close.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
@@ -153,8 +154,8 @@ try {
   failures += 1
   console.log(`FAIL ${error.stack ?? error}`)
 } finally {
-  await browser.close()
-  await server.close()
+  await close('browser', browser)
+  await close('server', server)
 }
 console.log(failures ? `${failures} failed (${which})` : `all passed (${which})`)
 process.exit(failures ? 1 : 0)

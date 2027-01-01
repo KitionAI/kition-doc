@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-signs-thai-and-devanagari-fonts
+feature: doc.layout.east-asian-font
+intent: >-
+  Signs such as a gear or an arrowhead, and Thai and Hindi text, showed as boxes where no font of the machine
+  has them, as in a browser. The kit brings fonts for them, read once a text needs one. A sign that is no
+  emoji by itself is drawn in the text's colour; every other character keeps the face it had.
+layer: gate
+source:
+  kind: issue
+  from: Converting files with signs and other scripts in the browser (2026-12-30)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-fonts, filter: signs_thai_and_devanagari_have_fonts_of_the_kit }
+  - cargo-test: { package: kition-doc-kit, test: signs_and_scripts }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-30"

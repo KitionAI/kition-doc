@@ -31,6 +31,12 @@ impl MathFonts for DocFonts {
     fn fallback(&self, c: char, face: &FaceRef) -> Option<FaceRef> {
         FontDb::global().fallback_for(c, face.id()).map(|f| FaceRef::of(&f))
     }
+    fn signs(&self) -> Option<FaceRef> {
+        kition_doc_fonts::math::signs()
+    }
+    fn sign_table(&self, face: &FaceRef) -> Option<Arc<MathTable>> {
+        kition_doc_fonts::math::sign_table(face)
+    }
     fn same(&self, a: &FaceRef, b: &FaceRef) -> bool {
         a.id() == b.id()
     }
@@ -310,6 +316,41 @@ mod tests {
             }
         }
         assert!(drawn >= text.chars().filter(|c| !c.is_whitespace()).count(), "{drawn}");
+    }
+
+    #[test]
+    fn signs_a_text_font_lacks_or_has_too_small_come_from_the_font_with_them() {
+        let Some(signs) = kition_doc_fonts::math::signs() else {
+            eprintln!("skipped: no kition-resources checkout next to the repository");
+            return;
+        };
+        if kition_doc_fonts::math::resolve_math("Cambria Math").1.is_some() {
+            eprintln!("skipped: a font made for equations is installed");
+            return;
+        }
+        // Each glyph run: its character or, for a sign of another size, none; whether it is in that font;
+        // and how tall its glyph is, in points.
+        let drawn = |linear: &str| -> Vec<(String, bool, f32)> {
+            let run = |item: &MItem| {
+                let MItem::Glyphs { face, size, glyphs, text, .. } = item else { return None };
+                assert!(glyphs.iter().all(|glyph| glyph.0 != 0), "{linear}: a missing glyph of {text:?} in {}", face.get().family);
+                let (_, y0, _, y1) = glyph_bounds(face, glyphs.first()?.0)?;
+                Some((text.clone(), face.id() == signs.id(), (y1 - y0) * size / face.upem as f32))
+            };
+            lay(linear, true).items.iter().filter_map(run).collect()
+        };
+        let of =
+            |runs: &[(String, bool, f32)], c: &str| runs.iter().find(|run| run.0.contains(c)).cloned().unwrap_or_else(|| panic!("{c} in {runs:?}"));
+        // Signs the text font has none of: operators, an arrow over a letter, a brace over a sum, double-struck letters.
+        for (linear, sign) in [("a⊕b", "⊕"), ("∮_C▒x", "∮"), ("∬_D▒x", "∬"), ("a⋅b", "⋅"), ("x ⃗", "\u{20d7}"), ("⏞(a+b)", "⏞"), ("ℂ", "ℂ")]
+        {
+            assert!(of(&drawn(linear), sign).1, "{linear}");
+        }
+        // A bracket around a fraction is as tall as it, one around a digit the text font's own.
+        let (tall, small) = (of(&drawn("(a/b)"), "("), of(&drawn("(1)"), "("));
+        assert!(tall.1 && !small.1 && tall.2 > small.2 * 1.5, "{tall:?} {small:?}");
+        // The letters stay in the text font.
+        assert!(!of(&drawn("(a/b)"), "a").1 && !of(&drawn("a⊕b"), "b").1);
     }
 
     #[test]

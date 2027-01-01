@@ -67,25 +67,6 @@ pub mod underline {
         underline: Option<String>,
     }
 
-    /// The underline a word names; a thick or long line a document does not draw is the line it
-    /// draws for it (as the `.docx` reader reads `w:u`).
-    fn from_word(w: &str) -> Option<Underline> {
-        use kition_office_core::stored::Underline as Shared;
-        Some(match Shared::parse(w)? {
-            Shared::None => Underline::None,
-            Shared::Single => Underline::Single,
-            Shared::Words => Underline::Words,
-            Shared::Double => Underline::Double,
-            Shared::Thick => Underline::Thick,
-            Shared::Dotted | Shared::DottedThick => Underline::Dotted,
-            Shared::Dashed | Shared::DashedThick | Shared::LongDashed | Shared::LongDashedThick => Underline::Dashed,
-            Shared::DotDash | Shared::DotDashThick => Underline::DotDash,
-            Shared::DotDotDash | Shared::DotDotDashThick => Underline::DotDotDash,
-            Shared::Wavy | Shared::WavyThick => Underline::Wavy,
-            Shared::WavyDouble => Underline::WavyDouble,
-        })
-    }
-
     pub fn serialize<S: Serializer>(v: &Option<Underline>, s: S) -> Result<S::Ok, S::Error> {
         Marks { underline: v.map(|u| u.name().to_string()) }.serialize(s)
     }
@@ -94,7 +75,7 @@ pub mod underline {
         let m = Marks::deserialize(d)?;
         match m.underline.as_deref() {
             None => Ok(None),
-            Some(w) => from_word(w)
+            Some(w) => Underline::parse(w)
                 .map(Some)
                 .ok_or_else(|| D::Error::custom(format!("`underline` is one of {}", kition_office_core::stored::Underline::WORDS.join(", ")))),
         }

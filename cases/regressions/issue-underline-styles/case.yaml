@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-underline-styles
+feature: doc.format.character
+intent: "Every underline style is drawn differently: dot-dash and dot-dot-dash with their dots, the thick styles thick, a double wave as two. The thick and long styles of a .docx are kept when it is saved."
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/display.rs, after a .docx whose dot-dash underlines were dashes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: every_underline_style_looks_different
+  - cargo-test:
+      package: kition-doc-doc
+      filter: ooxml_names_round_trip
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

@@ -1,0 +1,32 @@
+format: 1
+id: regressions/issue-line-direction
+feature: doc.drawing.objects
+intent: A straight line of a .docx or .kdoc runs from the top left corner of its box to the bottom right one, and up from the bottom left corner where it is flipped upside down, on the screen, in a picture of the page and in a PDF. A line drawn by a drag is stored, drawn and reopened the way it was dragged, and one of no height is level.
+layer: gate
+source:
+  kind: synthetic
+  from: Lines of a .docx compared with the reference tool's PDF of it, and lines dragged in the editor
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-doc
+      filter: kinds_and_presets_come_from_the_catalog
+  - cargo-test:
+      package: kition-doc-render
+      filter: a_line_runs_from_the_top_left_corner_of_its_box
+  - cargo-test:
+      package: kition-doc-pdf
+      filter: a_line_is_exported_from_the_top_left_corner_of_its_box
+  - cargo-test:
+      package: kition-doc-kit
+      filter: a_line_is_stored_and_drawn_the_way_it_was_dragged
+  - cargo-test:
+      package: kition-doc-kit
+      filter: an_inserted_line_runs_from_the_top_left_corner_of_its_frame
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

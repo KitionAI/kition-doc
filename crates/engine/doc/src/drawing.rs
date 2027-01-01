@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 pub use kition_office_core::ink::{InkStroke, InkTool};
 pub use kition_office_core::stored::{
-    Crop, CustomPath, Dash, DashPreset, Effects, Fill, Geom, Glow, Gradient, GradientPath, GradientStop, Line, NO_CROP, PatternFill, PictureAdjust,
-    Shadow, quant,
+    Crop, CustomPath, Dash, DashPreset, Effects, Fill, Geom, Glow, Gradient, GradientPath, GradientStop, Line, LineEnd, LineEndKind, LineEndSize,
+    NO_CROP, PatternFill, PictureAdjust, Shadow, quant,
 };
 
 use crate::color::{Color, ColorBase, Palette};
@@ -74,7 +74,12 @@ pub fn gallery_preset(word: &str) -> Option<&'static str> {
 /// A colour resolved through `palette` to `{"rgb":…}`, its opacity kept; the automatic colour is
 /// black.
 pub fn resolved_color(c: &Color, palette: &Palette) -> Color {
-    Color { base: ColorBase::Rgb(palette.or(c, Rgb::BLACK).into()), alpha: c.alpha, mods: Vec::new() }
+    resolved_rgb(palette.or(c, Rgb::BLACK), c.alpha)
+}
+
+/// A resolved colour of `rgb` at opacity `alpha` ([`resolved_color`]).
+pub fn resolved_rgb(rgb: Rgb, alpha: Option<f64>) -> Color {
+    Color { base: ColorBase::Rgb(rgb.into()), alpha, mods: Vec::new() }
 }
 
 /// The RGB of a resolved colour (its base when it is one; black otherwise).

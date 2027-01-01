@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-table-cell-spacing-across
+feature: doc.layout.table-cell-spacing
+intent: >-
+  With space between its cells (w:tblCellSpacing) every cell of a table is a box of its own, as far
+  from the next one across as down, and the table's border goes around them all. The space is inside
+  the table's width, and the first cell's text still starts at the margin.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_cell_spacing.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: spaced_cells_are_boxes_as_far_apart_across_as_down
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_spaced_table_has_its_own_border_around_cells_without_any
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_cell_merged_down_is_one_box_across_the_space
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

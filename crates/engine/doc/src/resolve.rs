@@ -75,6 +75,9 @@ pub struct ResolvedChar {
     /// [`crate::props::CharProps::text_blur`]).
     #[serde(skip)]
     pub text_blur: bool,
+    /// The fill, shadow, glow and reflection the run's text effects give its letters.
+    #[serde(skip)]
+    pub look: Option<std::sync::Arc<crate::text_look::TextLook>>,
     /// The size from which the run's text is kerned, points; 0: not at any size.
     #[serde(skip)]
     pub kern: f32,
@@ -82,6 +85,7 @@ pub struct ResolvedChar {
 
 impl ResolvedChar {
     fn from(c: &CharProps) -> ResolvedChar {
+        let look = c.text_effects.as_deref().and_then(crate::text_look::TextLook::read);
         ResolvedChar {
             font: c.font.clone().unwrap_or_else(|| crate::styles::BODY_FONT.to_string()),
             font_ea: c.font_ea.clone().or_else(|| c.font.clone()).unwrap_or_else(|| crate::styles::BODY_FONT.to_string()),
@@ -124,8 +128,10 @@ impl ResolvedChar {
             size_cs: c.size_cs.or(c.size).unwrap_or(11.0).clamp(1.0, 1638.0),
             bold_cs: c.bold_cs.or(c.bold).unwrap_or(false),
             italic_cs: c.italic_cs.or(c.italic).unwrap_or(false),
-            text_outline: c.text_outline,
-            text_blur: c.text_blur.unwrap_or(false),
+            // A document that does not come from a `.docx` has the effects alone.
+            text_outline: c.text_outline.or_else(|| look.as_ref()?.outline),
+            text_blur: c.text_blur.unwrap_or_else(|| look.as_ref().is_some_and(|look| look.blur)),
+            look,
             kern: c.kern.unwrap_or(0.0).max(0.0),
         }
     }
@@ -202,6 +208,9 @@ pub struct ResolvedPara {
     pub drop_cap: u8,
     /// The drop cap's distance from the text beside it, points (`None`: a third of its text's size).
     pub drop_cap_space: Option<f32>,
+    /// The drop cap stands in the margin beside the text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drop_cap_in_margin: bool,
     #[serde(rename = "hyphenate", with = "crate::stored::not")]
     pub suppress_hyphens: bool,
     /// Asian typography (see `ParaProps`): East Asian line-breaking rules.
@@ -279,6 +288,7 @@ impl ResolvedPara {
             bidi: p.bidi.unwrap_or(false),
             drop_cap: p.drop_cap.unwrap_or(0).min(10),
             drop_cap_space: p.drop_cap_space.filter(|s| s.is_finite()).map(|s| s.clamp(0.0, 1584.0)),
+            drop_cap_in_margin: p.drop_cap_in_margin.unwrap_or(false),
             suppress_hyphens: p.suppress_hyphens.unwrap_or(false),
             kinsoku: p.kinsoku.unwrap_or(true),
             word_wrap: p.word_wrap.unwrap_or(true),
@@ -410,6 +420,21 @@ mod tests {
         assert_eq!(c.size, 12.0);
         let unknown = s.resolve_char(Some("NoSuchStyle"), &CharProps::default());
         assert_eq!(unknown.size, 12.0);
+    }
+
+    #[test]
+    fn the_look_of_letters_comes_from_their_kept_effects() {
+        // As a document is opened that does not come from a `.docx`: the effects alone are stored.
+        let effects = r#"<w14:textOutline w14:w="12700"><w14:solidFill><w14:srgbClr w14:val="FF0000"/></w14:solidFill></w14:textOutline><w14:textFill><w14:noFill/></w14:textFill>"#;
+        let s = StyleSheet::builtin();
+        let mut c = CharProps { text_effects: Some(effects.into()), ..Default::default() };
+        let outline = s.resolve_char(None, &c).text_outline.expect("an outline");
+        assert_eq!((outline.width, outline.fill), (1.0, Some(None)));
+        // Letters given a colour are filled with it; the outline stays.
+        c.overlay(&CharProps { color: Some(crate::Rgb(0, 128, 0).into()), ..Default::default() });
+        let r = s.resolve_char(None, &c);
+        assert_eq!(r.text_outline.map(|o| (o.width, o.fill)), Some((1.0, None)));
+        assert_eq!(r.look.and_then(|look| look.fill.clone()), None);
     }
 
     #[test]

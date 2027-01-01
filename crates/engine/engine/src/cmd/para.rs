@@ -516,12 +516,14 @@ fn apply_style(s: &mut Session, v: &Value) -> CmdResult {
                 c.size = None;
                 c.size_cs = None;
                 c.color = None;
+                c.drop_text_fill();
             })?;
             para.mark.font = None;
             para.mark.font_cs = None;
             para.mark.size = None;
             para.mark.size_cs = None;
             para.mark.color = None;
+            para.mark.drop_text_fill();
         }
     }
     s.pending = None;

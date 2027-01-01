@@ -1,11 +1,15 @@
 //! Table rows and cells inserted, deleted or merged as a tracked change: accepting and rejecting
 //! them, one by one and all at once.
 
+use std::io::Read;
 use std::sync::Arc;
 
+use kition_doc_doc::para::NoteKind;
 use kition_doc_doc::props::VMerge;
 use kition_doc_doc::table::Table;
-use kition_doc_doc::{Block, Document, Paragraph, Pos, Revision, RevisionKind, Run, StoryRef, Wrapper, para_block};
+use kition_doc_doc::{
+    Block, Document, InlineObject, Paragraph, PartKind, Path, Pos, Revision, RevisionKind, Run, StoryRef, Wrapper, WrapperKind, para_block,
+};
 use kition_doc_engine::Session;
 use serde_json::{Value, json};
 
@@ -275,6 +279,111 @@ fn a_row_inserted_while_tracking_can_be_rejected() {
         assert_eq!(rows(&own).len(), 3, "{command}: its author's");
         run(&mut s, "change.rejectAll", json!({}));
         assert_eq!(rows(&s), ["r0c0|r0c1", "r1c0|r1c1", "r2c0|r2c1"], "{command}");
+    }
+}
+
+/// The document's table: the story it is in and its place there.
+fn place(d: &Document) -> (StoryRef, Path) {
+    let parts = d.parts.iter().map(|(id, part)| (StoryRef::Part(*id), &part.blocks));
+    let at = |(story, blocks): (StoryRef, &kition_doc_doc::Blocks)| Some((story, Path::top(blocks.iter().position(|b| b.as_table().is_some())?)));
+    std::iter::once((StoryRef::Body, &d.body)).chain(parts).find_map(at).expect("a table")
+}
+
+/// The texts of the first cells of the table's rows, and the rows that are tracked, with whose change each is and when.
+type Rows = (Vec<String>, Vec<(usize, &'static str, String, String)>);
+
+fn seen(d: &Document) -> Rows {
+    let (story, at) = place(d);
+    let all = &d.table(story, &at).unwrap().rows;
+    let texts = all.iter().map(|r| r.cells[0].blocks[0].as_para().unwrap().text.clone()).collect();
+    let tracked = all.iter().enumerate().filter_map(|(i, r)| {
+        let mark = r.tracked()?;
+        let kind = if mark.kind() == WrapperKind::Inserted { "insert" } else { "delete" };
+        Some((i, kind, mark.attr("w:author").unwrap(), mark.attr("w:date").unwrap()))
+    });
+    (texts, tracked.collect())
+}
+
+/// Part `name` of `file`, whose elements all are in a namespace.
+fn part(file: &[u8], name: &str) -> String {
+    let mut xml = String::new();
+    zip::ZipArchive::new(std::io::Cursor::new(file)).unwrap().by_name(name).unwrap().read_to_string(&mut xml).unwrap();
+    let names = xml.split('<').skip(1).filter_map(|tag| tag.split([' ', '/', '>']).next()).filter(|name| !name.is_empty() && !name.starts_with('?'));
+    assert_eq!(names.filter(|name| !name.contains(':')).collect::<Vec<_>>(), Vec::<&str>::new(), "{xml}");
+    xml
+}
+
+/// A row inserted or deleted while tracking is a tracked change in the .docx as well, in the text and in a note: the file
+/// says whose it is and when. Opened again, and saved and opened once more, it is accepted and rejected as before.
+#[test]
+fn a_row_changed_while_tracking_is_tracked_in_the_file() {
+    let author = "Bo \"B\" O'Hara & <Sons>";
+    let (one, two, three) = ("r0c0", "r1c0", "r2c0");
+    for (in_note, name) in [(false, "word/document.xml"), (true, "word/footnotes.xml")] {
+        for (command, kind, element, row, accepted) in [
+            ("table.insertRowBelow", "insert", "<w:ins ", 2, vec![one, two, "", three]),
+            ("table.deleteRow", "delete", "<w:del ", 1, vec![one, three]),
+        ] {
+            let mut d = doc(3);
+            if in_note {
+                let table = d.body.remove(1);
+                let id = d.add_part(PartKind::Footnote, vec![para_block(text("a note")), table, para_block(text("after"))]);
+                d.insert_object(&Pos::body(0, 0), InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: String::new() }, &Default::default())
+                    .unwrap();
+            }
+            let at = |d: &Document, row: usize| {
+                let (story, mut path) = place(d);
+                path.0.extend([row as u32, 0, 0]);
+                kition_doc_engine::Selection::caret(Pos::new(story, path, 0))
+            };
+            let mut s = Session::new(d);
+            s.author = author.into();
+            run(&mut s, "change.track", json!({ "value": true }));
+            s.sel = at(&s.doc, 1);
+            run(&mut s, command, json!({}));
+            let made = seen(&s.doc);
+            let [(at_row, of_kind, by, date)] = &made.1[..] else { panic!("{command}: {made:?}") };
+            assert_eq!((*at_row, *of_kind, by.as_str(), date.len()), (row, kind, author, "2026-01-02T03:04:05Z".len()), "{command}");
+
+            let mut file = s.doc.clone();
+            for _ in 0..2 {
+                let saved = kition_doc_docx::write(&file).unwrap();
+                let xml = part(&saved, name);
+                let marked = xml.split("<w:trPr>").skip(1).filter(|rest| rest.split("</w:trPr>").next().unwrap().contains(element)).count();
+                assert_eq!(marked, 1, "{command}, in a note {in_note}: {xml}");
+                file = kition_doc_docx::read(&saved).unwrap();
+                assert_eq!(seen(&file), made, "{command}, in a note {in_note}");
+            }
+            if !in_note {
+                let list = run(&mut Session::new(file.clone()), "change.list", json!({}));
+                assert_eq!(list.as_array().unwrap().len(), 1, "{command}: {list}");
+                assert_eq!((&list[0]["kind"], &list[0]["author"], &list[0]["created"]), (&json!(kind), &json!(author), &json!(date)), "{command}");
+            }
+            for (answer, left) in [
+                ("change.accept", &accepted),
+                ("change.acceptAll", &accepted),
+                ("change.reject", &vec![one, two, three]),
+                ("change.rejectAll", &vec![one, two, three]),
+            ] {
+                let mut s = Session::new(file.clone());
+                s.sel = at(&s.doc, row);
+                run(&mut s, answer, json!({}));
+                let (texts, tracked) = seen(&s.doc);
+                assert_eq!(
+                    (&texts.iter().map(String::as_str).collect::<Vec<_>>(), tracked.len()),
+                    (left, 0),
+                    "{command}, {answer}, in a note {in_note}"
+                );
+            }
+            // Its author takes back the row that the file says is new.
+            if kind == "insert" {
+                let mut s = Session::new(file);
+                s.author = author.into();
+                s.sel = at(&s.doc, row);
+                run(&mut s, "table.deleteRow", json!({}));
+                assert_eq!(seen(&s.doc), (vec![one.into(), two.into(), three.into()], Vec::new()), "in a note {in_note}");
+            }
+        }
     }
 }
 

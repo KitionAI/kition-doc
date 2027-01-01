@@ -361,21 +361,21 @@ fn fallback_lookups_are_remembered_until_fonts_load() {
     let db = FontDb::with_font_dirs(vec![dir]);
     db.set_system_fallback(false);
     let latin = db.face(FALLBACK_FAMILY, "Regular");
-    let thai = 'ก';
-    assert!(db.fallback_for(thai, latin.id()).is_none(), "no bundled Thai font");
+    let lao = '\u{0E81}';
+    assert!(db.fallback_for(lao, latin.id()).is_none(), "no bundled Lao font");
     let a = db.fallback_for('A', latin.id()).unwrap();
     assert_eq!(db.fallback_for('A', latin.id()).unwrap().id(), a.id(), "the same answer from the cache");
     {
         let cache = db.fallbacks.read().unwrap();
         assert_eq!(cache.faces, db.read_faces().len());
-        assert!(cache.map.contains_key(&(thai, latin.id())) && cache.map.contains_key(&('A', latin.id())));
+        assert!(cache.map.contains_key(&(lao, latin.id())) && cache.map.contains_key(&('A', latin.id())));
     }
     // Loading fonts (here, the installed family) makes the remembered answers stale.
     assert_eq!(db.face(FAMILY, "Regular").family, FAMILY);
     assert_eq!(db.fallback_for('A', latin.id()).unwrap().id(), a.id());
     let cache = db.fallbacks.read().unwrap();
     assert_eq!(cache.faces, db.read_faces().len());
-    assert!(!cache.map.contains_key(&(thai, latin.id())), "entries from before the fonts loaded are dropped");
+    assert!(!cache.map.contains_key(&(lao, latin.id())), "entries from before the fonts loaded are dropped");
 }
 
 #[test]
@@ -442,8 +442,8 @@ fn fallback_cache_is_dropped_when_a_face_loads_by_its_legacy_family_name() {
     let db = FontDb::with_font_dirs(vec![dir]);
     db.set_system_fallback(false);
     let latin = db.face(FALLBACK_FAMILY, "Regular");
-    let thai = 'ก';
-    assert!(db.fallback_for(thai, latin.id()).is_none());
+    let lao = '\u{0E81}';
+    assert!(db.fallback_for(lao, latin.id()).is_none());
     let before = db.read_faces().len();
     let semibold = format!("{FAMILY} Semibold");
     let f = db.face(&semibold, "Regular");
@@ -452,7 +452,7 @@ fn fallback_cache_is_dropped_when_a_face_loads_by_its_legacy_family_name() {
     assert!(db.fallback_for('A', f.id()).is_some_and(|g| g.id() != f.id()));
     let cache = db.fallbacks.read().unwrap();
     assert_eq!(cache.faces, db.read_faces().len());
-    assert!(!cache.map.contains_key(&(thai, latin.id())), "answers from before the load are dropped");
+    assert!(!cache.map.contains_key(&(lao, latin.id())), "answers from before the load are dropped");
 }
 
 /// `font` with its `cmap` replaced by one mapping `c` (a BMP character) to the glyph of "A", so
@@ -628,8 +628,8 @@ fn hangul_takes_the_korean_face_and_every_other_character_keeps_its_own() {
     let lay_out = |c: char| db.fallback_for(c, latin.id()).map(|face| crate::shape(&face, &c.to_string(), &[], |c| c));
     let others: Vec<char> = characters.iter().copied().filter(|c| !crate::is_hangul(*c)).collect();
     let before: Vec<_> = others.iter().map(|c| drawn(*c)).collect();
-    // A Thai letter no face here has either: it is not what the Korean face is for.
-    assert!(drawn('\u{0E01}').is_none());
+    // A Lao letter no face here has either: it is not what the Korean face is for.
+    assert!(drawn('\u{0E81}').is_none());
     others.iter().for_each(|c| drop(lay_out(*c)));
     assert!(!db.package_wants().contains(&file), "only Hangul asks for the Korean face");
     let held: Vec<&str> = db.package_wants();

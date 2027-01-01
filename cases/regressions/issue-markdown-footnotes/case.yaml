@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-markdown-footnotes
+feature: doc.file.documents
+intent: Footnotes of a Markdown file ([^1] and its text) are footnotes of the document, and are written the same in an exported Markdown file. They stayed as [^1] and a line at the end.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/formats/src/tests.rs, a Markdown text
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-formats
+      filter: markdown_footnotes_are_footnotes
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

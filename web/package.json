@@ -1,6 +1,6 @@
 {
   "name": "kition-doc-ui",
-  "version": "0.2.2026123007",
+  "version": "0.2.2026123020",
   "private": true,
   "description": "The Doc kit's own editor (Kit Harness Protocol (KHP) 202612), embedded by hosts over the Kit UI protocol.",
   "license": "Apache-2.0",
@@ -10,7 +10,7 @@
     "engine": "sh scripts/build-engine.sh",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test:unit": "node --test src/presenceMarks.test.mjs src/exportFile.test.mjs src/hostAnchors.test.mjs src/leaseDispatch.test.mjs src/assets.test.mjs src/commentRights.test.mjs src/suggestions.test.mjs src/leftOut.test.mjs src/pageView.test.mjs src/pastedPictures.test.mjs src/openComments.test.mjs src/headings.test.mjs src/doc.test.mjs src/engineList.test.mjs src/typing.test.mjs",
+    "test:unit": "node --test src/presenceMarks.test.mjs src/exportFile.test.mjs src/hostAnchors.test.mjs src/leaseDispatch.test.mjs src/assets.test.mjs src/commentRights.test.mjs src/suggestions.test.mjs src/leftOut.test.mjs src/pageView.test.mjs src/pastedPictures.test.mjs src/openComments.test.mjs src/headings.test.mjs src/doc.test.mjs src/engineList.test.mjs src/typing.test.mjs tests/close.test.mjs",
     "typecheck": "tsc --noEmit",
     "test:flow": "node tests/flow.mjs chromium && node tests/flow.mjs webkit",
     "test:drawing": "node tests/drawing.mjs chromium && node tests/drawing.mjs webkit",
@@ -40,7 +40,7 @@
     "test:contract": "node ../../kition-base/tools/check-manifest.mjs ../kit.json --module public/engine"
   },
   "dependencies": {
-    "@kition/base": "0.2.2026123007",
+    "@kition/base": "0.2.2026123020",
     "@kition/tessera": "0.2.2026123015",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

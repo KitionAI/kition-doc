@@ -47,6 +47,7 @@ impl Walk<'_> {
                     let env = ParaEnv {
                         doc: self.doc,
                         width: 0.0,
+                        margins: (0.0, 0.0),
                         label,
                         fields: &self.fields,
                         show_hidden: self.opts.show_hidden,

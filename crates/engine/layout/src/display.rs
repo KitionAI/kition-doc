@@ -4,6 +4,7 @@ use kition_doc_doc::Palette;
 use kition_doc_doc::color::Color;
 use kition_doc_doc::drawing::{DrawingKind, Effects, Fill, Geom, InkStroke, Line};
 use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign};
+use kition_doc_doc::outline::{shaded, shaded_gradient, with_ends};
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{Border, BorderStyle, Rgb, TabLeader, TextDirection, Underline};
 use kition_doc_doc::section::SectionStart;
@@ -11,6 +12,7 @@ use kition_doc_doc::{Block, Document, Path, StoryRef};
 use kition_doc_fonts::{BezPath, FaceRef};
 use kition_doc_geom::{Rect, Spin};
 
+use crate::letters::Letters;
 use crate::math::MItem;
 use crate::para::{ClKind, LineEnd, ParaLayout};
 use crate::{Page, Placed};
@@ -20,8 +22,32 @@ pub enum Stroke {
     Solid,
     Dotted,
     Dashed,
+    LongDashed,
+    DotDash,
+    DotDotDash,
     Double,
     Wave,
+    DoubleWave,
+}
+
+impl Stroke {
+    /// The lengths of its dashes and gaps in turn, for a line `width` wide; `None` for a line
+    /// without gaps.
+    pub fn dashes(self, width: f32) -> Option<Vec<f32>> {
+        let lengths: &[f32] = match self {
+            Stroke::Dotted => &[1.0, 2.0],
+            Stroke::Dashed => &[4.0, 2.0],
+            Stroke::LongDashed => &[9.0, 3.0],
+            Stroke::DotDash => &[5.0, 2.0, 1.0, 2.0],
+            Stroke::DotDotDash => &[5.0, 2.0, 1.0, 2.0, 1.0, 2.0],
+            Stroke::Solid | Stroke::Double | Stroke::Wave | Stroke::DoubleWave => return None,
+        };
+        Some(lengths.iter().map(|v| v * width).collect())
+    }
+    /// How far apart the middles of the waves of a double wave `width` wide are.
+    pub fn wave_gap(width: f32) -> f32 {
+        (width * 2.4).max(1.6)
+    }
 }
 
 /// How far a face without a bold is emboldened: the width of the stroke around its glyphs, as a
@@ -102,6 +128,8 @@ pub enum Draw {
         gradient: Option<std::sync::Arc<kition_doc_doc::drawing::Gradient>>,
         /// The outline's dash (`None`: solid).
         dash: Option<kition_doc_doc::drawing::Dash>,
+        /// The arrowheads at the start and the end of a line.
+        ends: [Option<kition_doc_doc::drawing::LineEnd>; 2],
     },
     /// An ink stroke: a line through `pts` (page points) with round ends and joins, `width`
     /// wide, in `color` at opacity `alpha`.
@@ -210,6 +238,20 @@ pub struct DisplayOptions {
     /// The comment ranges that run across paragraphs (found by [`page_display`] for the page it
     /// draws): each comment's id, its story and the paragraphs it starts and ends in.
     pub comment_spans: std::sync::Arc<Vec<(u32, StoryRef, Path, Path)>>,
+    pub letters: LetterLook,
+}
+
+/// How much of the look of letters ([`kition_doc_doc::text_look::TextLook`]) is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LetterLook {
+    #[default]
+    All,
+    /// Not the shadow, glow and reflection behind them: letters that are bent to fill a shape.
+    // Note: bend the effects with the letters if art text with both is reported.
+    Bent,
+    /// Letters in one colour, without effects: letters that are turned one by one.
+    // Note: turn their paths with them if vertical text with effects is reported.
+    Turned,
 }
 
 /// The comment ranges of `doc` that run across paragraphs (tables included): each comment's id,
@@ -255,6 +297,7 @@ impl Default for DisplayOptions {
             gridlines: false,
             revisions: MarkupOptions::default(),
             comment_spans: Default::default(),
+            letters: LetterLook::All,
         }
     }
 }
@@ -389,24 +432,31 @@ pub fn revision_color(i: u32) -> Rgb {
 
 fn stroke_of(u: Underline) -> Stroke {
     match u {
-        Underline::Dotted => Stroke::Dotted,
-        Underline::Dashed | Underline::DotDash | Underline::DotDotDash => Stroke::Dashed,
+        Underline::Dotted | Underline::DottedThick => Stroke::Dotted,
+        Underline::Dashed | Underline::DashedThick => Stroke::Dashed,
+        Underline::LongDashed | Underline::LongDashedThick => Stroke::LongDashed,
+        Underline::DotDash | Underline::DotDashThick => Stroke::DotDash,
+        Underline::DotDotDash | Underline::DotDotDashThick => Stroke::DotDotDash,
         Underline::Double => Stroke::Double,
-        Underline::Wavy | Underline::WavyDouble => Stroke::Wave,
-        _ => Stroke::Solid,
+        Underline::Wavy | Underline::WavyThick => Stroke::Wave,
+        Underline::WavyDouble => Stroke::DoubleWave,
+        Underline::None | Underline::Single | Underline::Words | Underline::Thick => Stroke::Solid,
+    }
+}
+
+/// `opts` with the comment ranges that run across paragraphs, where comments show and they are not
+/// told yet: commented text is shaded across them.
+pub fn with_comment_spans<'a>(doc: &Document, opts: &'a DisplayOptions) -> std::borrow::Cow<'a, DisplayOptions> {
+    if opts.markup && opts.revisions.comments && !doc.comments.is_empty() && opts.comment_spans.is_empty() {
+        std::borrow::Cow::Owned(DisplayOptions { comment_spans: std::sync::Arc::new(comment_spans(doc)), ..opts.clone() })
+    } else {
+        std::borrow::Cow::Borrowed(opts)
     }
 }
 
 /// Draw items for a page.
 pub fn page_display(doc: &Document, page: &Page, opts: &DisplayOptions) -> Vec<Draw> {
-    // Commented text is shaded across paragraphs: the ranges that run across them, once a page.
-    let spanned;
-    let opts = if opts.markup && opts.revisions.comments && !doc.comments.is_empty() && opts.comment_spans.is_empty() {
-        spanned = DisplayOptions { comment_spans: std::sync::Arc::new(comment_spans(doc)), ..opts.clone() };
-        &spanned
-    } else {
-        opts
-    };
+    let opts = &*with_comment_spans(doc, opts);
     let mut out = Vec::new();
     let ha = if opts.dim_header { 0.45 } else { 1.0 };
     let ba = if opts.dim_body { 0.45 } else { 1.0 };
@@ -418,9 +468,7 @@ pub fn page_display(doc: &Document, page: &Page, opts: &DisplayOptions) -> Vec<D
             crate::gridlines::draw(doc, items, alpha, &mut out);
         }
     }
-    if opts.markup && (opts.revisions.insertions_deletions || opts.revisions.formatting) && opts.revisions.changed_lines != ChangeBar::None {
-        change_bars(doc, page, &opts.revisions, ba, &mut out);
-    }
+    out.extend(change_bars(doc, page, opts, ba));
     out
 }
 
@@ -429,7 +477,12 @@ pub const CHANGE_BAR: Rgb = Rgb(0x50, 0x50, 0x50);
 
 /// Bars in the margin beside body lines with tracked insertions or deletions, or (when shown)
 /// tracked formatting changes of their text, paragraph or paragraph mark.
-fn change_bars(doc: &Document, page: &Page, m: &MarkupOptions, alpha: f32, out: &mut Vec<Draw>) {
+pub fn change_bars(doc: &Document, page: &Page, opts: &DisplayOptions, alpha: f32) -> Vec<Draw> {
+    let m = &opts.revisions;
+    let mut out = Vec::new();
+    if !opts.markup || !(m.insertions_deletions || m.formatting) || m.changed_lines == ChangeBar::None {
+        return out;
+    }
     // Outside: the left margin, or the outer one of a right-hand page with mirrored margins.
     let right = match m.changed_lines {
         ChangeBar::Right => true,
@@ -462,6 +515,7 @@ fn change_bars(doc: &Document, page: &Page, m: &MarkupOptions, alpha: f32, out: 
             }
         }
     }
+    out
 }
 
 fn border_stroke(s: BorderStyle) -> Stroke {
@@ -500,8 +554,25 @@ fn char_box(pal: &Palette, b: &Border, x0: f32, x1: f32, top: f32, bottom: f32, 
     out.push(rule(pal, r, top - half, r, bottom + half, b, alpha));
 }
 
-/// The draws of placed items in order, art text bent by its warp.
+/// The draws of placed items in order.
 fn placed(doc: &Document, items: &[Placed], opts: &DisplayOptions, alpha: f32, out: &mut Vec<Draw>) {
+    for one in together(items) {
+        one.draw(doc, opts, alpha, out);
+    }
+}
+
+/// A placed item with the ones that are drawn with it: art text with the lines it bends, a box
+/// that cuts off its text or a group drawn as ink with what is in them. Any other item is alone.
+pub struct Together<'a> {
+    pub items: &'a [Placed],
+    /// The shading under each of `items`, for automatic text colour; not told for the items in a
+    /// box or a group, which have their own ([`together`]).
+    backgrounds: Vec<Option<Rgb>>,
+}
+
+/// `items` as they are drawn, in order. Every output goes through here, so that an item is drawn
+/// the same whether the page is drawn at once or, as in a PDF with its tags, piece by piece.
+pub fn together(items: &[Placed]) -> impl Iterator<Item = Together<'_>> {
     // Shading drawn so far (cell and paragraph shading come before their text): what automatic
     // text colour is drawn on.
     let mut fills: Vec<(Rect, Rgb)> = Vec::new();
@@ -517,84 +588,130 @@ fn placed(doc: &Document, items: &[Placed], opts: &DisplayOptions, alpha: f32, o
         }
         _ => None,
     };
-    let mut i = 0;
-    while let Some(it) = items.get(i) {
-        i += 1;
+    let mut i = 0usize;
+    std::iter::from_fn(move || {
+        let it = items.get(i)?;
         if let Placed::Fill { rect, color } = it {
             fills.push((*rect, *color));
         }
-        if let Placed::Warp { rect, warp, items: n, spin } = it {
-            let end = (i + n).min(items.len());
-            let mut flat = Vec::new();
-            for it in items.get(i..end).unwrap_or(&[]) {
-                item(doc, it, opts, alpha, background(&fills, it), &mut flat);
+        let inside = match it {
+            Placed::Warp { items, .. } | Placed::Flat { items, .. } | Placed::Clip { items, .. } => *items,
+            _ => 0,
+        };
+        let end = (i + 1).saturating_add(inside).min(items.len());
+        let items = items.get(i..end)?;
+        i = end;
+        let backgrounds = match it {
+            Placed::Flat { .. } | Placed::Clip { .. } => Vec::new(),
+            _ => items.iter().map(|it| background(&fills, it)).collect(),
+        };
+        Some(Together { items, backgrounds })
+    })
+}
+
+impl Together<'_> {
+    /// Its draws, added to `out`.
+    pub fn draw(&self, doc: &Document, opts: &DisplayOptions, alpha: f32, out: &mut Vec<Draw>) {
+        let Some((it, inside)) = self.items.split_first() else { return };
+        match it {
+            Placed::Warp { rect, warp, spin, .. } => {
+                let mut flat = Vec::new();
+                let opts = DisplayOptions { letters: LetterLook::Bent, ..opts.clone() };
+                for (it, background) in inside.iter().zip(self.backgrounds.iter().skip(1)) {
+                    item(doc, it, &opts, alpha, *background, &mut flat);
+                }
+                let adjust: Vec<(String, f64)> = match warp {
+                    Geom::Preset { adjust, .. } => adjust.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+                    Geom::Custom { .. } => Vec::new(),
+                };
+                spun(*spin, *rect, warp_draws(&flat, *rect, warp.preset_name().unwrap_or(""), &adjust), out);
             }
-            let adjust: Vec<(String, f64)> = match warp {
-                Geom::Preset { adjust, .. } => adjust.iter().map(|(k, v)| (k.clone(), *v)).collect(),
-                Geom::Custom { .. } => Vec::new(),
-            };
-            spun(*spin, *rect, warp_draws(&flat, *rect, warp.preset_name().unwrap_or(""), &adjust), out);
-            i = end;
-            continue;
+            Placed::Flat { .. } => {
+                let mut drawn = Vec::new();
+                placed(doc, inside, opts, alpha, &mut drawn);
+                out.extend(inked(drawn));
+            }
+            Placed::Clip { rect, .. } => {
+                let mut drawn = Vec::new();
+                placed(doc, inside, opts, alpha, &mut drawn);
+                out.push(Draw::Clipped { rect: *rect, items: drawn });
+            }
+            _ => item(doc, it, opts, alpha, self.backgrounds.first().copied().flatten(), out),
         }
-        if let Placed::Flat { items: n, .. } = it {
-            let end = (i + n).min(items.len());
-            let mut drawn = Vec::new();
-            placed(doc, items.get(i..end).unwrap_or(&[]), opts, alpha, &mut drawn);
-            out.extend(inked(drawn));
-            i = end;
-            continue;
-        }
-        if let Placed::Clip { rect, items: n } = it {
-            let end = (i + n).min(items.len());
-            let mut drawn = Vec::new();
-            placed(doc, items.get(i..end).unwrap_or(&[]), opts, alpha, &mut drawn);
-            out.push(Draw::Clipped { rect: *rect, items: drawn });
-            i = end;
-            continue;
-        }
-        item(doc, it, opts, alpha, background(&fills, it), out);
     }
+
+    /// The text of the lines art text bends, where it was laid out before it was bent and turned
+    /// with it, drawn so that nothing of it is seen: what is found and copied in a file whose
+    /// letters are outlines. Each line's item with its draws.
+    pub fn unseen_text(&self, doc: &Document, opts: &DisplayOptions) -> Vec<(&Placed, Vec<Draw>)> {
+        let Some((Placed::Warp { rect, spin, .. }, lines)) = self.items.split_first() else { return Vec::new() };
+        let opts = DisplayOptions { letters: LetterLook::Bent, ..opts.clone() };
+        let unseen = |it: &Placed| {
+            let (mut drawn, mut out) = (Vec::new(), Vec::new());
+            item(doc, it, &opts, 0.0, None, &mut drawn);
+            spun(*spin, *rect, glyphs_only(drawn), &mut out);
+            out
+        };
+        lines.iter().map(|it| (it, unseen(it))).collect()
+    }
+}
+
+/// The glyph runs of `draws`, turned as they are.
+fn glyphs_only(draws: Vec<Draw>) -> Vec<Draw> {
+    draws
+        .into_iter()
+        .filter_map(|d| match d {
+            Draw::Glyphs { .. } => Some(d),
+            Draw::Turned { x, y, turn, items } => Some(Draw::Turned { x, y, turn, items: glyphs_only(items) }),
+            Draw::Rotated { cx, cy, spin, items } => Some(Draw::Rotated { cx, cy, spin, items: glyphs_only(items) }),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Art text (KitDrawing 1.3 DR26): the glyphs of `flat` (a text box's text as laid out) as
 /// outlines filling `rect`, bent by `preset` at its `adjust` values with the warp geometry Kition's kits share.
 /// Underlines, highlights and other marks are left out.
 pub fn warp_draws(flat: &[Draw], rect: Rect, preset: &str, adjust: &[(String, f64)]) -> Vec<Draw> {
-    // Each run's letters with how they are painted: filled in the text's colour, or (outlined
-    // letters, already drawn as paths) with their own fill and outline.
-    let runs: Vec<(Option<Rgb>, Option<(Rgb, f32)>, Vec<BezPath>)> = flat
+    // Each run's letters with how they are painted: filled in the text's colour, or (letters with
+    // a look of their own, already drawn as paths) as they are.
+    let runs: Vec<(Draw, Vec<BezPath>)> = flat
         .iter()
         .filter_map(|d| match d {
-            Draw::Path { segs, fill, stroke, stroke_width, .. } => Some((*fill, stroke.map(|s| (s, *stroke_width)), vec![bez_path(segs)])),
-            _ => glyph_outlines(d).map(|(color, paths)| (Some(color), None, paths)),
+            Draw::Path { segs, .. } => Some((d.clone(), vec![bez_path(segs)])),
+            Draw::Glyphs { alpha, .. } if *alpha <= 0.0 => None,
+            Draw::Glyphs { color, alpha, .. } => Some((filled(Vec::new(), *color, *alpha), glyph_outlines(d)?.1)),
+            _ => None,
         })
         .collect();
-    let ink = runs.iter().flat_map(|(_, _, ps)| ps).map(kurbo::Shape::bounding_box).reduce(|a, b| a.union(b));
+    let ink = runs.iter().flat_map(|(_, ps)| ps).map(kurbo::Shape::bounding_box).reduce(|a, b| a.union(b));
     let Some(ink) = ink.filter(|b| b.width() > 0.0 && b.height() > 0.0) else { return Vec::new() };
     let (w, h) = (f64::from(rect.w).max(1.0), f64::from(rect.h).max(1.0));
     // The ink fills the box, then bends with it.
     let fit = kurbo::Affine::scale_non_uniform(w / ink.width(), h / ink.height()) * kurbo::Affine::translate(-ink.origin().to_vec2());
     let back = kurbo::Affine::translate((f64::from(rect.x), f64::from(rect.y)));
     runs.into_iter()
-        .filter(|(_, _, ps)| !ps.is_empty())
-        .map(|(fill, stroke, paths)| {
-            let mut segs = Vec::new();
-            for p in paths {
-                // A bent path comes back flattened; the plain warp keeps the letters' curves.
-                path_segs(&(back * kition_office_core::warp::warp_path_adj(preset, adjust, w, h, &(fit * &p))), &mut segs);
+        .filter(|(_, ps)| !ps.is_empty())
+        .map(|(mut drawn, paths)| {
+            if let Draw::Path { segs, gradient, .. } = &mut drawn {
+                segs.clear();
+                for p in paths {
+                    // A bent path comes back flattened; the plain warp keeps the letters' curves.
+                    path_segs(&(back * kition_office_core::warp::warp_path_adj(preset, adjust, w, h, &(fit * &p))), segs);
+                }
+                // A gradient runs across the shape the letters fill.
+                if let Some(g) = gradient {
+                    *g = std::sync::Arc::new(PathGradient { gradient: g.gradient.clone(), rect });
+                }
             }
-            Draw::Path {
-                segs,
-                fill,
-                fill_alpha: 1.0,
-                gradient: None,
-                stroke: stroke.map(|s| s.0),
-                stroke_width: stroke.map_or(0.0, |s| s.1),
-                stroke_alpha: 1.0,
-            }
+            drawn
         })
         .collect()
+}
+
+/// A path filled in one colour.
+pub(crate) fn filled(segs: Vec<PathSeg>, color: Rgb, alpha: f32) -> Draw {
+    Draw::Path { segs, fill: Some(color), fill_alpha: alpha, gradient: None, stroke: None, stroke_width: 0.0, stroke_alpha: 1.0 }
 }
 
 /// [`PathSeg`]s as a path.
@@ -614,7 +731,7 @@ fn bez_path(segs: &[PathSeg]) -> BezPath {
 
 /// The outlines of a glyph run's glyphs where they are placed, in page points, with its colour.
 /// `None` for a draw that isn't glyphs.
-fn glyph_outlines(d: &Draw) -> Option<(Rgb, Vec<BezPath>)> {
+pub(crate) fn glyph_outlines(d: &Draw) -> Option<(Rgb, Vec<BezPath>)> {
     let Draw::Glyphs { face, size, horizontal_scale, glyphs, color, synth_italic, .. } = d else { return None };
     let db = kition_doc_fonts::FontDb::global();
     let k = f64::from(*size) / face.upem.max(1.0);
@@ -636,14 +753,18 @@ fn glyph_outlines(d: &Draw) -> Option<(Rgb, Vec<BezPath>)> {
 fn outlined(draws: Vec<Draw>) -> Vec<Draw> {
     draws
         .iter()
-        .filter_map(glyph_outlines)
-        .filter(|(_, paths)| !paths.is_empty())
-        .map(|(color, paths)| {
+        .filter_map(|d| match d {
+            // Unseen letters are not ink.
+            Draw::Glyphs { alpha, .. } if *alpha > 0.0 => glyph_outlines(d).map(|(color, paths)| (color, *alpha, paths)),
+            _ => None,
+        })
+        .filter(|(_, _, paths)| !paths.is_empty())
+        .map(|(color, alpha, paths)| {
             let mut segs = Vec::new();
             for p in paths {
                 path_segs(&p, &mut segs);
             }
-            Draw::Path { segs, fill: Some(color), fill_alpha: 1.0, gradient: None, stroke: None, stroke_width: 0.0, stroke_alpha: 1.0 }
+            filled(segs, color, alpha)
         })
         .collect()
 }
@@ -665,7 +786,7 @@ fn inked(draws: Vec<Draw>) -> Vec<Draw> {
 }
 
 /// A path's elements as [`PathSeg`]s, quadratic curves raised to cubics.
-fn path_segs(path: &BezPath, segs: &mut Vec<PathSeg>) {
+pub(crate) fn path_segs(path: &BezPath, segs: &mut Vec<PathSeg>) {
     let mut last = kurbo::Point::ZERO;
     let f = |q: kurbo::Point| (q.x as f32, q.y as f32);
     for el in path.elements() {
@@ -692,6 +813,22 @@ fn path_segs(path: &BezPath, segs: &mut Vec<PathSeg>) {
     }
 }
 
+/// The box of the text around cluster `k` that has its look and size, on its line: at `x`, with
+/// its baseline at `base`. Spaces at the end of the line are not in it.
+fn look_area(pl: &ParaLayout, line: &crate::para::Line, k: usize, x: f32, base: f32) -> Rect {
+    let style = |k: usize| pl.clusters.get(k).and_then(|c| pl.styles.get(usize::from(c.style)));
+    let Some(st) = style(k).filter(|st| st.rc.look.is_some()) else { return Rect::default() };
+    let same = |k: usize| style(k).is_some_and(|o| o.size == st.size && o.shift == st.shift && o.rc.look == st.rc.look);
+    let start = (line.c0..k).rev().take_while(|k| same(*k)).last().unwrap_or(k);
+    let mut end = (k..line.c1).take_while(|k| same(*k)).last().map_or(k, |k| k + 1);
+    while end == line.c1 && end > k + 1 && pl.clusters.get(end - 1).is_some_and(|c| c.kind != ClKind::Text) {
+        end -= 1;
+    }
+    let (x0, x1) = line.spans(start, end).iter().fold((f32::MAX, f32::MIN), |(a, b), s| (a.min(s.0), b.max(s.1)));
+    let base = base - st.shift - st.row_shift;
+    Rect::new(x + x0, base - st.ascent, (x1 - x0).max(0.0), st.ascent + st.descent)
+}
+
 /// `background`: the shading under a paragraph's lines, for their automatic text colour.
 fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, background: Option<Rgb>, out: &mut Vec<Draw>) {
     match it {
@@ -707,10 +844,12 @@ fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, backgrou
             spun(*spin, *rect, items, out)
         }
         Placed::Graphic { rect, graphic, spin, .. } => spun(*spin, *rect, graphic_draws(doc, graphic, *rect, alpha, opts.placeholders), out),
-        // Drawn with the items it bends (`placed`).
+        // Drawn with the items they hold ([`Together::draw`]).
         Placed::Cell { .. } | Placed::Object { .. } | Placed::Warp { .. } | Placed::Flat { .. } | Placed::Clip { .. } => {}
         Placed::Lines { story, path, para, l0, l1, x, y, turn } if turn.is_turned() => {
             let mut items = Vec::new();
+            let upright = *turn == TextDirection::Down && para.upright != crate::para::Upright::None;
+            let opts = &if upright { DisplayOptions { letters: LetterLook::Turned, ..opts.clone() } } else { opts.clone() };
             lines(doc, *story, path, para, *l0, *l1, 0.0, 0.0, opts, alpha, background, &mut items);
             // Link areas are axis-aligned page rectangles: turned text gets none.
             for d in &mut items {
@@ -718,13 +857,37 @@ fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, backgrou
                     *link = None;
                 }
             }
-            if *turn == TextDirection::Down && para.upright != crate::para::Upright::None {
+            if upright {
                 items = upright_east_asian(items);
             }
             out.push(Draw::Turned { x: *x, y: *y, turn: *turn, items });
         }
         Placed::Lines { story, path, para, l0, l1, x, y, .. } => lines(doc, *story, path, para, *l0, *l1, *x, *y, opts, alpha, background, out),
     }
+}
+
+/// The face that draws `c` in text set in `st`: its own, or the one that stands in for it there.
+fn face_with(st: &crate::para::StyleRun, c: char) -> FaceRef {
+    kition_doc_fonts::face_runs(c.encode_utf8(&mut [0; 4]), st.face, st.rc.bold, st.rc.italic).first().and_then(|(_, face)| *face).unwrap_or(st.face)
+}
+
+/// A drop cap as it is drawn: its clusters (the line's first ones), its box in the paragraph (its
+/// text's height, within the lines it spans) and how far its baseline is below its line's.
+struct DropCap {
+    clusters: usize,
+    area: Rect,
+    baseline: f32,
+}
+
+fn drop_cap(pl: &ParaLayout, line: &crate::para::Line) -> Option<DropCap> {
+    let (clusters, ..) = pl.drop_cap?;
+    let place = pl.drop_cap_place;
+    let style = pl.styles.get(pl.clusters.get(line.c0)?.style as usize)?;
+    let x = line.cl_left(line.c0)? - place.left;
+    let baseline = line.baseline + place.baseline;
+    let top = (baseline - style.shift - style.ascent).max(line.baseline + place.top);
+    let bottom = (baseline - style.shift + style.descent).min(line.baseline + place.bottom);
+    Some(DropCap { clusters, area: Rect::new(x, top, pl.drop_cap_w, (bottom - top).max(0.0)), baseline: place.baseline })
 }
 
 fn lines(
@@ -795,6 +958,8 @@ fn lines(
                 }
             }
         }
+        // A drop cap takes no room on its line: its marks go where the letter hangs.
+        let cap = if li == 0 { drop_cap(pl, line) } else { None };
         // Backgrounds first: highlight and character shading; character borders group equal adjacent borders.
         let mut open: Option<(Border, f32, f32, f32, f32)> = None;
         for k in line.c0..line.c1 {
@@ -803,7 +968,12 @@ fn lines(
             if c.kind == ClKind::Marker {
                 continue;
             }
-            let band = crate::two_lines::cluster_box(pl, line, k);
+            let hung = cap.as_ref().filter(|cap| k < cap.clusters);
+            if hung.is_some() && k > line.c0 {
+                continue;
+            }
+            let (cx, nx) = hung.map_or((cx, nx), |cap| (cap.area.x, cap.area.right()));
+            let band = hung.map(|cap| cap.area).or_else(|| crate::two_lines::cluster_box(pl, line, k));
             let band_top = band.map_or(top, |rect| top + rect.y - line.top);
             let band_bottom = band.map_or(bottom, |rect| band_top + rect.h);
             if let Some(h) = st.rc.highlight.or_else(|| pal.opt(st.rc.shading.as_ref())) {
@@ -880,6 +1050,8 @@ fn lines(
                 ranges: Vec::new(),
             });
         }
+        // What is behind the letters: under all of them, over their shading.
+        let (letters_at, mut behind) = (out.len(), Vec::new());
         // Glyph runs grouped by style.
         let mut k = line.c0;
         while k < line.c1 {
@@ -893,11 +1065,20 @@ fn lines(
             let mut text = String::new();
             let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
             let run_start = k;
+            // An equation's underline and strikethrough follow its own text, apart from the text beside it.
+            let lined = st.rc.underline != Underline::None || st.rc.strike || st.rc.double_strike;
+            let formula = |k: usize| match pl.clusters.get(k)?.kind {
+                ClKind::Object(oi) if lined => pl.maths.iter().find(|(m, _)| *m == oi).map(|(_, ml)| ml),
+                _ => None,
+            };
             // Clusters set across the line are a run of their own.
             let set_across = pl.across.iter().find(|r| r.start == run_start);
             while k < line.c1 {
                 let Some(c) = pl.clusters.get(k) else { break };
                 if c.style != si || set_across.is_some_and(|r| k >= r.end) || k > run_start && pl.across.iter().any(|r| r.start == k) {
+                    break;
+                }
+                if k > run_start && (formula(k).is_some() || formula(run_start).is_some()) {
                     break;
                 }
                 let cx = x + line.cl_left(k).unwrap_or(0.0);
@@ -1021,38 +1202,28 @@ fn lines(
                     link: rc.link.clone(),
                     ranges,
                 };
-                match rc.text_outline {
-                    // Outlined letters (a visible `w14:textOutline`) are drawn as outlines:
-                    // filled and stroked, not text.
-                    Some(o) => {
-                        let fill = match o.fill {
-                            None => Some(color),
-                            Some(paint) => paint.map(|p| p.resolve(&pal)),
-                        };
-                        if let Some((_, paths)) = glyph_outlines(&run) {
-                            let mut segs = Vec::new();
-                            for p in paths {
-                                path_segs(&p, &mut segs);
-                            }
-                            out.push(Draw::Path {
-                                segs,
-                                fill,
-                                fill_alpha: alpha,
-                                gradient: None,
-                                stroke: Some(o.stroke.resolve(&pal)),
-                                stroke_width: o.width,
-                                stroke_alpha: alpha,
-                            });
-                        }
+                let letters = Letters {
+                    run,
+                    color,
+                    alpha,
+                    look: rc.look.as_deref().filter(|_| ins.is_none() && del.is_none()),
+                    outline: rc.text_outline,
+                    ink: rc.text_blur,
+                    turned: opts.letters == LetterLook::Turned || set_across.is_some(),
+                    area: look_area(pl, line, run_start, x, base),
+                    palette: &pal,
+                };
+                if opts.letters == LetterLook::All && set_across.is_none() {
+                    letters.draw_behind(&mut behind);
+                }
+                let along = |r: std::ops::Range<usize>| pl.clusters.get(r).unwrap_or(&[]).iter().map(|c| c.adv).sum();
+                match set_across.filter(|_| rc.text_outline.is_none() && !rc.text_blur) {
+                    Some(r) => {
+                        let mut drawn = Vec::new();
+                        letters.draw(&mut drawn);
+                        out.extend(drawn.into_iter().map(|run| across_line(run, x + line.cl_left(run_start).unwrap_or(0.0), along(r.clone()))));
                     }
-                    // Letters with a blurred shadow, glow or reflection are ink, printed as a
-                    // picture (the effects aren't drawn).
-                    None if rc.text_blur => out.extend(outlined(vec![run])),
-                    None if let Some(r) = set_across => {
-                        let along = pl.clusters.get(r.clone()).unwrap_or(&[]).iter().map(|c| c.adv).sum();
-                        out.push(across_line(run, x + line.cl_left(run_start).unwrap_or(0.0), along));
-                    }
-                    None => out.push(run),
+                    None => letters.draw(out),
                 }
             }
             // Decorations across the run (underline skips trailing spaces of the line). Right-to-left
@@ -1064,7 +1235,6 @@ fn lines(
             {
                 end_k -= 1;
             }
-            let thick = (st.size / 18.0).max(0.5);
             let underline = match (ins_mark, del_mark) {
                 (Some(InsertMark::Underline), _) | (_, Some(DeleteMark::Underline)) => Underline::Single,
                 (Some(InsertMark::DoubleUnderline), _) => Underline::Double,
@@ -1072,12 +1242,27 @@ fn lines(
             };
             let double = rc.double_strike || del_mark == Some(DeleteMark::DoubleStrikethrough);
             let struck = rc.strike || double || ins_mark == Some(InsertMark::Strikethrough) || del_mark == Some(DeleteMark::Strikethrough);
-            let spans = if underline != Underline::None || struck { line.spans(run_start, end_k) } else { Vec::new() };
-            for (x0, x1) in spans.into_iter().map(|(a, b)| (x + a, x + b)).filter(|(a, b)| b > a) {
+            let hung = cap.as_ref().filter(|cap| run_end <= cap.clusters);
+            // A drop cap's underline stays off the text below it.
+            let foot = hung.map_or(f32::MAX, |cap| base - line.baseline + cap.area.bottom());
+            let base = hung.map_or(base, |cap| base + cap.baseline);
+            let at = base - st.shift - st.row_shift;
+            // Where the lines go: from, to, and the baseline and size of the text there.
+            let spans: Vec<(f32, f32, f32, f32)> = match (hung, formula(run_start)) {
+                _ if underline == Underline::None && !struck => Vec::new(),
+                (Some(cap), _) => vec![(x + cap.area.x, x + cap.area.right(), at, st.size)],
+                (_, Some(ml)) => {
+                    let left = x + line.cl_left(run_start).unwrap_or(0.0);
+                    text_pieces(&ml.items).into_iter().map(|(a, b, up, size)| (left + a, left + b, base - up, size)).collect()
+                }
+                _ => line.spans(run_start, end_k).into_iter().map(|(a, b)| (x + a, x + b, at, st.size)).collect(),
+            };
+            for (x0, x1, at, size) in spans.into_iter().filter(|(a, b, ..)| b > a) {
+                let thick = (size / 18.0).max(0.5);
                 if underline != Underline::None {
-                    let uy = base - st.shift - st.row_shift + st.size * 0.12;
+                    let uy = (at + size * 0.12).min(foot - thick);
                     let ucolor = pal.opt(rc.underline_color.as_ref()).unwrap_or(color);
-                    if underline == Underline::Words {
+                    if underline == Underline::Words && hung.is_none() && formula(run_start).is_none() {
                         for kk in run_start..end_k {
                             let Some(c) = pl.clusters.get(kk) else { continue };
                             if c.kind != ClKind::Text {
@@ -1091,17 +1276,18 @@ fn lines(
                             out.push(Draw::Line { x0: a, y0: uy, x1: b, y1: uy, width: thick, color: ucolor, stroke: Stroke::Solid, alpha });
                         }
                     } else {
-                        let w = if underline == Underline::Thick { thick * 2.0 } else { thick };
+                        let w = if underline.is_thick() { thick * 2.0 } else { thick };
                         out.push(Draw::Line { x0, y0: uy, x1, y1: uy, width: w, color: ucolor, stroke: stroke_of(underline), alpha });
                     }
                 }
                 if struck {
-                    let sy = base - st.shift - st.row_shift - st.size * 0.28;
+                    let sy = at - size * 0.28;
                     let stroke = if double { Stroke::Double } else { Stroke::Solid };
                     out.push(Draw::Line { x0, y0: sy, x1, y1: sy, width: thick, color, stroke, alpha });
                 }
             }
         }
+        out.splice(letters_at..letters_at, behind);
         // Proofing squiggles.
         for (a, b, grammar) in pl.issues.iter().filter(|_| opts.proofing) {
             if *b <= line.start || *a >= line.stop {
@@ -1130,8 +1316,9 @@ fn lines(
             let (Some(c), Some(a), Some(b)) = (pl.clusters.get(*k), line.cl_left(*k), line.cl_right(*k)) else { continue };
             let Some(st) = pl.styles.get(c.style as usize) else { continue };
             let Some(ch) = leader.char() else { continue };
-            let gid = st.face.glyph_for(ch);
-            let adv = (st.face.advance(gid) as f32 * st.size / st.face.upem.max(1.0) as f32).max(1.0);
+            let face = face_with(st, ch);
+            let gid = face.glyph_for(ch);
+            let adv = (face.advance(gid) as f32 * st.size / face.upem.max(1.0) as f32).max(1.0);
             // Dots step a whole tenth of a point apart, the mark's advance rounded up
             // (10.5 pt Helvetica Neue's 2.92 pt full stop 3 pt apart, 11 pt's 3.06 pt 3.1 pt apart,
             // 12 pt PingFang's 3.17 pt 3.2 pt apart).
@@ -1147,11 +1334,11 @@ fn lines(
             // An underscore leader is one unbroken line, in fonts whose
             // underscores don't meet too: a rule over the marks' ink, the marks kept as text.
             let rule = (*leader == TabLeader::Underscore)
-                .then(|| kition_doc_fonts::math::glyph_bounds(&st.face, gid))
+                .then(|| kition_doc_fonts::math::glyph_bounds(&face, gid))
                 .flatten()
                 .zip(glyphs.first().zip(glyphs.last()))
                 .map(|((x0, y0, x1, y1), (first, last))| {
-                    let k = st.size / st.face.upem.max(1.0) as f32;
+                    let k = st.size / face.upem.max(1.0) as f32;
                     let (top, bottom) = (base - y1 * k, base - y0 * k);
                     Draw::Line {
                         x0: first.1 + x0 * k,
@@ -1168,7 +1355,7 @@ fn lines(
             let bytes = ch.len_utf8();
             let ranges = (0..glyphs.len()).map(|index| index * bytes..(index + 1) * bytes).collect();
             out.push(Draw::Glyphs {
-                face: st.face,
+                face,
                 size: st.size,
                 horizontal_scale: st.width_scale,
                 glyphs,
@@ -1338,6 +1525,30 @@ fn section_break_mark(start: SectionStart, x0: f32, x1: f32, base: f32, size: f3
     out.push(Draw::MarkText { x: tx, baseline: mid + lsize * 0.33, size: lsize, text: text.into() });
 }
 
+/// The pieces of an equation's text, those side by side on one baseline and of one size together, as
+/// (from, to, how far the baseline is above the equation's, size).
+fn text_pieces(items: &[MItem]) -> Vec<(f32, f32, f32, f32)> {
+    let mut pieces: Vec<(f32, f32, f32, f32)> = items
+        .iter()
+        .filter_map(|it| {
+            let MItem::Glyphs { face, size, glyphs, text, .. } = it else { return None };
+            let (_, _, up) = *glyphs.first().filter(|_| !text.trim().is_empty())?;
+            let end = |(gid, x, _): &(u32, f32, f32)| x + face.advance(*gid) as f32 * size / face.upem.max(1.0) as f32;
+            Some((glyphs.iter().map(|g| g.1).reduce(f32::min)?, glyphs.iter().map(end).reduce(f32::max)?, up, *size))
+        })
+        .collect();
+    pieces.sort_by(|a, b| (a.2, a.3, a.0).partial_cmp(&(b.2, b.3, b.0)).unwrap_or(std::cmp::Ordering::Equal));
+    pieces.dedup_by(|next, last| {
+        // The room around an operator is part of the text; another structure between them is not.
+        let joined = (next.2 - last.2).abs() < 0.01 && (next.3 - last.3).abs() < 0.01 && next.0 - last.1 < next.3 * 0.4;
+        if joined {
+            last.1 = last.1.max(next.1);
+        }
+        joined
+    });
+    pieces
+}
+
 /// An equation's glyphs and rules with its origin at (`x`, `base`).
 fn equation(items: &[MItem], x: f32, base: f32, alpha: f32, screen: bool, out: &mut Vec<Draw>) {
     for it in items {
@@ -1399,6 +1610,7 @@ fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32, prompts: b
                 effects: Box::default(),
                 gradient: kition_doc_doc::drawing::fill_gradient(fill, &pal).map(std::sync::Arc::new),
                 dash: None,
+                ends: [stroke.head, stroke.tail],
             }),
             GraphicItem::Path { segs, fill, stroke } => {
                 let segs = page_segs(segs, |x, y| (rect.x + x * sx, rect.y + y * sy));
@@ -1492,6 +1704,18 @@ fn page_segs(segs: &[PathSeg], map: impl Fn(f32, f32) -> (f32, f32)) -> Vec<Path
     out
 }
 
+/// The box shape `o`, laid out at `rect`, is drawn in: `rect`, which is at least a point wide and
+/// high, but as flat as a line of no height or width is, so a level line is drawn level.
+pub(crate) fn drawn_rect(o: &InlineObject, rect: Rect) -> Rect {
+    match o {
+        InlineObject::Shape { geometry, w, h, .. } if kition_doc_doc::drawing::is_line(geometry) => {
+            let side = |own: f32, laid: f32| if own <= 0.0 && laid <= 1.0 { 0.0 } else { laid };
+            Rect { w: side(*w, rect.w), h: side(*h, rect.h), ..rect }
+        }
+        _ => rect,
+    }
+}
+
 /// What a shape is drawn from: its stored look.
 struct Look<'a> {
     kind: DrawingKind,
@@ -1526,25 +1750,40 @@ fn shape_draws(pal: &kition_doc_doc::Palette, rect: Rect, look: &Look, opts: &Di
         let width = if width.is_finite() { width.clamp(0.0, 200.0) } else { 0.75 };
         let gradient = dr::fill_gradient(look.fill, pal).map(|gradient| std::sync::Arc::new(PathGradient { gradient, rect }));
         for p in paths {
-            let mut segs = Vec::new();
-            path_segs(&dr::path_outline(p, rect.x, rect.y, rect.w, rect.h), &mut segs);
-            if segs.is_empty() {
+            let path = dr::path_outline(p, rect.x, rect.y, rect.w, rect.h);
+            let mode = p.fill_mode();
+            let (fill, stroke) = (fill.filter(|_| p.filled).map(|c| shaded(c, mode)), stroke.filter(|_| p.stroked));
+            if path.elements().is_empty() || fill.is_none() && stroke.is_none() {
                 continue;
             }
-            let (fill, stroke) = (fill.filter(|_| p.filled), stroke.filter(|_| p.stroked));
-            if fill.is_none() && stroke.is_none() {
-                continue;
-            }
-            let gradient = gradient.clone().filter(|_| fill.is_some());
-            out.push(Draw::Path {
-                segs,
+            let gradient = gradient.clone().filter(|_| fill.is_some()).map(|g| match p.shade {
+                Some(_) => std::sync::Arc::new(PathGradient { gradient: shaded_gradient(&g.gradient, mode), rect }),
+                None => g,
+            });
+            let as_segs = |path: &BezPath| {
+                let mut segs = Vec::new();
+                path_segs(path, &mut segs);
+                segs
+            };
+            let draw = |path: &BezPath, fill, gradient, stroke| Draw::Path {
+                segs: as_segs(path),
                 fill,
                 fill_alpha: dr::fill_alpha(look.fill),
                 gradient,
                 stroke,
                 stroke_width: width,
                 stroke_alpha: dr::line_alpha(look.stroke),
-            });
+            };
+            let ends = |c| (c, with_ends(&path, f64::from(width.max(0.25)), look.stroke.head, look.stroke.tail));
+            match stroke.map(ends).filter(|(_, (_, heads))| !heads.is_empty()) {
+                // The line stops short of its arrowheads; what it fills does not.
+                Some((color, (shaft, heads))) => {
+                    out.extend(fill.map(|_| draw(&path, fill, gradient, None)));
+                    out.push(draw(&shaft, None, None, stroke));
+                    out.extend(heads.iter().map(|head| filled(as_segs(head), color, dr::line_alpha(look.stroke))));
+                }
+                None => out.push(draw(&path, fill, gradient, stroke)),
+            }
         }
         return;
     }
@@ -1558,6 +1797,7 @@ fn shape_draws(pal: &kition_doc_doc::Palette, rect: Rect, look: &Look, opts: &Di
         effects: Box::new(kition_doc_doc::effects::resolved(look.effects, pal)),
         gradient: dr::fill_gradient(look.fill, pal).map(std::sync::Arc::new),
         dash: dr::line_dash(look.stroke),
+        ends: [look.stroke.head, look.stroke.tail],
     });
 }
 
@@ -1850,7 +2090,7 @@ fn object_draws(doc: &Document, o: &InlineObject, rect: Rect, outer: Spin, alpha
             let ink = ink_in(o, rect);
             let look = Look { kind: *kind, geometry, fill, stroke, effects: &effects, ink: &ink };
             let mut items = Vec::new();
-            shape_draws(&doc.palette(), rect, &look, opts, &mut items);
+            shape_draws(&doc.palette(), drawn_rect(o, rect), &look, opts, &mut items);
             spun(own, rect, items, out)
         }
         InlineObject::Group { .. } => {

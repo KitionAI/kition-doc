@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-markdown-task-lists
+feature: doc.file.documents
+intent: The tasks of a Markdown list ([x] and [ ]) are check boxes of the document, and tasks again in an exported Markdown file. They stayed as [x] and [ ].
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/formats/src/tests.rs, a Markdown text
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-formats
+      filter: markdown_tasks_are_check_boxes
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-30"

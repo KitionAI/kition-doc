@@ -97,7 +97,7 @@ fn fail(cmd: &str, e: DrawingError) -> CmdError {
 
 /// Objects `KitDrawing` describes: shapes and text boxes, ink (1.2), not shapes of custom paths
 /// (freeforms), charts (1.1), and pictures.
-fn is_drawing(o: &InlineObject) -> bool {
+pub(crate) fn is_drawing(o: &InlineObject) -> bool {
     match o {
         InlineObject::Image { .. } => true,
         InlineObject::Shape { kind, geometry, .. } => *kind == DrawingKind::Ink || !matches!(geometry, Geom::Custom { .. }),
@@ -887,24 +887,10 @@ fn stored_marks(pr: &CharProps, props: &mut kition_office_core::stored::RunProps
     props.spacing = pr.spacing.map(f64::from);
 }
 
-/// The underline a document draws for a shared underline word: a thick or long line it does not
-/// draw is the line it draws for it (as the `.docx` reader reads `w:u`).
+/// A shared underline as a document's own.
 fn doc_underline(u: kition_office_core::stored::Underline) -> kition_doc_doc::props::Underline {
-    use kition_doc_doc::props::Underline as Doc;
-    use kition_office_core::stored::Underline as Shared;
-    match u {
-        Shared::None => Doc::None,
-        Shared::Single => Doc::Single,
-        Shared::Words => Doc::Words,
-        Shared::Double => Doc::Double,
-        Shared::Thick => Doc::Thick,
-        Shared::Dotted | Shared::DottedThick => Doc::Dotted,
-        Shared::Dashed | Shared::DashedThick | Shared::LongDashed | Shared::LongDashedThick => Doc::Dashed,
-        Shared::DotDash | Shared::DotDashThick => Doc::DotDash,
-        Shared::DotDotDash | Shared::DotDotDashThick => Doc::DotDotDash,
-        Shared::Wavy | Shared::WavyThick => Doc::Wavy,
-        Shared::WavyDouble => Doc::WavyDouble,
-    }
+    // Both have the same words.
+    kition_doc_doc::props::Underline::parse(u.name()).unwrap_or(kition_doc_doc::props::Underline::Single)
 }
 
 /// How `placement.page` is written: the page's id.

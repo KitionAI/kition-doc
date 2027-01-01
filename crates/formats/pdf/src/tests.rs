@@ -258,6 +258,24 @@ fn a_watermark_in_east_asian_text_is_text_in_the_file() {
     }
 }
 
+/// Emoji and Arabic are drawn in fonts of the kit and stay text in the file.
+#[test]
+fn emoji_and_arabic_are_text_in_the_file() {
+    let fonts = kition_doc_fonts::FontDb::global();
+    if ![kition_doc_fonts::ARABIC_FALLBACK_FAMILY, kition_doc_fonts::EMOJI_FAMILY].iter().all(|family| fonts.has_family(family)) {
+        eprintln!("skipped: no kition-resources checkout next to the repository");
+        return;
+    }
+    for text in ["Done \u{2705} \u{1f680}", "\u{2764}\u{fe0f}", "\u{633}\u{644}\u{627}\u{645}"] {
+        let mut d = Document::new();
+        d.body = vec![para_block(Paragraph::with_text(text, CharProps::default()))];
+        let pdf = export(&d, &PdfOptions { compress: false, ..Default::default() }).unwrap();
+        // An emoji is a drawing of its own among the glyphs of its font.
+        assert_eq!(String::from_utf8_lossy(&pdf).contains("/Type3"), !text.contains('\u{633}'), "{text:?}");
+        assert_eq!(squash(&extract_text(&pdf).concat()), text, "{text:?}");
+    }
+}
+
 #[test]
 fn tracked_deletions_are_left_out_without_markup() {
     use kition_doc_doc::{Revision, RevisionKind};
@@ -434,6 +452,9 @@ fn shapes_have_paths() {
         assert!(shape_path(&Geom::preset(k), &r).is_some(), "{k:?}");
     }
     assert!(shape_path(&Geom::preset("ellipse"), &Rect::new(0.0, 0.0, f32::NAN, 1.0)).is_none());
+    // A level line has a box of no height; nothing else is drawn in one.
+    assert!(shape_path(&Geom::preset("line"), &Rect::new(0.0, 5.0, 10.0, 0.0)).is_some());
+    assert!(shape_path(&Geom::preset("ellipse"), &Rect::new(0.0, 5.0, 10.0, 0.0)).is_none());
     assert_eq!(parse_iso("2024-02-03T04:05:06Z"), Some((2024, 2, 3, 4, 5, 6)));
     assert_eq!(parse_iso("garbage"), None);
     assert_eq!(civil(0), (1970, 1, 1, 0, 0, 0));

@@ -25,6 +25,23 @@ pub fn table(face: &FontFace) -> Option<Arc<MathTable>> {
     t
 }
 
+/// The kit's face that lends equations their signs; `None` when it is not here and not to come.
+pub fn signs() -> Option<FaceRef> {
+    let db = FontDb::global();
+    let face = db.has_family(crate::MATH_SIGNS_FAMILY).then(|| db.face(crate::MATH_SIGNS_FAMILY, "Regular"))?;
+    face.named(crate::MATH_SIGNS_FAMILY).then(|| FaceRef::of(&face))
+}
+
+/// The `MATH` table of [`signs`]. A file still to come is asked for, and the equation is laid out again
+/// with it.
+pub fn sign_table(face: &FontFace) -> Option<Arc<MathTable>> {
+    if face.is_to_come() {
+        face.need_file();
+        return None;
+    }
+    table(face)
+}
+
 /// Ink bounds of a glyph in font units, y up: (x_min, y_min, x_max, y_max). `None` for blank glyphs.
 pub fn glyph_bounds(face: &FontFace, gid: u32) -> Option<(f32, f32, f32, f32)> {
     let p = FontDb::global().outline(face, gid);
