@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-column-break-ends-a-word
+feature: doc.text.typing
+intent: >-
+  A web address with a column break after it, and Enter, is saved, and is a link to that address: a
+  break ends the word AutoCorrect looks at, so it is no part of the address, where no .docx can hold
+  it. Every save was refused. A break and Enter inside a link leave its address whole. The word after
+  a break is corrected, capitalised and quoted as one after a space.
+layer: gate
+source:
+  kind: issue
+  from: a document that could not be saved after a column break behind a web address (2026-12-31)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_column_break_ends_a_word_for_autocorrect }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2027-01-01"

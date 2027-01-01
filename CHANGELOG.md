@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A document with a column break right after a web address, and Enter after that, can be saved: the break was taken into the
+  link's address, which no .docx can hold, and every save was refused. The address before the break becomes the link. A
+  page or column break, a space or Enter inside a link leaves its address whole, and the word after a column break is
+  corrected, capitalised and quoted as one after a space. An address that begins a sentence keeps its small `http` or `www`.
 - Envelopes, Labels, merged letters (Finish & Merge) and a new blank page made of an open document are one step of whoever
   made them, in a document the host saves: Undo brings the letter back, and the steps before it can still be undone. They
   used to clear the history, and Undo did nothing. An envelope of a document with a password is saved with that password.

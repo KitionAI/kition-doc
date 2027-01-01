@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use kition_doc_doc::para::InlineObject;
+use kition_doc_doc::para::{COLUMN_BREAK, InlineObject, PAGE_BREAK};
 use kition_doc_doc::props::{CharProps, NumRef};
 use kition_doc_doc::table::MAX_COLS;
 use kition_doc_doc::{Block, Blocks, Document, Paragraph, Pos, RevisionKind, StoryRef, para_block};
@@ -426,9 +426,10 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
     if !(on_enter || last == ' ' || ",.;:!?".contains(last)) {
         return Ok(());
     }
-    let trigger = if on_enter { 0 } else { last.len_utf8() };
+    // Enter finishes the word before the breaks it is typed after.
+    let trigger = if on_enter { before.len() - before.trim_end_matches([PAGE_BREAK, COLUMN_BREAK]).len() } else { last.len_utf8() };
     let Some(body) = before.get(..before.len() - trigger) else { return Ok(()) };
-    let start = body.rfind(char::is_whitespace).map(|i| i + 1).unwrap_or(0);
+    let start = body.trim_end_matches(|c: char| !between_words(c)).len();
     let Some(word) = body.get(start..).map(str::to_string) else { return Ok(()) };
     if word.is_empty() {
         return Ok(());
@@ -474,6 +475,11 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
     // Web addresses become links (trailing punctuation stays outside).
     let lower = word.to_ascii_lowercase();
     if (lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("www.")) && word.len() > 8 {
+        // A link that goes on after the caret is divided here, not finished: its address stays.
+        let linked = |off: usize| s.doc.para_at(&f).filter(|p| off < p.len()).and_then(|p| p.props_of_char(off).link.as_ref());
+        if linked(caret).is_some() && linked(caret) == linked(start) {
+            return Ok(());
+        }
         let url = word.trim_end_matches(|c: char| ".,;:!?)]\"'”’".contains(c));
         let href = if lower.starts_with("www.") { format!("http://{url}") } else { url.to_string() };
         let url_end = start + url.len();
@@ -502,6 +508,11 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
     Ok(())
 }
 
+/// Does `c` stand between two words? A page break is white space to Unicode, a column break is not.
+pub(super) fn between_words(c: char) -> bool {
+    c.is_whitespace() || c == COLUMN_BREAK
+}
+
 /// Byte length of an ordinal suffix to superscript ("1st" → 2), if `word` is a correct ordinal.
 fn ordinal_suffix(word: &str) -> Option<usize> {
     let digits = word.find(|c: char| !c.is_ascii_digit())?;
@@ -528,7 +539,7 @@ const NOT_SENTENCE_END: &[&str] = &[
 
 /// Does a word typed after `before` (the paragraph text up to the word) begin a sentence?
 fn starts_sentence(before: &str) -> bool {
-    let t = before.trim_end();
+    let t = before.trim_end_matches(between_words);
     if t.is_empty() {
         return true;
     }
@@ -539,7 +550,7 @@ fn starts_sentence(before: &str) -> bool {
     if !t.ends_with(['.', '!', '?']) || t.ends_with("..") || t.ends_with('…') {
         return false;
     }
-    let prev = t.rsplit(char::is_whitespace).next().unwrap_or(t).trim_start_matches(|c: char| "\"'“‘([".contains(c));
+    let prev = t.rsplit(between_words).next().unwrap_or(t).trim_start_matches(|c: char| "\"'“‘([".contains(c));
     let lower = prev.to_lowercase();
     // "J." (an initial) or a known abbreviation.
     let initial = prev.chars().count() == 2 && prev.chars().next().is_some_and(char::is_uppercase);
@@ -550,6 +561,10 @@ fn starts_sentence(before: &str) -> bool {
 fn should_capitalize(word: &str, next: char) -> bool {
     // A single letter before a full stop is a list label or an initial ("a.", "j.").
     if (next == '.' || word.ends_with('.')) && word.trim_end_matches('.').chars().count() < 2 {
+        return false;
+    }
+    // The start of a web address, which has no capital.
+    if matches!((word, next), ("http" | "https", ':') | ("www", '.')) {
         return false;
     }
     if word == "e.g." || word == "i.e." {
@@ -1507,6 +1522,63 @@ mod tests {
         }
         // The first word of a sentence is capitalised too.
         assert_eq!(s.doc.plain_text(StoryRef::Body), "The The © ");
+    }
+
+    #[test]
+    fn a_column_break_ends_a_word_for_autocorrect() {
+        let type_keys = |s: &mut Session, keys: &str| {
+            for c in keys.chars() {
+                match c {
+                    '\n' => s.run("text.newParagraph", &json!({})),
+                    PAGE_BREAK => s.run("text.pageBreak", &json!({})),
+                    COLUMN_BREAK => s.run("text.columnBreak", &json!({})),
+                    c => s.run("text.insert", &json!({"text": c.to_string()})),
+                }
+                .unwrap();
+            }
+        };
+        let typed = |keys: &str| {
+            let mut s = Session::new(Document::new());
+            type_keys(&mut s, keys);
+            s
+        };
+        let links = |doc: &Document| -> Vec<String> {
+            let p = doc.para_at(&Pos::body(0, 0)).unwrap();
+            p.run_ranges().filter_map(|(_, c)| c.link.clone()).collect()
+        };
+        // The break after an address that is not a link yet, and inside one that is.
+        for gap in ["\u{e}", "\u{c}"] {
+            for (keys, inside, text) in [
+                (format!("http://www.example.com{gap}\n"), None, format!("http://www.example.com{gap}\n")),
+                (format!("www.example.com{gap}{gap}\n"), None, format!("www.example.com{gap}{gap}\n")),
+                ("http://www.example.com ".into(), Some(11), format!("http://www.{gap}\nexample.com ")),
+            ] {
+                let mut s = typed(&keys);
+                if let Some(off) = inside {
+                    s.run("caret.set", &json!({"pos": {"block": 0, "off": off}})).unwrap();
+                    type_keys(&mut s, &format!("{gap}\n"));
+                }
+                let saved = kition_doc_docx::write_as(&s.doc, kition_doc_docx::Flavor::Document).unwrap_or_else(|e| panic!("{text:?} is saved: {e}"));
+                assert_eq!(s.doc.plain_text(StoryRef::Body), text);
+                let opened = kition_doc_docx::read(&saved).unwrap();
+                assert_eq!(opened.plain_text(StoryRef::Body), text);
+                for doc in [&s.doc, &opened] {
+                    let links = links(doc);
+                    assert!(!links.is_empty() && links.iter().all(|to| to == "http://www.example.com"), "{text:?}: {links:?}");
+                }
+            }
+        }
+        // The words after a break are corrected as those after a space are.
+        let shown = |keys: &str| typed(keys).doc.plain_text(StoryRef::Body);
+        for gap in ["\u{c}", "\u{e}"] {
+            assert_eq!(shown(&format!("one{gap}teh ")), format!("one{gap}the "));
+            assert_eq!(shown(&format!("One.{gap}two {gap}\"three\" ")), format!("One.{gap}Two {gap}“three” "));
+        }
+        let s = typed("one\u{e}www.example.com ");
+        assert_eq!(links(&s.doc), ["http://www.example.com"]);
+        let s = typed("one\u{e}1st ");
+        let p = s.doc.para_at(&Pos::body(0, 0)).unwrap();
+        assert_eq!(p.props_of_char(5).vert_align, Some(kition_doc_doc::props::VertAlign::Superscript));
     }
 
     #[test]
