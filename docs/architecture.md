@@ -178,10 +178,19 @@ footers and the package's properties. What it does not make is kept as the file 
   OLE objects and a macro project keep their parts the same way.
 - Quick Parts and AutoText are entries of that glossary (`crates/formats/docx/src/glossary.rs`),
   for a `.docx` and a `.kdoc` alike: the commands read them there, and write one into the part's
-  text beside the others, which stay byte for byte. Its styles are matched with the glossary's by
-  name, and its lists, pictures and charts get parts and numbers of their own there. A `.kdoc`
-  names the glossary like its other kept parts, so where no host stores their bytes (an agent's run
-  without the editor) saving one is refused (`refuse_unstored_part`, `bindings/wasm/src/left_out.rs`).
+  text beside the others, which stay byte for byte. An entry is told from the others by its name,
+  its gallery and its category (`Saved`): one is saved in the category "General" of the command's
+  own gallery, in place of the entry with the same three, and where several have one name, putting
+  one in or deleting it takes the gallery or the category too. Its styles are matched with the
+  glossary's by name, and its lists, pictures and charts get parts and numbers of their own there. A
+  `.kdoc` names the glossary like its other kept parts, so where no host stores their bytes (an
+  agent's run without the editor) saving one is refused (`refuse_unstored_part`,
+  `bindings/wasm/src/left_out.rs`), and the entries of a file that has a glossary cannot be listed.
+- A limit: in the KDM state the kept parts are one value (`passthrough`, `crates/kdm/kdm-model/model/schema.json`).
+  Of two people who change them at the same moment, each saving a Quick Part say, the later change
+  stays and the other is lost. Two entries are text of one glossary part, so a value for each part
+  would not keep both. An agent's command that reads or writes them rests on `passthrough`: a change
+  to them since it read the document refuses it.
 - Content controls (`w:sdt`) and custom XML elements (`w:customXml`) around paragraphs, tables,
   table rows and runs are `Wrapper`s (the element with its properties, without its content): a
   block's `wrap` (the KDM `Block.wrap` field), a row's `wrap` (`Row.wrap`: a repeating section

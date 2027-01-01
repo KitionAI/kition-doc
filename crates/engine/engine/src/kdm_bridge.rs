@@ -380,6 +380,12 @@ impl Session {
         }
     }
 
+    /// Whether the document may keep a glossary, by what its KDM state says of the parts it keeps
+    /// ([`DocSession::may_keep_a_glossary`]), also where their bytes are not here.
+    pub(crate) fn may_keep_a_glossary(&self) -> bool {
+        self.kdm().is_none_or(DocSession::may_keep_a_glossary)
+    }
+
     /// What of that is one of the assets `hashes`.
     pub fn lacking_of(&self, hashes: &BTreeSet<String>) -> Lacking {
         let Some(missing) = self.kdm().map(|kdm| kdm.model().missing()) else { return Lacking::default() };

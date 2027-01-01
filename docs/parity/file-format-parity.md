@@ -68,7 +68,8 @@ Measured by grepping `crates/formats/docx/src/read` and `src/write` for the OOXM
 | East Asian run settings (`w:eastAsianLayout`) | ✅ | ✅ | Signed group IDs, combine, bracket kinds, vertical and compression flags survive three DOCX saves, including explicit false. Basic two-lines-in-one layout is partial; bracket rendering, rotation, bidi and mixed-control combinations remain incomplete (`issue-two-lines-in-one`). |
 | Manual run width (`w:fitText`) | 🟡 | 🟡 | Widths and signed IDs survive repeated DOCX saves; contiguous IDs share one layout width across formatting. Anonymous direct runs stay independent. Explicit controls/objects, inherited anonymous boundaries and anonymous KDM state boundaries remain incomplete (`issue-manual-run-width`). |
 | Document grid (`w:docGrid`) | ✅ | ✅ | Section type, line pitch and character spacing survive DOCX save/reopen; layout uses line grids with paragraph opt-out and exact-spacing overrides (`document_grid.rs`). |
-| Glossary document (building blocks), `w:altChunk`, sub-documents | ❌ | ❌ | |
+| Glossary document (building blocks) | 🟡 | ✅ | Quick Parts and AutoText are listed, put in, saved and deleted, with the styles, lists, pictures and charts they need; the document's other building blocks (cover pages, headers, tables...) are not offered. Every entry that is not changed is saved back byte for byte (`issue-saved-parts`) |
+| `w:altChunk`, sub-documents | ❌ | ❌ | |
 | Hostile input | ✅ | — | `malformed.rs`, capped allocations, never-crash standard |
 
 ## What decides beta for formats

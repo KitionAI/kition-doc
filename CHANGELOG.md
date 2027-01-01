@@ -16,10 +16,14 @@
 - Quick Parts and AutoText are saved with the document, in a .docx and a .kdoc: after it is opened again they are listed,
   put in and deleted. They were gone when the document was closed. They are kept where office programs keep them, with the styles,
   lists and pictures they need, so the parts another program saved in the file are listed too, and every other entry of
-  the file stays as it is, byte for byte. Saving or deleting a part is a step to undo. A selection with a footnote, an
-  endnote, a comment or a section's header is refused, and so is a name the document has no part of.
+  the file stays as it is, byte for byte. Saving a part replaces the one of that name in the same gallery, in the
+  category General, and the answer says so (`replaced`); one in another gallery or category stays. Parts that share a name
+  are listed with their `gallery` and `category` (`sharedNames`), which putting one in and deleting it take. Saving or
+  deleting a part is a step to undo. A selection with a footnote, an endnote, a comment or a section's header is refused, and
+  so is a name the document has no part of.
 - An agent lists and deletes Quick Parts without naming a place. In a .kdoc it writes without the editor, saving one is
-  refused: such a file only names its parts, and nothing would store them.
+  refused: such a file only names its parts, and nothing would store them. Where the parts of such a file are not at hand
+  the message says to open it in the editor or to work in a .docx; a file without saved parts has an empty list.
 
 ## 0.2.2027010100
 

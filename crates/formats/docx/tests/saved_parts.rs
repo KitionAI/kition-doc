@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use kition_doc_doc::edit::Fragment;
 use kition_doc_doc::para::{InlineObject, NoteKind};
 use kition_doc_doc::{Block, Document, PartKind, Pos, StoryRef};
-use kition_doc_docx::glossary::{Gallery, entry, names, remove, save};
+use kition_doc_docx::glossary::{self, Gallery, Saved, list, save};
 
 const DECLARED: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -130,6 +130,28 @@ fn text(doc: &Document) -> String {
 
 fn text_of(doc: &Document, name: &str) -> String {
     text(&entry(doc, name).unwrap().unwrap())
+}
+
+/// The names of the parts `doc` has, each once.
+fn names(doc: &Document) -> Result<Vec<String>, String> {
+    let mut names: Vec<String> = list(doc)?.into_iter().map(|part| part.name).collect();
+    names.dedup();
+    Ok(names)
+}
+
+/// The part called `name`, where no other has its name.
+fn called(doc: &Document, name: &str) -> Result<Option<Saved>, String> {
+    let parts: Vec<Saved> = list(doc)?.into_iter().filter(|part| part.name == name).collect();
+    assert!(parts.len() < 2, "{parts:?}");
+    Ok(parts.into_iter().next())
+}
+
+fn entry(doc: &Document, name: &str) -> Result<Option<Document>, String> {
+    called(doc, name)?.map_or(Ok(None), |part| glossary::entry(doc, &part))
+}
+
+fn remove(doc: &mut Document, name: &str) -> Result<bool, String> {
+    called(doc, name)?.map_or(Ok(false), |part| glossary::remove(doc, &part))
 }
 
 /// Saved and opened again.
@@ -270,6 +292,8 @@ fn what_a_part_cannot_hold_is_refused_and_nothing_changes() {
     doc.passthrough.insert("word/glossary/document.xml".into(), std::sync::Arc::new(Vec::new()));
     assert!(save(&mut doc, "Plain", Gallery::QuickParts, &plain).unwrap_err().contains("missing or damaged"));
     assert!(names(&doc).is_err() && entry(&doc, "Old closing").is_err() && remove(&mut doc, "Old closing").is_err());
+    let old = Saved { name: "Old closing".into(), gallery: Gallery::QuickParts, category: "Office".into() };
+    assert!(glossary::entry(&doc, &old).is_err() && glossary::remove(&mut doc, &old).is_err());
 }
 
 /// Saved over the file it was read from, as an open document is, the other entries and the styles of
@@ -316,4 +340,129 @@ fn a_glossary_in_another_encoding_keeps_it() {
     assert_eq!(names(&doc).unwrap(), ["Old closing", "Short"]);
     assert!(remove(&mut doc, "Short").unwrap());
     assert_eq!(*doc.passthrough["word/glossary/document.xml"], was);
+}
+
+const GLOSSARY: &str = "word/glossary/document.xml";
+/// The two entries of the passthrough that say which parts a document keeps.
+const EMBEDDED_PARTS: &str = "kition-doc:embedded.parts";
+const KEPT_PARTS: &str = "kition-doc:package.kept";
+
+/// An entry another program saved as "Signature".
+fn signature(gallery: &str, category: &str, text: &str) -> String {
+    format!(
+        "<w:docPart >\n<w:docPartPr><w:name w:val='Signature'/><w:category><w:name w:val=\"{category}\"/><w:gallery w:val=\"{gallery}\"/></w:category></w:docPartPr><w:docPartBody><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:docPartBody></w:docPart >\r\n"
+    )
+}
+
+/// The document with four such entries in its glossary, and the glossary's text.
+fn signed() -> (Document, String) {
+    let four =
+        [("autoTxt", "General", "Auto"), ("docParts", "Letters", "Letters"), ("docParts", "General", "Mine"), ("custAutoTxt", "General", "Own")];
+    let four: String = four.iter().map(|(gallery, category, text)| signature(gallery, category, text)).collect();
+    let text = glossary().replace("</w:docParts>", &format!("{four}</w:docParts>"));
+    let mut doc = kition_doc_docx::read(&file(true)).unwrap();
+    doc.passthrough.insert(GLOSSARY.into(), std::sync::Arc::new(text.clone().into_bytes()));
+    (doc, text)
+}
+
+fn part_of(gallery: Gallery, category: &str) -> Saved {
+    Saved { name: "Signature".into(), gallery, category: category.into() }
+}
+
+/// What each part called "Signature" says.
+fn signatures(doc: &Document) -> Vec<(Gallery, String, String)> {
+    let all = list(doc).unwrap().into_iter().filter(|part| part.name == "Signature");
+    all.map(|part| (part.gallery, part.category.clone(), text(&glossary::entry(doc, &part).unwrap().unwrap()))).collect()
+}
+
+/// Several parts may have one name, each in a gallery or a category of its own. Saving one takes the
+/// place of that in its own gallery and the category saved in, where it stands; every other one is
+/// there as it was, byte for byte, and each is put in and deleted for itself.
+#[test]
+fn saving_a_part_leaves_those_of_its_name_in_other_galleries_and_categories() {
+    let (mut doc, was) = signed();
+    let all = |mine: &str, auto: &str| {
+        [
+            (Gallery::QuickParts, "General", mine),
+            (Gallery::QuickParts, "Letters", "Letters"),
+            (Gallery::AutoText, "General", auto),
+            (Gallery::CustomAutoText, "General", "Own"),
+        ]
+        .map(|(gallery, category, text)| (gallery, category.to_owned(), text.to_owned()))
+    };
+    assert_eq!(signatures(&doc), all("Mine", "Auto"));
+    assert_eq!(names(&doc).unwrap(), ["Old closing", "Signature"]);
+
+    let pay = selected(&doc, (1, 0), (1, 3));
+    assert!(save(&mut doc, "Signature", Gallery::QuickParts, &pay).unwrap(), "there was one");
+    let (bytes, mut doc) = reopened(&doc);
+    assert_eq!(signatures(&doc), all("Pay", "Auto"));
+    let mine = signature("docParts", "General", "Mine");
+    let (before, after) = was.split_once(mine.trim_end()).unwrap();
+    let now = part(&bytes, GLOSSARY);
+    let new = now.strip_prefix(before).and_then(|rest| rest.strip_suffix(after)).unwrap_or_else(|| panic!("{now}"));
+    assert!(new.starts_with("<w:docPart ") && new.ends_with("</w:docPart>") && new.matches("<w:docPart ").count() == 1, "{new}");
+
+    let back = selected(&doc, (2, 0), (2, 6));
+    assert!(save(&mut doc, "Signature", Gallery::AutoText, &back).unwrap());
+    assert_eq!(signatures(&doc), all("Pay", "Return"));
+    assert!(!save(&mut doc, "Regards", Gallery::AutoText, &back).unwrap(), "there was none");
+    assert!(!save(&mut doc, "Old closing", Gallery::QuickParts, &back).unwrap(), "that of another category is not this one");
+    assert_eq!(list(&doc).unwrap().iter().filter(|part| part.name == "Old closing").count(), 2);
+
+    // Each goes alone.
+    let (mut doc, was) = signed();
+    for (gallery, category, text) in [(Gallery::QuickParts, "Letters", "Letters"), (Gallery::AutoText, "General", "Auto")] {
+        let one = part_of(gallery, category);
+        let had = String::from_utf8(doc.passthrough[GLOSSARY].to_vec()).unwrap();
+        assert!(glossary::remove(&mut doc, &one).unwrap());
+        assert!(glossary::entry(&doc, &one).unwrap().is_none() && !glossary::remove(&mut doc, &one).unwrap());
+        let in_file = if gallery == Gallery::AutoText { "autoTxt" } else { "docParts" };
+        let gone = had.replacen(signature(in_file, category, text).trim_end(), "", 1);
+        assert_eq!(String::from_utf8(doc.passthrough[GLOSSARY].to_vec()).unwrap(), gone);
+    }
+    assert!(was.contains(&mine));
+    let left: Vec<String> = signatures(&doc).into_iter().map(|(.., text)| text).collect();
+    assert_eq!(left, ["Mine", "Own"]);
+}
+
+/// What a deleted part led to stays with the document that is open, so deleting one makes no room: the
+/// message says what does, and that is so.
+#[test]
+fn a_document_with_no_room_for_a_part_says_what_makes_it() {
+    let mut doc = kition_doc_docx::read(&file(true)).unwrap();
+    let mut manifest = String::from_utf8(doc.passthrough[EMBEDDED_PARTS].to_vec()).unwrap();
+    for i in 0..5000 {
+        manifest.push_str(&format!("P\tword/media/left{i}.png\timage/png\n"));
+    }
+    doc.passthrough.insert(EMBEDDED_PARTS.into(), std::sync::Arc::new(manifest.into_bytes()));
+    let content = selected(&doc, (3, 0), (3, "Signed here\u{FFFC}".len()));
+    let had = doc.passthrough.clone();
+    let refused = save(&mut doc, "Seal", Gallery::QuickParts, &content).unwrap_err();
+    assert!(refused.contains("until it is saved as a Word document (.docx) and that file is opened"), "{refused}");
+    assert_eq!(doc.passthrough, had);
+    let (_, mut doc) = reopened(&doc);
+    assert!(!save(&mut doc, "Seal", Gallery::QuickParts, &content).unwrap());
+    assert_eq!(text_of(&doc, "Seal"), "Signed here");
+}
+
+/// A document whose parts are only named here: which ones those are may be known or not.
+#[test]
+fn parts_that_are_not_here_are_no_empty_list() {
+    let nothing = || std::sync::Arc::new(Vec::new());
+    let mut doc = kition_doc_docx::read(&file(true)).unwrap();
+    let content = selected(&doc, (1, 0), (1, 3));
+    let whole = doc.passthrough.clone();
+    for lacks in [KEPT_PARTS, EMBEDDED_PARTS] {
+        doc.passthrough.clone_from(&whole);
+        doc.passthrough.insert(lacks.into(), nothing());
+        for refused in [list(&doc).unwrap_err(), save(&mut doc, "Pay", Gallery::QuickParts, &content).unwrap_err()] {
+            assert!(refused.contains("Open the document in the editor, or work in a Word document (.docx)"), "{lacks}: {refused}");
+        }
+    }
+    // The list of what the package keeps is here and has no glossary.
+    let mut doc = kition_doc_docx::read(&file(false)).unwrap();
+    doc.passthrough.insert(EMBEDDED_PARTS.into(), nothing());
+    assert_eq!(list(&doc).unwrap(), []);
+    assert!(save(&mut doc, "Pay", Gallery::QuickParts, &content).unwrap_err().contains("are not loaded here"), "what they are called is not known");
 }

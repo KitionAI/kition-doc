@@ -8,7 +8,7 @@ use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{CharProps, NumRef};
 use kition_doc_doc::table::MAX_COLS;
 use kition_doc_doc::{Block, Blocks, Document, Paragraph, Pos, RevisionKind, StoryRef, para_block};
-use kition_doc_docx::glossary::{self, Gallery};
+use kition_doc_docx::glossary::{self, Gallery, Saved};
 use serde_json::{Value, json};
 
 use super::insert::MAX_INSERT_ROWS;
@@ -147,10 +147,10 @@ pub fn specs() -> Vec<CommandSpec> {
         .pure(),
         CommandSpec::new("quickPart.insert", "Quick Parts", "Insert › Text", quick_part)
             .moves_only_when(lists_parts)
-            .params(r#"{"save"?: name (from the selection), "insert"?: name, "delete"?: name} → list"#),
+            .params(r#"{"save"?: name (from the selection), "insert"?: name, "delete"?: name, "gallery"?: "quickParts|autoText|customQuickParts|customAutoText" (the one the part to insert or delete is in, where several have its name), "category"?: string (the one it is in, where several in a gallery have its name)} → list"#),
         CommandSpec::new("autoText.insert", "AutoText", "Insert › Text › Quick Parts", auto_text)
             .moves_only_when(lists_parts)
-            .params(r#"{"save"?: name, "insert"?: name, "delete"?: name} → list"#),
+            .params(r#"{"save"?: name, "insert"?: name, "delete"?: name, "gallery"?: "quickParts|autoText|customQuickParts|customAutoText", "category"?: string} → list"#),
         CommandSpec::new("field.insertDocProperty", "Document Property", "Insert › Text › Quick Parts", |s, v| {
             let name = match v.get("name") {
                 None | Some(Value::Null) => "title".to_string(),
@@ -1329,17 +1329,80 @@ fn lists_parts(_: &Session, v: &Value) -> bool {
     ["save", "insert", "delete"].iter().all(|k| p::str(v, k).is_none())
 }
 
+/// What a call says of the part to put in or to delete beside its name.
+struct Among<'a> {
+    gallery: Option<Gallery>,
+    category: Option<&'a str>,
+}
+
+impl<'a> Among<'a> {
+    fn of(v: &'a Value, command: &str) -> Result<Self, CmdError> {
+        let gallery = p::str(v, "gallery")
+            .map(|name| {
+                Gallery::named(name).ok_or_else(|| {
+                    CmdError::Params(format!(
+                        "{command}: `gallery` is `quickParts`, `autoText`, `customQuickParts` or `customAutoText`; got `{name}`"
+                    ))
+                })
+            })
+            .transpose()?;
+        let among = Among { gallery, category: p::str(v, "category") };
+        if (among.gallery.is_some() || among.category.is_some()) && ["insert", "delete"].iter().all(|k| p::str(v, k).is_none()) {
+            return Err(CmdError::Params(format!(
+                "{command}: `gallery` and `category` say which part to `insert` or to `delete` where several have one name; a part is saved as a \
+                 Quick Part by quickPart.insert and as AutoText by autoText.insert"
+            )));
+        }
+        Ok(among)
+    }
+
+    fn holds(&self, part: &Saved) -> bool {
+        self.gallery.is_none_or(|gallery| gallery == part.gallery) && self.category.is_none_or(|category| category == part.category)
+    }
+}
+
+/// The parts saved with the document, by name. None where what it keeps has not come from who stores
+/// it, when what the document says of the parts it keeps has no glossary among them.
+fn saved_parts(s: &Session, command: &str) -> Result<Vec<Saved>, CmdError> {
+    if !glossary::is_known(&s.doc) && !s.may_keep_a_glossary() {
+        return Ok(Vec::new());
+    }
+    glossary::list(&s.doc).map_err(|why| CmdError::Failed(format!("{command}: {why}")))
+}
+
+/// The one saved part called `name`, in the gallery and the category the call gives. Refused, with
+/// those there are, when there is none or more than one.
+fn saved_part_called(s: &Session, command: &str, name: &str, among: &Among<'_>) -> Result<Saved, CmdError> {
+    let parts = saved_parts(s, command)?;
+    let (called, others): (Vec<&Saved>, Vec<&Saved>) = parts.iter().partition(|part| part.name == name);
+    let places = |parts: &[&Saved]| parts.iter().map(|part| place_of(part).to_string()).collect::<Vec<_>>().join(", ");
+    let found: Vec<&Saved> = called.iter().copied().filter(|part| among.holds(part)).collect();
+    match found.as_slice() {
+        [one] => Ok((*one).clone()),
+        [] if called.is_empty() => {
+            let mut names: Vec<String> = others.iter().map(|part| format!("`{}`", part.name)).collect();
+            names.dedup();
+            let has = if names.is_empty() { "has none".to_owned() } else { format!("has {}", names.join(", ")) };
+            Err(CmdError::Params(format!("{command}: no saved part is called `{name}`; the document {has}")))
+        }
+        [] => Err(CmdError::Params(format!("{command}: no saved part called `{name}` is there; the document has {}", places(&called)))),
+        several => Err(CmdError::Params(format!(
+            "{command}: {} saved parts are called `{name}`: {}; add the `gallery`, the `category` or both of the one you mean",
+            several.len(),
+            places(several)
+        ))),
+    }
+}
+
+fn place_of(part: &Saved) -> Value {
+    json!({ "gallery": part.gallery.name(), "category": part.category })
+}
+
 /// The parts are entries of the document's own glossary, which its file holds ([`glossary`]).
 fn saved_part(s: &mut Session, v: &Value, command: &str, gallery: Gallery) -> CmdResult {
     let failed = |why: String| CmdError::Failed(format!("{command}: {why}"));
-    let unknown = |s: &Session, name: &str| {
-        let has = match glossary::names(&s.doc) {
-            Ok(names) if names.is_empty() => "has none".to_owned(),
-            Ok(names) => format!("has {}", names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")),
-            Err(why) => return failed(why),
-        };
-        CmdError::Params(format!("{command}: no saved part is called `{name}`; the document {has}"))
-    };
+    let among = Among::of(v, command)?;
+    let mut replaced = false;
     if let Some(name) = p::str(v, "save") {
         let (a, b) = s.sel.ordered();
         if a == b {
@@ -1348,21 +1411,35 @@ fn saved_part(s: &mut Session, v: &Value, command: &str, gallery: Gallery) -> Cm
             )));
         }
         let frag = s.doc.copy_range(&a, &b);
-        glossary::save(&mut s.doc, name, gallery, &frag).map_err(failed)?;
+        replaced = glossary::save(&mut s.doc, name, gallery, &frag).map_err(failed)?;
     }
-    if let Some(name) = p::str(v, "delete")
-        && !glossary::remove(&mut s.doc, name).map_err(failed)?
-    {
-        return Err(unknown(s, name));
+    if let Some(name) = p::str(v, "delete") {
+        let part = saved_part_called(s, command, name, &among)?;
+        glossary::remove(&mut s.doc, &part).map_err(failed)?;
     }
     if let Some(name) = p::str(v, "insert") {
-        let saved = glossary::entry(&s.doc, name).map_err(failed)?.ok_or_else(|| unknown(s, name))?;
+        let part = saved_part_called(s, command, name, &among)?;
+        let saved = glossary::entry(&s.doc, &part).map_err(failed)?.ok_or_else(|| failed(format!("the saved part `{name}` cannot be read")))?;
         let frag = super::paste::adopt(s, saved)?;
         let at = delete_selection(s)?;
         let end = s.doc.insert_fragment(&at, &frag)?;
         s.sel = Selection::caret(end);
     }
-    Ok(json!({"parts": glossary::names(&s.doc).map_err(failed)?}))
+    let parts = saved_parts(s, command)?;
+    let of_one_name = || parts.chunk_by(|a, b| a.name == b.name);
+    let mut answer = json!({ "parts": of_one_name().filter_map(|same| Some(&same.first()?.name)).collect::<Vec<_>>() });
+    let shared: Vec<Value> = of_one_name()
+        .filter(|same| same.len() > 1)
+        .flatten()
+        .map(|part| json!({ "name": part.name, "gallery": part.gallery.name(), "category": part.category }))
+        .collect();
+    if !shared.is_empty() {
+        answer["sharedNames"] = Value::Array(shared);
+    }
+    if replaced {
+        answer["replaced"] = json!(1);
+    }
+    Ok(answer)
 }
 
 fn hf_nav(s: &mut Session, dir: i32) -> CmdResult {

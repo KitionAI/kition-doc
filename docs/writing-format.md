@@ -46,6 +46,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `fit` | `pageWidth`, `onePage`, `multiplePages` | `view.zoom` |
 | `footnoteFormat` | `decimal`, `lowerRoman`, `upperRoman`, `lowerLetter`, `upperLetter` | `footnote.options` |
 | `format` | `unicode`, `latex` | `equation.inputFormat` |
+| `gallery` | `quickParts`, `autoText`, `customQuickParts`, `customAutoText` | `quickPart.insert` |
 | `in` | `main`, `selection` | `edit.advancedFind` |
 | `insertMark` | `underline`, `doubleUnderline`, `bold`, `italic`, `strikethrough`, `colorOnly`, `none` | `change.options` |
 | `kind` | `shape`, `textBox`, `chart`, `picture` | `drawing.insert` |
@@ -488,8 +489,10 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `field.insertDateTime` (writes): Inserts the current date or time at the caret in a format, as fixed text or as a field that updates.
   - `format` string, like M/d/yyyy
   - `update` boolean
-- `quickPart.insert` (writes): Saves the selection as a named part kept in the document's file, puts one in at the caret or deletes one, and answers the names of the saved parts (Quick Parts and AutoText). Listing them (no parameter) and deleting one need no place. A selection with a footnote, an endnote, a comment or a section's header cannot be saved.
+- `quickPart.insert` (writes): Saves the selection as a named part kept in the document's file, puts one in at the caret or deletes one, and answers the names of the saved parts (Quick Parts and AutoText). Saving replaces the Quick Part of that name in the category General (`replaced`) and no other. Where several have one name, `sharedNames` gives the `gallery` and `category` of each: add them to `insert` or `delete`. Listing the parts (no parameter) and deleting one need no place. A selection with a footnote, an endnote, a comment or a section's header cannot be saved.
+  - `category` string, the one it is in, where several in a gallery have its name
   - `delete` string
+  - `gallery` string, one of `quickParts` | `autoText` | `customQuickParts` | `customAutoText`, the one the part to insert or delete is in, where several have its name
   - `insert` string
   - `save` string, from the selection
 - `signatureLine.insert` (writes): Inserts a signature line with the signer's name and title at the caret.

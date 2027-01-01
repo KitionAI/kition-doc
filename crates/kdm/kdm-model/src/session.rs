@@ -444,6 +444,18 @@ impl DocSession {
         &self.kdm_state
     }
 
+    /// Whether the document may keep a glossary (the passages saved with it): one of the package
+    /// parts it keeps has that content type, or that name. What each part is stays with the document
+    /// where the bytes of none are here.
+    pub fn may_keep_a_glossary(&self) -> bool {
+        let says = |text: &str| text.to_lowercase().contains("glossary");
+        match self.kdm_state.get(&crate::root_id(), "passthrough") {
+            Ok(serde_json::Value::Object(parts)) => parts.iter().any(|(name, part)| says(name) || part["mime"].as_str().is_none_or(says)),
+            Ok(serde_json::Value::Null) => false,
+            _ => true,
+        }
+    }
+
     /// The ids (`para:…`, as the tools name them) of the paragraphs merged into the one before
     /// them (`pieces`): their records stay in the KDM state, so text typed into one concurrently stays
     /// with it, but the document does not show them on their own.

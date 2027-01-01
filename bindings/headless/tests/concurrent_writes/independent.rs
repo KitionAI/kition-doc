@@ -3270,6 +3270,39 @@ async fn numbering_rests_on_the_paragraph_before() {
     }
 }
 
+/// The saved parts are one value of the document: a part saved on what an agent read before another was
+/// saved would take that one's place, so it is refused, as is putting one in that was replaced since.
+#[tokio::test]
+async fn a_saved_part_rests_on_those_saved_since() {
+    let save = |name: &str| json!({ "command": "quickPart.insert", "params": { "save": name } });
+    let parts = |f: &Fixture| f.disk().execute("quickPart.insert", json!({})).unwrap()["parts"].clone();
+    let place = |off: usize| json!({ "story": "body", "path": [2], "off": off });
+    let theirs = [("select.range", json!({ "anchor": place(0), "focus": place(5) })), ("quickPart.insert", json!({ "save": "First" }))];
+    for outside in [false, true] {
+        for (write, now) in [
+            (json!([by_index(1, 0, 4), save("Ours")]), json!(["First", "Ours"])),
+            (json!([by_index(4, 0, 0), { "command": "quickPart.insert", "params": { "insert": "First" } }]), json!(["First"])),
+            (json!([{ "command": "quickPart.insert", "params": { "delete": "First" } }]), json!([])),
+        ] {
+            let f = Fixture::new(Guard::Premise);
+            f.run(Some(f.basis().await), json!([by_index(0, 0, 5), save("First")])).await.unwrap();
+            let basis = f.basis().await;
+            if outside {
+                f.colleague(&theirs);
+            } else {
+                same_server(&f, &theirs).await;
+            }
+            let had = std::fs::read(f.root.join(FILE)).unwrap();
+            conflict(&f.run(Some(basis), write.clone()).await.unwrap_err(), "changed");
+            assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), had, "outside {outside}: nothing is written");
+            // Read again, it goes on from there.
+            f.run(Some(f.basis().await), write).await.unwrap();
+            assert_eq!(parts(&f), now, "outside {outside}");
+            f.close().await;
+        }
+    }
+}
+
 /// These reference operations consume the selected paragraph or
 /// fragment, not the rest of the document's text, styles and metadata.
 #[tokio::test]

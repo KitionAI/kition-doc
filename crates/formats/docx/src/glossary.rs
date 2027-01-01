@@ -31,35 +31,81 @@ const MAIN: &str = "word/document.xml";
 const ROOT: &str = "w:glossaryDocument";
 const ENTRIES: &[&str] = &[ROOT, "w:docParts"];
 
-/// The galleries whose entries are listed: Quick Parts and AutoText, and the one of each that
-/// people fill themselves. The others hold what a program offers elsewhere, or uses itself.
-const LISTED: [&str; 4] = ["docParts", "autoTxt", "custQuickParts", "custAutoTxt"];
+/// The category a part saved here is in.
+const CATEGORY: &str = "General";
 /// The elements that name a style.
 const NAME_A_STYLE: [&str; 8] = ["w:pStyle", "w:rStyle", "w:tblStyle", "w:basedOn", "w:next", "w:link", "w:styleLink", "w:numStyleLink"];
 /// The prefixes a program that does not know them passes over ([`xml::body_ns`]).
 const PASSED_OVER: [&str; 3] = ["w14", "w15", "wp14"];
 
-/// Where an entry is listed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The galleries whose entries are listed: Quick Parts and AutoText, and the one of each that
+/// people fill themselves. The others hold what a program offers elsewhere, or uses itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Gallery {
     QuickParts,
     AutoText,
+    CustomQuickParts,
+    CustomAutoText,
 }
 
-/// The names of the entries `doc` has, in order.
-pub fn names(doc: &Document) -> Result<Vec<String>, String> {
+impl Gallery {
+    /// Each with the name it has in the commands and the one it has in a file.
+    const ALL: [(Gallery, &str, &str); 4] = [
+        (Gallery::QuickParts, "quickParts", "docParts"),
+        (Gallery::AutoText, "autoText", "autoTxt"),
+        (Gallery::CustomQuickParts, "customQuickParts", "custQuickParts"),
+        (Gallery::CustomAutoText, "customAutoText", "custAutoTxt"),
+    ];
+
+    fn names(self) -> (&'static str, &'static str) {
+        Self::ALL.iter().find(|(gallery, ..)| *gallery == self).map_or(("", ""), |(_, name, in_file)| (name, in_file))
+    }
+
+    /// What the commands call it.
+    pub fn name(self) -> &'static str {
+        self.names().0
+    }
+
+    /// The one the commands call `name`.
+    pub fn named(name: &str) -> Option<Gallery> {
+        Self::ALL.iter().find(|(_, called, _)| *called == name).map(|(gallery, ..)| *gallery)
+    }
+
+    fn in_file(called: &str) -> Option<Gallery> {
+        Self::ALL.iter().find(|(.., in_file)| *in_file == called).map(|(gallery, ..)| *gallery)
+    }
+}
+
+/// An entry by what tells it from the others: several may have one name, each in a gallery or a
+/// category of its own. Those alike in all three are taken in their order, the first one first.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Saved {
+    pub name: String,
+    pub gallery: Gallery,
+    pub category: String,
+}
+
+/// Whether what `doc` has here says if it has a glossary: not while the list of the parts it keeps,
+/// which a `.kdoc` only names, has not come from who stores it.
+pub fn is_known(doc: &Document) -> bool {
+    doc.passthrough.get(KEPT_PARTS).is_none_or(|roots| !roots.is_empty())
+}
+
+/// The entries `doc` has, by name, each once.
+pub fn list(doc: &Document) -> Result<Vec<Saved>, String> {
     let kept = Kept::of(doc)?;
     let Some(glossary) = &kept.glossary else { return Ok(Vec::new()) };
-    let names: BTreeSet<String> = entries(&kept.text(glossary)?)?.into_iter().filter(|e| e.listed).map(|e| e.name).collect();
-    Ok(names.into_iter().collect())
+    let all: BTreeSet<Saved> = entries(&kept.text(glossary)?)?.into_iter().filter_map(|e| e.saved).collect();
+    Ok(all.into_iter().collect())
 }
 
-/// What the entry `name` holds, as a document of its own: its styles are `doc`'s own, by their
+/// What the entry `part` holds, as a document of its own: its styles are `doc`'s own, by their
 /// names, and only those and the lists it uses are with it. `None` when `doc` has no such entry.
-pub fn entry(doc: &Document, name: &str) -> Result<Option<Document>, String> {
+pub fn entry(doc: &Document, part: &Saved) -> Result<Option<Document>, String> {
+    let name = &part.name;
     let kept = Kept::of(doc)?;
     let Some(glossary) = kept.glossary.clone() else { return Ok(None) };
-    let Some(found) = entries(&kept.text(&glossary)?)?.into_iter().find(|e| e.listed && e.name == name) else { return Ok(None) };
+    let Some(found) = entries(&kept.text(&glossary)?)?.into_iter().find(|e| e.saved.as_ref() == Some(part)) else { return Ok(None) };
     let mut body = El { name: "w:body".into(), kids: found.body.kids, ..Default::default() };
 
     let theirs = Defined { styles: kept.root(rt::STYLES)?, lists: kept.root(rt::NUMBERING)? };
@@ -130,9 +176,10 @@ pub fn entry(doc: &Document, name: &str) -> Result<Option<Document>, String> {
     Ok(Some(read))
 }
 
-/// Keeps `content`, a passage of `doc`, as the entry `name`, in place of one of that name. Refused,
-/// with nothing changed, when it has something an entry cannot hold.
-pub fn save(doc: &mut Document, name: &str, gallery: Gallery, content: &Fragment) -> Result<(), String> {
+/// Keeps `content`, a passage of `doc`, as the entry `name` of `gallery`, in place of the one of that
+/// name saved there before; another program's in another gallery or category stays. Answers whether
+/// there was one. Refused, with nothing changed, when it has something an entry cannot hold.
+pub fn save(doc: &mut Document, name: &str, gallery: Gallery, content: &Fragment) -> Result<bool, String> {
     if name.trim().is_empty() || name.chars().any(char::is_control) || !name.chars().all(xml::xml_char_ok) {
         return Err("the name of a saved part is a line of text".into());
     }
@@ -163,25 +210,23 @@ pub fn save(doc: &mut Document, name: &str, gallery: Gallery, content: &Fragment
     let (ids, lists) = kept.define(&glossary, &mine, uses(&body))?;
     rename(&mut body, &ids, &lists);
     kept.carry(&glossary, &package, &mut body)?;
-    kept.cut(&glossary, name)?;
+    let part = Saved { name: name.to_owned(), gallery, category: CATEGORY.to_owned() };
+    let replaced = kept.cut(&glossary, &part)?;
 
     let text = kept.text(&glossary)?;
     let root = parse(&text, &glossary)?;
     number(&mut body, &root);
     let val = |name: &str, val: &str| element(name, &[("w:val", val)], Vec::new());
-    let gallery = match gallery {
-        Gallery::QuickParts => LISTED[0],
-        Gallery::AutoText => LISTED[1],
-    };
+    let (_, gallery) = gallery.names();
     let about = vec![
         val("w:name", name),
-        element("w:category", &[], vec![val("w:name", "General"), val("w:gallery", gallery)]),
+        element("w:category", &[], vec![val("w:name", CATEGORY), val("w:gallery", gallery)]),
         element("w:behaviors", &[], vec![val("w:behavior", "content")]),
         val("w:guid", &guid(&format!("{gallery}\n{name}\n{}", body.to_xml()))),
     ];
     let entry_of = element("w:docPart", &[], vec![element("w:docPartPr", &[], about), body]);
     let text = match inside(&text, ENTRIES) {
-        Some(all) => all.with(&text, &[(all.content.end, markup(&entry_of, &root)?)]),
+        Some(all) => all.with(&text, &[(replaced.unwrap_or(all.content.end), markup(&entry_of, &root)?)]),
         None => {
             let all = inside(&text, &[ROOT]).ok_or_else(|| unreadable(&glossary))?;
             all.with(&text, &[(all.content.end, markup(&element("w:docParts", &[], vec![entry_of]), &root)?)])
@@ -191,7 +236,7 @@ pub fn save(doc: &mut Document, name: &str, gallery: Gallery, content: &Fragment
 
     // What is kept is what was selected: read as it will be when it is put in.
     let had = std::mem::replace(&mut doc.passthrough, kept.into_parts());
-    let whole = match entry(doc, name) {
+    let whole = match entry(doc, &part) {
         Ok(Some(back)) => shown(&back) == shown(&alone),
         Ok(None) => false,
         Err(why) => {
@@ -203,16 +248,17 @@ pub fn save(doc: &mut Document, name: &str, gallery: Gallery, content: &Fragment
         doc.passthrough = had;
         return Err(cannot("it has something that a file does not keep as it is".into()));
     }
-    Ok(())
+    Ok(replaced.is_some())
 }
 
-/// Takes the entry `name` out. Answers whether there was one.
-pub fn remove(doc: &mut Document, name: &str) -> Result<bool, String> {
+/// Takes the entry `part` out. Answers whether there was one.
+pub fn remove(doc: &mut Document, part: &Saved) -> Result<bool, String> {
     let mut kept = Kept::of(doc)?;
     let Some(glossary) = kept.glossary.clone() else { return Ok(false) };
-    if !kept.cut(&glossary, name)? {
+    if kept.cut(&glossary, part)?.is_none() {
         return Ok(false);
     }
+    kept.close_list(&glossary)?;
     doc.passthrough = kept.into_parts();
     Ok(true)
 }
@@ -267,21 +313,27 @@ struct Kept {
     manifest: EmbeddedManifest,
     /// The glossary part, when there is one.
     glossary: Option<String>,
+    /// Whether `manifest` is what the document says, and not that it is not here.
+    whole: bool,
     /// The names of parts that are given, in small letters.
     taken: HashSet<String>,
 }
 
 impl Kept {
     fn of(doc: &Document) -> Result<Kept, String> {
-        // A part whose bytes have not come from the host yet is empty. Which parts there are is said in
-        // two of them: without these a part saved now would take the place of those.
-        if [KEPT_PARTS, EMBEDDED_PARTS].iter().any(|says| doc.passthrough.get(*says).is_some_and(|bytes| bytes.is_empty())) {
-            return Err("the parts saved with the document are not loaded here, so they cannot be listed, put in, added to or deleted".into());
+        // A part whose bytes have not come from who stores them is empty. Which parts there are is said
+        // in two of them: without these a part saved now would take the place of those.
+        if !is_known(doc) {
+            return Err(not_here());
         }
+        let whole = doc.passthrough.get(EMBEDDED_PARTS).is_none_or(|parts| !parts.is_empty());
         let manifest = doc.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default();
         let glossary = kept_roots(doc).into_iter().find(|(source, kind, _)| source != "/" && rel_is(kind, GLOSSARY)).map(|(.., part)| part);
+        if glossary.is_some() && !whole {
+            return Err(not_here());
+        }
         let taken = doc.passthrough.keys().chain(manifest.parts.keys()).map(|name| name.to_lowercase()).collect();
-        Ok(Kept { bytes: doc.passthrough.clone(), manifest, glossary, taken })
+        Ok(Kept { bytes: doc.passthrough.clone(), manifest, glossary, whole, taken })
     }
 
     fn into_parts(mut self) -> BTreeMap<String, Arc<Vec<u8>>> {
@@ -320,7 +372,10 @@ impl Kept {
 
     fn add(&mut self, part: &str, bytes: Vec<u8>, content_type: &str, rels: Vec<Rel>) -> Result<(), String> {
         if self.manifest.parts.len() >= MAX_EMBEDDED_PARTS {
-            return Err(full());
+            return Err(format!(
+                "the document has no room for another saved part: it keeps {MAX_EMBEDDED_PARTS} parts of its pictures, charts and saved parts, and \
+                 those of a deleted one until it is saved as a Word document (.docx) and that file is opened"
+            ));
         }
         self.bytes.insert(part.into(), Arc::new(bytes));
         self.manifest.parts.insert(part.into(), EmbeddedPart { content_type: content_type.into(), rels });
@@ -331,7 +386,7 @@ impl Kept {
     fn lead(&mut self, from: &str, kind: &str, target: &str, external: bool) -> Result<String, String> {
         let leads = self.manifest.parts.get_mut(from).map(|p| &mut p.rels).filter(|r| r.len() < MAX_EMBEDDED_RELS).ok_or_else(full)?;
         let last = leads.iter().filter_map(|r| r.id.strip_prefix("rId")?.parse::<u32>().ok()).max().unwrap_or(0);
-        let id = format!("rId{}", last.checked_add(1).ok_or_else(full)?);
+        let id = format!("rId{}", last.checked_add(1).ok_or_else(no_number)?);
         leads.push(Rel { id: id.clone(), kind: kind.into(), target: target.into(), external });
         Ok(id)
     }
@@ -345,6 +400,7 @@ impl Kept {
         };
         let glossary = match &self.glossary {
             Some(part) => part.clone(),
+            None if !self.whole => return Err(not_here()),
             None => {
                 let part = self.free("word/glossary/document.xml");
                 self.add(&part, root(ROOT, Vec::new()).into_bytes(), &format!("{CT_WML}document.glossary+xml"), Vec::new())?;
@@ -403,7 +459,7 @@ impl Kept {
                 ids.insert(id, here);
             } else if let Some(id) = todo.lists.pop_first() {
                 let Some(list) = mine.list(&id).filter(|_| !lists.contains_key(&id)) else { continue };
-                next_list = next_list.checked_add(1).ok_or_else(full)?;
+                next_list = next_list.checked_add(1).ok_or_else(no_number)?;
                 todo.extend(uses(list));
                 let mut list = list.clone();
                 set(&mut list, "w:numId", &next_list.to_string());
@@ -411,7 +467,7 @@ impl Kept {
                     let here = match definitions.get(&was) {
                         Some(here) => *here,
                         None => {
-                            next_definition = next_definition.checked_add(1).ok_or_else(full)?;
+                            next_definition = next_definition.checked_add(1).ok_or_else(no_number)?;
                             todo.extend(uses(definition));
                             let mut definition = definition.clone();
                             set(&mut definition, "w:abstractNumId", &next_definition.to_string());
@@ -512,26 +568,15 @@ impl Kept {
         Ok(called)
     }
 
-    /// Takes the entry `name` out of the glossary's text, and out of its relationships those only the
-    /// entry used. The parts these led to are not written in a file any more; the document keeps
-    /// them, as a chart put in from the entry may be drawn from them.
-    fn cut(&mut self, glossary: &str, name: &str) -> Result<bool, String> {
+    /// Takes the entry `part` out of the glossary's text, and out of its relationships those only the
+    /// entry used; answers where it stood. The parts these led to are not written in a file any more;
+    /// the document keeps them, as a chart put in from the entry may be drawn from them.
+    fn cut(&mut self, glossary: &str, part: &Saved) -> Result<Option<usize>, String> {
         let mut text = self.text(glossary)?;
-        let went: Vec<Entry> = entries(&text)?.into_iter().filter(|e| e.listed && e.name == name).collect();
-        if went.is_empty() {
-            return Ok(false);
-        }
-        for entry in went.iter().rev() {
-            text.replace_range(entry.at.clone(), "");
-        }
-        // The list of entries is there only while it has one.
-        if inside(&text, ENTRIES).is_some_and(|all| all.elements.is_empty())
-            && let Some((_, at)) = inside(&text, &[ROOT]).and_then(|all| all.elements.into_iter().find(|(name, _)| name == "w:docParts"))
-        {
-            text.replace_range(at, "");
-        }
+        let Some(went) = entries(&text)?.into_iter().find(|e| e.saved.as_ref() == Some(part)) else { return Ok(None) };
+        text.replace_range(went.at.clone(), "");
         let (mut was, mut is) = (Vec::new(), Vec::new());
-        went.iter().for_each(|entry| rel_attr_values(&entry.body, &mut was, 0));
+        rel_attr_values(&went.body, &mut was, 0);
         rel_attr_values(&parse(&text, glossary)?, &mut is, 0);
         was.retain(|id| !is.contains(id));
         if let Some(info) = self.manifest.parts.get_mut(glossary) {
@@ -542,7 +587,19 @@ impl Kept {
             info.rels.retain(|r| !was.contains(&r.id) && !(rel_is(&r.kind, rt::DIAGRAM_DRAWING) && drawn(&r.id)));
         }
         self.set_text(glossary, &text);
-        Ok(true)
+        Ok(Some(went.at.start))
+    }
+
+    /// The list of entries is there only while it has one.
+    fn close_list(&mut self, glossary: &str) -> Result<(), String> {
+        let mut text = self.text(glossary)?;
+        if inside(&text, ENTRIES).is_some_and(|all| all.elements.is_empty())
+            && let Some((_, at)) = inside(&text, &[ROOT]).and_then(|all| all.elements.into_iter().find(|(name, _)| name == "w:docParts"))
+        {
+            text.replace_range(at, "");
+            self.set_text(glossary, &text);
+        }
+        Ok(())
     }
 
     /// The package these parts are, with `main` as its text.
@@ -721,8 +778,8 @@ fn guid(of: &str) -> String {
 
 /// An entry of the glossary: where it stands in the part, and what it holds.
 struct Entry {
-    name: String,
-    listed: bool,
+    /// `None` for one that is not listed.
+    saved: Option<Saved>,
     at: Range<usize>,
     body: El,
 }
@@ -733,15 +790,17 @@ fn entries(text: &str) -> Result<Vec<Entry>, String> {
     let places = inside(text, ENTRIES).map(|all| all.elements).unwrap_or_default().into_iter().filter(|(name, _)| name == "w:docPart");
     let of = |(entry, (_, at)): (&El, (String, Range<usize>))| {
         let about = entry.child("w:docPartPr");
-        let gallery = about.and_then(|a| a.child("w:category")).and_then(|c| c.child_val("w:gallery"));
+        let name = about.and_then(|a| a.child_val("w:name")).filter(|name| !name.is_empty());
+        let category = about.and_then(|a| a.child("w:category"));
+        let gallery = category.and_then(|c| Gallery::in_file(c.child_val("w:gallery")?));
+        let category = category.and_then(|c| c.child_val("w:name")).unwrap_or_default();
         Entry {
-            name: about.and_then(|a| a.child_val("w:name")).unwrap_or_default().to_owned(),
-            listed: gallery.is_some_and(|g| LISTED.contains(&g)),
+            saved: name.zip(gallery).map(|(name, gallery)| Saved { name: name.to_owned(), gallery, category: category.to_owned() }),
             at,
             body: entry.child("w:docPartBody").cloned().unwrap_or_default(),
         }
     };
-    Ok(all.zip(places).map(of).filter(|e| !e.name.is_empty()).collect())
+    Ok(all.zip(places).map(of).collect())
 }
 
 /// What is directly inside an element of a part's text.
@@ -866,6 +925,20 @@ fn unreadable(part: &str) -> String {
     format!("the parts saved with the document cannot be read: {part} is missing or damaged")
 }
 
+fn not_here() -> String {
+    "the parts saved with the document are not loaded here: a .kdoc only names them, and the app it is edited in stores them. Open the \
+     document in the editor, or work in a Word document (.docx), which holds its parts itself"
+        .into()
+}
+
 fn full() -> String {
-    "the document has no room for another saved part: delete one first".into()
+    format!(
+        "the document has no room for another saved part: those it has lead to as many pictures, charts and links as they can \
+         ({MAX_EMBEDDED_RELS}). Delete one that has some first"
+    )
+}
+
+/// A file may number a list or a relationship with the last number there is.
+fn no_number() -> String {
+    "the saved parts of the document use the last number there is for what they need, so this file takes no more of them".into()
 }

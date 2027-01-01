@@ -270,8 +270,9 @@ fn root_reads(command: &str) -> &'static [&'static str] {
         "page.differentOddEven" => &["settings.evenOddHeaders"],
         "comment.add" | "comment.delete" | "comment.reply" | "comment.move" => &["parts"],
         "file.properties" => &["properties.custom"],
-        // A chart keeps its parts as read; Set Text replaces the body.
-        "drawing.chart" => &["passthrough"],
+        // A chart keeps its parts as read, and the saved parts are entries of a part the document
+        // keeps; Set Text replaces the body.
+        "drawing.chart" | "quickPart.insert" | "autoText.insert" => &["passthrough"],
         "file.setText" => &["body"],
         "table.deleteStyle" => &["body", "parts", "styles"],
         "edit.pasteAllClipboard" | "edit.pasteClipboardItem" | "edit.pasteMerge" => &["revisions"],
