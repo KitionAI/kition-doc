@@ -317,6 +317,8 @@ struct Kept {
     whole: bool,
     /// The names of parts that are given, in small letters.
     taken: HashSet<String>,
+    /// The parts that are only named here: who stores them has their bytes.
+    named: HashSet<String>,
 }
 
 impl Kept {
@@ -333,7 +335,8 @@ impl Kept {
             return Err(not_here());
         }
         let taken = doc.passthrough.keys().chain(manifest.parts.keys()).map(|name| name.to_lowercase()).collect();
-        Ok(Kept { bytes: doc.passthrough.clone(), manifest, glossary, whole, taken })
+        let named = doc.passthrough.keys().filter(|name| doc.part_not_here(name).is_some()).cloned().collect();
+        Ok(Kept { bytes: doc.passthrough.clone(), manifest, glossary, whole, taken, named })
     }
 
     fn into_parts(mut self) -> BTreeMap<String, Arc<Vec<u8>>> {
@@ -342,7 +345,8 @@ impl Kept {
     }
 
     fn text(&self, part: &str) -> Result<String, String> {
-        let bytes = self.bytes.get(part).filter(|b| !b.is_empty()).ok_or_else(|| unreadable(part))?;
+        let missing = || if self.named.contains(part) { not_here() } else { unreadable(part) };
+        let bytes = self.bytes.get(part).filter(|b| !b.is_empty()).ok_or_else(missing)?;
         // What is not read whole would not be written as it was.
         xml::decoded(bytes).filter(|text| xml::encoded_as(bytes, text) == bytes.as_slice()).map(Into::into).ok_or_else(|| unreadable(part))
     }

@@ -197,6 +197,30 @@ fn parts_that_have_not_arrived_are_not_taken_for_none() {
     assert_eq!(run(&mut again, "quickPart.insert", json!({ "save": "New" })), json!({ "parts": ["New", "Pay"] }));
 }
 
+/// The list of the parts is here and the glossary is only named, as in a file that carries the one and
+/// not the other: it is said to be elsewhere, not damaged.
+#[test]
+fn a_glossary_that_has_not_arrived_is_not_a_damaged_one() {
+    let mut doc = letter(NAMES[1]);
+    select(&mut doc, (1, 0), (1, 3));
+    run(&mut doc, "quickPart.insert", json!({ "save": "Pay" }));
+    let bytes = doc.save(Some(NAMES[1])).unwrap();
+    let mut again = DocDocument::open(NAMES[1], &bytes).unwrap();
+    let is_glossary = |reference: &String| String::from_utf8_lossy(&doc.asset_bytes(reference)).contains("<w:glossaryDocument");
+    let (glossary, others): (Vec<String>, Vec<String>) = again.wanted_assets().into_iter().partition(is_glossary);
+    assert!(glossary.len() == 1 && !others.is_empty(), "{glossary:?} {others:?}");
+    for reference in &others {
+        again.add_asset(reference, &doc.asset_bytes(reference)).unwrap();
+    }
+    select(&mut again, (1, 0), (1, 6));
+    for params in [json!({}), json!({ "save": "New" }), json!({ "insert": "Pay" }), json!({ "delete": "Pay" })] {
+        let error = refused(&mut again, "quickPart.insert", params);
+        assert!(error.contains("are not loaded here") && !error.contains("damaged"), "{error}");
+    }
+    again.add_asset(&glossary[0], &doc.asset_bytes(&glossary[0])).unwrap();
+    assert_eq!(run(&mut again, "quickPart.insert", json!({ "save": "New" })), json!({ "parts": ["New", "Pay"] }));
+}
+
 fn shared(places: &[(&str, &str)]) -> Value {
     places.iter().map(|(gallery, category)| json!({ "name": "Signature", "gallery": gallery, "category": category })).collect()
 }
