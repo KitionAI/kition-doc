@@ -2,9 +2,10 @@
 
 use kition_doc_doc::numbering::ListKind;
 use kition_doc_doc::props::{
-    ALIGN_LAST_WORDS, Align, AlignLast, Border, BorderStyle, Borders, JUSTIFY_BY_WORDS, JustifyBy, LineSpacing, NumRef, ParaProps, TabAlign,
-    TabLeader, TabStop,
+    ALIGN_LAST_WORDS, Align, AlignLast, Border, BorderStyle, Borders, CharProps, JUSTIFY_BY_WORDS, JustifyBy, LineSpacing, NumRef, ParaProps,
+    TabAlign, TabLeader, TabStop,
 };
+use kition_doc_doc::resolve::overlay_with_tabs;
 use kition_doc_doc::styles::{Style, StyleKind, StyleSheet};
 use kition_doc_doc::{Block, Pos};
 use serde_json::{Value, json};
@@ -914,28 +915,84 @@ fn modify_style(s: &mut Session, v: &Value) -> CmdResult {
     sel_result(s)
 }
 
+/// Update Style to Match Selection: the style shows text as the paragraph at the selection's focus
+/// shows the letters there, and that paragraph takes the style; the letters look as they did. Another
+/// style than the paragraph's own stays what it is for: it keeps its outline level and its list.
 fn update_to_match(s: &mut Session, v: &Value) -> CmdResult {
     let f = s.sel.focus.clone();
     let Some(para) = s.doc.para_at(&f).cloned() else { return sel_result(s) };
+    // A style the document does not define shows text as its defaults do, and Normal takes its place.
+    let own = para.props.style.clone().unwrap_or_else(|| "Normal".into());
     let id = match p::str(v, "style") {
         Some(n) => style_id(s, n)?,
-        None => para.props.style.clone().unwrap_or_else(|| "Normal".into()),
+        None if s.doc.styles.get(&own).is_some() => own.clone(),
+        None => "Normal".into(),
     };
-    let mut chr = para.props_at(f.off).formatting();
-    chr.style = None;
-    let mut pp = para.props.formatting();
-    pp.style = None;
-    pp.numbering = None;
-    if let Some(st) = s.doc.styles.get_mut(&id) {
-        st.chr.overlay(&chr);
-        st.para.overlay(&pp);
+    let mut st = s.doc.styles.get(&id).cloned().ok_or_else(|| no_style(&id))?;
+    // A character style and letters set together are of their text alone.
+    let plain = |c: &CharProps| CharProps { style: None, fit_text: None, east_asian_layout: None, ..c.formatting() };
+    let chr = plain(para.props_at(f.off));
+    match st.kind {
+        StyleKind::Paragraph => {}
+        StyleKind::Character => {
+            st.chr.overlay(&chr);
+            s.doc.styles.upsert(st);
+            touch_all(s);
+            return sel_result(s);
+        }
+        StyleKind::Table => {
+            return Err(CmdError::Params(format!("style.updateToMatch: `{}` is a table style, which table.setStyle changes", st.name)));
+        }
+        StyleKind::Numbering => {
+            return Err(CmdError::Params(format!("style.updateToMatch: `{}` is a list style, whose levels list.define changes", st.name)));
+        }
     }
-    // Remove the now-redundant direct formatting from the paragraph.
+    let (before, was_styles) = (s.doc.styles.resolve_para(&para.props), s.doc.styles.clone());
+    if id == own {
+        st.chr.overlay(&chr);
+        let direct =
+            ParaProps { style: None, numbering: None, drop_cap: None, drop_cap_space: None, drop_cap_in_margin: None, ..para.props.formatting() };
+        overlay_with_tabs(&mut st.para, &direct);
+    } else {
+        let (pp, cp) = s.doc.styles.look_over(st.based_on.as_deref(), &para.props, &chr);
+        st.para = ParaProps { style: st.para.style, outline_level: st.para.outline_level, numbering: st.para.numbering, ..pp };
+        st.chr = CharProps { style: st.chr.style, ..cp };
+    }
+    s.doc.styles.upsert(st);
+    let styles = s.doc.styles.clone();
+    let (given, _) = styles.para_style_props(&id);
+
+    // The formatting the style has now goes from the paragraph, and from the text that had the same,
+    // unless a character style there would win over it.
+    let taken = |c: &mut CharProps| {
+        let rest = CharProps { style: c.style.clone(), fit_text: c.fit_text, east_asian_layout: c.east_asian_layout, ..c.cleared() };
+        if plain(c) == chr && (c.style.is_none() || styles.resolve_char(Some(&id), &rest) == was_styles.resolve_char(Some(&own), c)) {
+            *c = rest;
+        }
+    };
     let p = s.doc.para_mut(f.story, &f.path)?;
     let len = p.len();
-    p.format(0, len, &|c| *c = c.cleared())?;
-    let style = p.props.style.clone();
-    p.props = ParaProps { style, numbering: p.props.numbering, para_id: p.props.para_id, ..Default::default() };
+    p.format(0, len, &taken)?;
+    taken(&mut p.mark);
+    let was = std::mem::take(&mut p.props);
+    p.props = ParaProps {
+        style: if id == own { was.style } else { Some(id.clone()) },
+        // A heading stays in the outline, and a numbered paragraph in its list, where the style sets none.
+        outline_level: before.outline_level.filter(|_| id != own && given.outline_level.is_none()),
+        numbering: was.numbering.or(before.numbering.filter(|_| given.numbering.is_none())),
+        drop_cap: was.drop_cap,
+        drop_cap_space: was.drop_cap_space,
+        drop_cap_in_margin: was.drop_cap_in_margin,
+        para_id: was.para_id,
+        num_change: was.num_change,
+        fmt_change: was.fmt_change,
+        control: was.control,
+        ..Default::default()
+    };
+    // In a list the level's indents win over those of the style.
+    if styles.resolve_para(&p.props).numbering.is_some() {
+        (p.props.indent_left, p.props.indent_first) = (was.indent_left, was.indent_first);
+    }
     touch_all(s);
     sel_result(s)
 }
