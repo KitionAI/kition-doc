@@ -2,8 +2,8 @@ format: 1
 id: regressions/issue-turned-float-alignment
 feature: doc.layout.float-position
 intent: >-
-  An aligned object turned onto its side is aligned by the frame it stands in, its width and height
-  exchanged.
+  An aligned object is aligned with the room it takes past its frame: the bounds of a turned one and
+  the room its file gives for its effects.
 layer: gate
 dimension: fidelity
 source:
@@ -12,7 +12,7 @@ source:
   license: owned
 input: []
 steps:
-  - cargo-test: { package: kition-doc-layout, filter: an_object_on_its_side_is_aligned_by_the_frame_it_stands_in }
+  - cargo-test: { package: kition-doc-layout, filter: an_object_is_aligned_with_the_room_it_takes_past_its_frame }
 expected:
   - actual: out:cargo-test
     compare: exit

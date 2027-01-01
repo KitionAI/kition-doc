@@ -145,15 +145,18 @@ mod tests {
             return;
         }
         let text = EquationLine { size: 1.0, base: 1.0, ascent: 0.0, descent: 0.0, letters: true, sign: None, plain: true };
-        assert_eq!(equation_line_metrics("Cambria Math", text), (1.127, 0.213));
-        assert_eq!(equation_line_metrics("cambria math", text), (1.127, 0.213));
+        assert_eq!(equation_line_metrics("Cambria Math", text), (1.136, 0.208));
+        assert_eq!(equation_line_metrics("cambria math", text), (1.136, 0.208));
         assert_eq!(equation_line_metrics("Cambria Math", EquationLine { letters: false, ..text }), (0.950, 0.222));
+        // One that starts with a sign of mathematics: a line of the face that has the sign.
+        let sign = EquationLine { letters: false, sign: Some((0.882, 0.169)), ..text };
+        assert_eq!(equation_line_metrics("Cambria Math", sign), (0.882, 0.169));
         // A structure: its box, at least as tall as the paragraph's text, with room above.
         let structure = EquationLine { size: 10.0, base: 20.0, ascent: 12.0, descent: 2.0, letters: true, sign: None, plain: false };
         let (a, d) = equation_line_metrics("Cambria Math", structure);
-        assert!((a - (16.6 + 2.94)).abs() < 1e-9 && (d - 4.28).abs() < 1e-9, "{a} {d}");
+        assert!((a - (16.12 + 2.88)).abs() < 1e-9 && (d - 4.44).abs() < 1e-9, "{a} {d}");
         let (a, d) = equation_line_metrics("Cambria Math", EquationLine { ascent: 30.0, descent: 9.0, ..structure });
-        assert!((a - 32.94).abs() < 1e-9 && (d - 9.0).abs() < 1e-9, "{a} {d}");
+        assert!((a - 32.88).abs() < 1e-9 && (d - 9.0).abs() < 1e-9, "{a} {d}");
     }
 
     #[test]

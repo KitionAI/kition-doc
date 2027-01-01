@@ -1,6 +1,8 @@
 //! Paragraph indents in characters (`w:leftChars`, `w:rightChars`, `w:firstLineChars`,
-//! `w:hangingChars`, ECMA-376 Part 1 §17.3.1.12): a side with no indent in twips is indented by
-//! its characters, one character being the paragraph's font size; a side with twips keeps them.
+//! `w:hangingChars`, ECMA-376 Part 1 §17.3.1.12): a side is indented by its characters wherever the
+//! paragraph or its style gives them, whatever its twips; 0 turns them off. A character of the left
+//! and right indents is the default paragraph style's font size, one of the first line the size of the
+//! paragraph's first text, and a hanging indent in characters is beside the left one.
 
 use std::io::Write;
 
@@ -56,9 +58,9 @@ fn indents_in_characters_take_the_paragraph_s_font_size() {
     let ps = paras(&d);
     // 24 characters of the 12 pt Normal style.
     assert_eq!(ps[0].props.indent_left, Some(288.0));
-    // The left indent keeps its twips; the right one is two characters and the hanging one one
-    // and a half, of the mark's 10.5 pt.
-    assert_eq!((ps[1].props.indent_left, ps[1].props.indent_right, ps[1].props.indent_first), (Some(15.0), Some(21.0), Some(-15.75)));
+    // Two characters right and left, whatever the left one's twips, beside the one and a half the first
+    // line hangs: all 12 pt ones, not of the mark's 10.5 pt.
+    assert_eq!((ps[1].props.indent_left, ps[1].props.indent_right, ps[1].props.indent_first), (Some(42.0), Some(24.0), Some(-18.0)));
     // Characters of 0 leave the twips.
     assert_eq!((ps[2].props.indent_left, ps[2].props.indent_first), (Some(20.0), Some(10.0)));
 }
@@ -101,7 +103,8 @@ fn a_paragraph_s_own_indent_still_holds_against_its_style_s_characters_once_save
         inds(&xml),
         [
             r#"w:left="0" w:leftChars="0" w:firstLine="0" w:firstLineChars="0""#,
-            r#"w:hanging="420" w:firstLineChars="0""#,
+            // The style's one character left is beside the hanging indent.
+            r#"w:left="660" w:leftChars="0" w:hanging="420" w:firstLineChars="0""#,
             // Normal indents nothing in characters: there is nothing to turn off.
             r#"w:firstLine="480""#,
         ]
@@ -127,6 +130,7 @@ fn a_changed_style_s_indent_holds_against_the_characters_of_the_one_it_is_based_
         inds(&styles),
         [r#"w:left="240" w:leftChars="100" w:firstLine="700" w:firstLineChars="700""#, r#"w:firstLine="240" w:firstLineChars="0""#]
     );
-    // The style of the paragraph gives no first line in characters any more.
-    assert_eq!(inds(&part(&saved, "word/document.xml")), [r#"w:firstLine="200""#]);
+    // The paragraph was indented by its style's seven characters, not by its own twips, and is as it was:
+    // that style gives no first line in characters any more.
+    assert_eq!(inds(&part(&saved, "word/document.xml")), [r#"w:firstLine="1960""#]);
 }

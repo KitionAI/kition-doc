@@ -80,10 +80,10 @@ fn a_document_is_lent_the_faces_its_text_is_set_in() {
     let mut doc = DocDocument::create("Stand-in.docx", 0, 0).unwrap();
     write(&mut doc, "方正小标宋简体", "公告");
     let of_the_host = |uses: Vec<FontUse>| uses.into_iter().filter(|font| font.weight.is_some()).collect::<Vec<_>>();
-    assert_eq!(of_the_host(new_uses(&doc, &mut asked)), [face("STSong", 400)]);
-    assert_eq!(lend(&[TestFont::new("STSong").chars("公")]), 1);
+    assert_eq!(of_the_host(new_uses(&doc, &mut asked)), [face("Songti SC", 400)]);
+    assert_eq!(lend(&[TestFont::new("Songti SC").chars("公")]), 1);
     let uses = of_the_host(new_uses(&doc, &mut asked));
-    assert!(!uses.contains(&face("STSong", 400)) && uses.iter().all(|font| font.weight == Some(400)), "{uses:?}");
+    assert!(!uses.contains(&face("Songti SC", 400)) && uses.iter().all(|font| font.weight == Some(400)), "{uses:?}");
 
     // A host that answers nothing: the page is asked once more, and then drawn with what is here.
     let mut doc = DocDocument::create("Silent.docx", 0, 0).unwrap();

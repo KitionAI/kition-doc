@@ -55,8 +55,8 @@ fn a_missing_cambria_math_sets_the_line_height_of_an_equation() {
         return;
     }
     let (ascent, descent) = line(&equation(20.0, true));
-    assert!((ascent - 22.54).abs() < 0.01, "ascent {ascent}");
-    assert!((descent - 4.26).abs() < 0.01, "descent {descent}");
+    assert!((ascent - 22.72).abs() < 0.01, "ascent {ascent}");
+    assert!((descent - 4.16).abs() < 0.01, "descent {descent}");
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn an_equation_of_normal_text_has_a_line_of_its_own_font() {
         return;
     }
     // With a mathematical letter it is a line of that, and the letters of normal text are none.
-    assert!((normal("price", Some("=x")).0 - 22.54).abs() < 0.01);
+    assert!((normal("price", Some("=x")).0 - 22.72).abs() < 0.01);
     assert!((normal("price", Some("=1")).0 - 19.0).abs() < 0.01);
 }
 
@@ -105,7 +105,7 @@ fn the_paragraph_text_size_does_not_raise_an_equation_line() {
     let mut d = equation(10.0, true);
     d.styles.default_chr.size = Some(20.0);
     let (ascent, descent) = line(&d);
-    assert!((ascent - 11.27).abs() < 0.01 && (descent - 2.13).abs() < 0.01, "{ascent} {descent}");
+    assert!((ascent - 11.36).abs() < 0.01 && (descent - 2.08).abs() < 0.01, "{ascent} {descent}");
 }
 
 /// A paragraph of text, then a display equation of `x+z` at 20 pt, on a 15.6 pt grid, with

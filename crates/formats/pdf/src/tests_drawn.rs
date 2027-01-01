@@ -194,8 +194,15 @@ fn art_text_fills_its_shape_in_a_file_and_can_be_found() {
             let page = seen(&d);
             let letters = page.paths.iter().filter(|p| p.color == Some([255, 192, 0, 255])).map(|p| p.path.bounding_box()).reduce(|a, b| a.union(b));
             let b = letters.expect("the letters are drawn");
-            let found = [b.x0, b.y0, b.x1, b.y1];
-            assert!(found.iter().zip(wanted).all(|(f, w)| (f - w).abs() < 1.0), "in a header {in_header}, turned {turn}: {found:?}, not {wanted:?}");
+            let inside: [f64; 4] = [b.x0 - wanted[0], b.y0 - wanted[1], wanted[2] - b.x1, wanted[3] - b.y1];
+            // Across the text its letters fill the box. Along it the blank sides of the first and the last are in
+            // the box too.
+            let [left, top, right, bottom] = inside;
+            let (across, along) = if turn == 0.0 { ([top, bottom], [left, right]) } else { ([left, right], [top, bottom]) };
+            assert!(
+                across.iter().all(|room| room.abs() < 1.0) && along.iter().all(|room| (1.0..8.0).contains(room)),
+                "in a header {in_header}, turned {turn}: {b:?} in {wanted:?}"
+            );
             let words = page.words();
             assert!(words.contains("HOLD") && words.contains("Body"), "{words}");
             let hidden: Vec<_> = page.text.iter().filter(|(t, _)| "HOLD".contains(t.as_str())).filter_map(|(_, c)| c.map(|c| c[3])).collect();

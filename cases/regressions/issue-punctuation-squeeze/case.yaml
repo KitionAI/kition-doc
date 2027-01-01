@@ -3,8 +3,8 @@ id: regressions/issue-punctuation-squeeze
 feature: doc.layout.punctuation-compression
 intent: >-
   With punctuation compression, a line's full-width marks give up at most half the width of the
-  character before the one that doesn't fit: two 20 pt marks absorb 10 pt of overflow for the letter
-  after the second one, but not 11 pt.
+  character before one that doesn't fit and that a line may start with: two 20 pt marks absorb 10 pt
+  of overflow for the letter after the second one, but not 11 pt.
 layer: gate
 source:
   kind: synthetic

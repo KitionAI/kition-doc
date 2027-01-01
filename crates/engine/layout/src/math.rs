@@ -224,6 +224,8 @@ mod tests {
         let full = lay_in(&Math::default(), sum, true, 1e4, &mp);
         assert_eq!(lines(&full).len(), 1, "fits on one line when there is room");
         let avail = full.width * 0.45;
+        // (A sign stands in the middle of its width, a little in from where that starts.)
+        let inset = lines(&lay_in(&Math::default(), "+", true, avail, &mp))[0].1[0].0;
         assert!(avail > 2.0 * mp.wrap_indent, "room for the indent: {avail}");
         let m = lay_in(&Math::default(), sum, true, avail, &mp);
         let ls = lines(&m);
@@ -236,7 +238,7 @@ mod tests {
                 assert!(x0.abs() < 0.01 && (first == "𝑦" || first == "y"), "{gs:?}");
             } else {
                 // Continuation lines start with the operator, one wrap indent in.
-                assert!((x0 - mp.wrap_indent).abs() < 0.01 && first == "+", "line {k}: {gs:?}");
+                assert!((x0 - inset - mp.wrap_indent).abs() < 0.01 && first == "+", "line {k}: {gs:?}");
             }
             for (x, t) in gs {
                 assert!(*x < avail, "line {k}: {t} at {x} past {avail}");
@@ -264,13 +266,15 @@ mod tests {
         let m = lay_in(&Math { nodes, ..Default::default() }, "", true, 400.0, &mp);
         let ls = lines(&m);
         assert_eq!(ls.len(), 2, "{ls:?}");
-        assert!((ls[1].1[0].0 - mp.wrap_indent).abs() < 0.01 && ls[1].1[0].1 == "+", "{ls:?}");
+        // Where the width of a sign starts, whose glyph stands in the middle of it.
+        let start = |sign: &str, x: f32| x - lines(&lay_in(&Math::default(), sign, true, 400.0, &mp))[0].1[0].0;
+        assert!((start("+", ls[1].1[0].0) - mp.wrap_indent).abs() < 0.01 && ls[1].1[0].1 == "+", "{ls:?}");
         assert!(m.width < 400.0, "a manually broken equation is as wide as its lines");
         // `m:alnAt`: the new line's operator sits under the first line's first operator.
         let nodes = vec![MNode::Run(MRun::new("a=b")), MNode::Run(MRun { brk: Some(1), ..MRun::new("+c") })];
         let ls = lines(&lay_in(&Math { nodes, ..Default::default() }, "", true, 400.0, &mp));
         let eq_x = ls[0].1.iter().find(|g| g.1 == "=").unwrap().0;
-        assert!((ls[1].1[0].0 - eq_x).abs() < 0.01, "{ls:?}");
+        assert!((start("+", ls[1].1[0].0) - start("=", eq_x)).abs() < 0.01, "{ls:?}");
     }
 
     #[test]

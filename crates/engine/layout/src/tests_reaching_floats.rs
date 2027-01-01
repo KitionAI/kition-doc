@@ -194,15 +194,15 @@ fn an_object_many_times_the_size_of_its_page_keeps_its_size() {
 }
 
 #[test]
-fn an_object_on_its_side_is_aligned_by_the_frame_it_stands_in() {
+fn an_object_is_aligned_with_the_room_it_takes_past_its_frame() {
     // 100 by 40 pt, aligned to the right and the bottom of the margins: turned a quarter it stands
-    // 40 pt wide and 100 pt tall there.
-    let place = |degrees: f32| {
+    // 40 pt wide and 100 pt tall there. How far its frame is past each of them.
+    let place = |degrees: f32, effect: [f32; 4]| {
         let mut shape = object(100.0, 40.0, Anchor::Margin, 0.0, Wrap::InFrontOfText);
         if let InlineObject::Shape { float, .. } = &mut shape {
             float.h_rel = Anchor::Margin;
             (float.h_align, float.v_align) = (Some(FloatAlign::End), Some(FloatAlign::End));
-            float.rot = degrees;
+            (float.rot, float.effect) = (degrees, effect);
         }
         let mut anchor = paragraph("Anchor", 0.0, 0.0);
         anchor.insert_object(0, shape, &Default::default()).unwrap();
@@ -213,12 +213,21 @@ fn an_object_on_its_side_is_aligned_by_the_frame_it_stands_in() {
         (rect.right() - (section.page_width - section.margin_right), rect.bottom() - (section.page_height - section.margin_bottom))
     };
     let near = |place: (f32, f32), right: f32, bottom: f32| (place.0 - right).abs() < 0.01 && (place.1 - bottom).abs() < 0.01;
-    for degrees in [0.0, 30.0, 180.0] {
-        assert!(near(place(degrees), 0.0, 0.0), "{degrees}: {:?}", place(degrees));
+    for degrees in [0.0, 180.0] {
+        assert!(near(place(degrees, [0.0; 4]), 0.0, 0.0), "{degrees}: {:?}", place(degrees, [0.0; 4]));
     }
-    for degrees in [60.0, 90.0, 270.0] {
-        assert!(near(place(degrees), 30.0, -30.0), "{degrees}: {:?}", place(degrees));
+    for degrees in [90.0, 270.0] {
+        assert!(near(place(degrees, [0.0; 4]), 30.0, -30.0), "{degrees}: {:?}", place(degrees, [0.0; 4]));
     }
+    // Turned less, its bounds: half of them is 49.5 each way.
+    let (right, bottom) = place(45.0, [0.0; 4]);
+    assert!(near((right, bottom), 50.0 - 49.4975, 20.0 - 49.4975), "{right} {bottom}");
+    // The room for its effects to the right of it and below it.
+    assert!(near(place(0.0, [1.0, 2.0, 3.0, 4.0]), -3.0, -4.0));
+    assert!(near(place(90.0, [1.0, 2.0, 3.0, 4.0]), 27.0, -34.0));
+    // A file that gives no room has it aligned by its frame, upright or on its side.
+    assert!(near(place(30.0, [-1584.0; 4]), 0.0, 0.0));
+    assert!(near(place(60.0, [-1584.0; 4]), 30.0, -30.0));
 }
 
 #[test]

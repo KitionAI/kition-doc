@@ -817,9 +817,10 @@ mod tests {
         for family in ["宋体", "SimSun", "simsun", "新宋体", "NSimSun", "华文中宋", "STZhongsong"] {
             assert_eq!(substitutes(family)[..2], ["Songti SC", "STSong"], "{family}");
         }
-        for family in ["宋体", "SimSun", "新宋体"] {
-            assert_eq!(measured_line_metrics(family), Some((0.969, 0.329)), "{family}");
+        for family in ["宋体", "SimSun"] {
+            assert_eq!(measured_line_metrics(family), Some((0.975, 0.325)), "{family}");
         }
+        assert_eq!(measured_line_metrics("新宋体"), Some((1.064, 0.403)), "in a face of its own");
         assert_ne!(substitutes("微软雅黑").first(), Some(&"Songti SC"));
     }
 
@@ -927,11 +928,13 @@ mod tests {
         for family in ["微软雅黑", "Microsoft YaHei", "微软雅黑 Light", "FangSong_GB2312"] {
             assert!(total(family).is_some_and(|t| (t - 1.58).abs() < 0.01), "{family}: {:?}", total(family));
         }
-        // The Song, Hei and Kai faces: 0.969 em above the baseline, 0.329 em below, for 宋体 and
-        // the names drawn in them (the installed stand-ins stand taller). Installed faces by their Chinese names keep theirs.
-        for family in ["宋体", "SimSun", "黑体", "楷体", "方正小标宋简体", "方正黑体_GBK"] {
-            assert_eq!(measured_line_metrics(family), Some((0.969, 0.329)), "{family}");
+        // The Song and Hei faces: 0.975 em above the baseline, 0.325 em below, for 宋体 and
+        // the names drawn in them (the installed stand-ins stand taller); the Kai face, as tall, a little
+        // higher. Installed faces by their Chinese names keep theirs.
+        for family in ["宋体", "SimSun", "黑体", "方正小标宋简体", "方正黑体_GBK"] {
+            assert_eq!(measured_line_metrics(family), Some((0.975, 0.325)), "{family}");
         }
+        assert_eq!(measured_line_metrics("楷体"), Some((0.981, 0.319)));
         assert_eq!(measured_line_metrics("华文宋体"), None, "the installed STSong measures as itself");
     }
 

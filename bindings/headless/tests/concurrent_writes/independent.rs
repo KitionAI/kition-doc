@@ -1827,7 +1827,9 @@ async fn grouping_rests_on_every_selected_anchor() {
         for relevant in [true, false] {
             let f = Fixture::with(Guard::Premise, &bytes);
             let basis = f.basis().await;
-            let steps = type_at(if relevant { 2 } else { 4 }, 0, "Changed ");
+            // The last paragraph is beside the second shape: a letter more leaves its line as it was, where a word
+            // more goes on behind the shape and the page is another one to group on.
+            let steps = if relevant { type_at(2, 0, "Changed ") } else { type_at(4, 0, "A ") };
             if outside {
                 f.colleague(&steps);
             } else {

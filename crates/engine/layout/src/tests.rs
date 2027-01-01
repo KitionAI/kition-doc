@@ -3202,22 +3202,27 @@ fn a_relative_width_sizes_a_floating_box() {
 }
 
 #[test]
-fn objects_that_may_not_overlap_stand_one_below_the_other() {
+fn objects_that_may_not_overlap_stand_beside_or_below_each_other() {
     use kition_doc_doc::para::{Anchor, Float, Wrap};
-    // allowOverlap="0": an object that would overlap another that may not be
-    // overlapped moves down below it; one that allows overlap stays where its offset puts it.
-    let rects = |apart: bool| {
+    // allowOverlap="0": an object that would overlap another moves to the right of it where it
+    // ends in the text area there, else down below it, whichever of the two may not be
+    // overlapped; where both allow it, it stays where its offset puts it.
+    let rects = |width: f32, first: bool, second: bool| {
         let mut d = Document::from_text("First\nSecond");
-        let float = Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, keep_apart: apart, ..Default::default() };
-        let a = text_box_at(&mut d, &Pos::body(0, 0), "A", 100.0, 60.0, float);
-        let b = text_box_at(&mut d, &Pos::body(1, 0), "B", 100.0, 60.0, Float { y: -20.0, ..float });
+        let float = Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, keep_apart: first, ..Default::default() };
+        let a = text_box_at(&mut d, &Pos::body(0, 0), "A", width, 60.0, float);
+        let b = text_box_at(&mut d, &Pos::body(1, 0), "B", width, 60.0, Float { y: -20.0, keep_apart: second, ..float });
         let l = lay(&d);
         (box_rect(&l, a), box_rect(&l, b))
     };
-    let (a, b) = rects(true);
-    assert!(b.y >= a.bottom() - 0.01, "kept apart: {a:?} {b:?}");
-    let (a, b) = rects(false);
-    assert!(b.y < a.bottom() - 1.0, "allowed to overlap: {a:?} {b:?}");
+    for (first, second) in [(true, true), (true, false), (false, true)] {
+        let (a, b) = rects(300.0, first, second);
+        assert!(b.y >= a.bottom() - 0.01 && (b.x - a.x).abs() < 0.01, "no room beside: {a:?} {b:?}");
+        let (a, b) = rects(100.0, first, second);
+        assert!((b.x - a.right()).abs() < 0.01 && b.y < a.bottom() - 1.0, "beside: {a:?} {b:?}");
+    }
+    let (a, b) = rects(100.0, false, false);
+    assert!(b.y < a.bottom() - 1.0 && (b.x - a.x).abs() < 0.01, "allowed to overlap: {a:?} {b:?}");
 }
 
 #[test]
@@ -4105,7 +4110,7 @@ fn oversized_graphic_draws_shrunk_with_its_items() {
         .iter()
         .find_map(|x| if let display::Draw::Shape { rect, stroke_width, .. } = x { Some((*rect, *stroke_width)) } else { None })
         .expect("a shape");
-    assert!(r.w < 1000.0, "{r:?}");
+    assert!((r.w - 400.0).abs() < 0.01, "{r:?}");
     assert!((r.h / r.w - 0.5).abs() < 1e-3, "{r:?}");
     assert!((stroke / r.w - 4.0 / 1000.0).abs() < 1e-5, "stroke {stroke} at width {}", r.w);
 }
@@ -4192,6 +4197,7 @@ fn autofit_grows_a_column_for_its_word_only_while_the_table_has_room() {
         let mut t = Table::new(1, grid.len(), 468.0);
         t.grid = grid;
         cells_ask_for_the_grid(&mut t);
+        t.rows[0].cells[0].blocks = vec![text("x")];
         t.rows[0].cells[1].blocks = vec![text(word)];
         t.rows[0].cells[2].blocks = vec![text("x")];
         let mut d = Document::from_text("After");
@@ -4206,8 +4212,12 @@ fn autofit_grows_a_column_for_its_word_only_while_the_table_has_room() {
     // A table wider than its room (to the borders, 478.8 pt) narrows to it: the word stays whole,
     // and the other columns give up what it then lacks in proportion to what they have to spare.
     let (first, second, lines) = columns(vec![100.0, 20.0, 400.0], "Unbreakable");
-    let (spare, other) = (100.0 - first, 400.0 - (478.8 - first - second));
-    assert!(lines == 1 && second > 40.0 && spare > 15.0 && other > 3.0 * spare, "{first} {second} {lines}");
+    let third = 478.8 - first - second;
+    assert!(lines == 1 && second > 40.0 && first < 95.0, "{first} {second} {lines}");
+    // Both hold the same letter: what each has above it and its margins shrank by the same factor.
+    let factor = (third - first) / 300.0;
+    let letter = (first - 100.0 * factor) / (1.0 - factor) - 10.8;
+    assert!((4.0..8.0).contains(&letter), "{first} {third}: a letter of {letter} pt");
 }
 
 #[test]

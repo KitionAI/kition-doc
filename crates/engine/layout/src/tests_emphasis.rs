@@ -89,13 +89,14 @@ fn gridded(parts: &[(&str, f32)]) -> f32 {
 }
 
 #[test]
-fn on_a_line_grid_the_marks_of_text_of_the_usual_size_add_to_its_rows() {
-    // 12 point text takes a row of 20 points, its marks 3.9 more.
-    let (height, _) = first_line(&document(marked("dot", 12.0), true));
-    assert!((height - 23.924).abs() < 0.01, "{height}");
-    // The marks of text of another size are part of what takes whole rows.
-    let (height, _) = first_line(&document(marked("dot", 13.0), true));
-    assert!((height / 20.0).fract() < 0.001, "{height}");
+fn on_a_line_grid_marks_the_rows_have_no_room_for_are_added_to_them() {
+    // 12 point text and its marks have room in a row of 20 points; 16 point text has, its marks not.
+    assert!((gridded(&[("dot", 12.0)]) - 20.0).abs() < 0.01);
+    assert!((gridded(&[("dot", 16.0)]) - 20.0 - 16.0 * 0.327).abs() < 0.01);
+    // Marks above and below the line have room of their own.
+    assert!((gridded(&[("dot", 16.0), ("comma", 16.0)]) - 20.0 - 32.0 * 0.327).abs() < 0.01);
+    // Beside larger text, they stand outside all of it.
+    assert!((gridded(&[("dot", 12.0), ("none", 16.0)]) - 20.0 - 16.0 * 0.327).abs() < 0.01);
 }
 
 #[test]
