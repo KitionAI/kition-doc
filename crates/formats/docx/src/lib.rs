@@ -36,7 +36,7 @@ pub use over::{Named, reread, write_over};
 pub use package::{KeptPart, PEOPLE_PART, kept_part_info};
 pub use read::{chart_edited, chart_part, chart_part_items, check_repeated_body, read, stored_chart};
 pub use sources::unknown_citation_style;
-pub use write::{reconcile_people, write, write_as};
+pub use write::{parts_of_deleted_objects, reconcile_people, write, write_as};
 pub use xml::xml_char_ok;
 
 /// A field inside a nested field's code. Only the saved markup holds its

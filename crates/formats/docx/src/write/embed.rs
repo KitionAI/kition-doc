@@ -6,16 +6,17 @@
 //! (copied and pasted in Kition Doc) gets its own renamed copies of every part, so the copies stay
 //! independent when the file is opened again; past [`MAX_COPY_BYTES`] of such copies, later ones share the first's parts.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use kition_doc_doc::InlineObject;
 use kition_doc_doc::graphic::{Embedded, EmbeddedRef};
 use kition_doc_doc::para::Float;
 
 use super::PartRels;
 use crate::package::{
-    EMBEDDED_PARTS, EmbeddedManifest, KEPT_PARTS, MAX_EMBEDDED_PARTS, OWN_MEDIA, VBA_PROJECT_PART, VBA_RELATED, WRITTEN_RELS, manifest_field_ok,
-    rel_is, relative,
+    EMBEDDED_PARTS, EmbeddedManifest, FONT_TABLE_PART, KEPT_PARTS, MAX_EMBEDDED_PARTS, OWN_MEDIA, PEOPLE_PART, THEME_PART, VBA_PROJECT_PART,
+    VBA_RELATED, WRITTEN_RELS, manifest_field_ok, rel_is, relative,
 };
 use crate::units::emu;
 use crate::xml::{self, El, MAX_DEPTH};
@@ -85,13 +86,7 @@ impl<'d> EmbedWriter<'d> {
         .collect();
         taken.insert(VBA_PROJECT_PART.to_ascii_lowercase());
         // The macro project's parts keep their names (see `write_as`).
-        if let Some(m) = doc.passthrough.get(VBA_RELATED) {
-            for line in String::from_utf8_lossy(m).lines() {
-                if let Some(path) = line.split('\t').nth(1) {
-                    taken.insert(path.to_ascii_lowercase());
-                }
-            }
-        }
+        taken.extend(vba_parts(doc).iter().map(|part| part.to_ascii_lowercase()));
         // The parts kept as the file had them keep their names (see `kept_tree`).
         // A kept part never takes a name this writer writes itself (a hostile file may relate one);
         // a part that could not be read has such a name, and is written where this writer has none.
@@ -271,6 +266,57 @@ pub(crate) fn kept_roots(doc: &kition_doc_doc::Document) -> Vec<(String, String,
         .collect()
 }
 
+/// The parts the macro project relates to ([`VBA_RELATED`]).
+fn vba_parts(doc: &kition_doc_doc::Document) -> Vec<String> {
+    let Some(lines) = doc.passthrough.get(VBA_RELATED) else { return Vec::new() };
+    String::from_utf8_lossy(lines).lines().filter_map(|line| line.split('\t').nth(1).map(str::to_string)).collect()
+}
+
+/// The parts `doc` keeps for charts, smart graphics, OLE objects and other drawings it no longer has:
+/// keys of its `passthrough`, where undo finds them. The writer writes none of them, and neither is
+/// a file to hold them that carries the document's parts itself. What the document keeps as its file had
+/// it ([`KEPT_PARTS`], the macro project, the parts read on their own) is never among them, nor is
+/// anything while one of the lists that say what belongs to what is not here.
+pub fn parts_of_deleted_objects(doc: &kition_doc_doc::Document) -> BTreeSet<String> {
+    let lists = [EMBEDDED_PARTS, KEPT_PARTS, VBA_RELATED].map(|list| doc.passthrough.get(list));
+    let [Some(manifest), ..] = lists else { return BTreeSet::new() };
+    if lists.iter().flatten().any(|list| list.is_empty()) {
+        return BTreeSet::new();
+    }
+    let manifest = EmbeddedManifest::parse(manifest);
+    let mut roots: Vec<String> = kept_roots(doc).into_iter().map(|(.., part)| part).collect();
+    doc.shown_objects(&mut |object| object_roots(object, &mut roots));
+    let mut used: BTreeSet<String> = [VBA_PROJECT_PART, PEOPLE_PART, THEME_PART, FONT_TABLE_PART].map(str::to_string).into();
+    used.extend(vba_parts(doc));
+    used.extend(roots.iter().flat_map(|root| tree_names(&manifest, root)));
+    manifest.parts.into_keys().filter(|part| !used.contains(part)).collect()
+}
+
+/// The parts the markup of `object`, and of its members, leads to.
+fn object_roots(object: &InlineObject, out: &mut Vec<String>) {
+    let mut refs = |refs: &[EmbeddedRef]| out.extend(refs.iter().filter(|r| !r.external && r.target != OWN_MEDIA).map(|r| r.target.clone()));
+    match object {
+        InlineObject::Image { ole: Some(kept), .. } | InlineObject::Shape { vml: Some(kept), .. } => refs(&kept.refs),
+        InlineObject::Graphic { graphic, .. } => refs(graphic.source.as_ref().map_or(&[], |kept| kept.refs.as_slice())),
+        InlineObject::Group { children, .. } => children.iter().for_each(|child| object_roots(&child.obj, out)),
+        InlineObject::Opaque { format, xml, .. } if format == "docx" && xml.contains(crate::marks::RELATIONSHIPS) => {
+            let kept = xml::parse(xml.as_bytes()).ok();
+            refs(&kept.as_ref().and_then(|e| e.child(crate::marks::RELATIONSHIPS)).map(relationships).unwrap_or_default());
+        }
+        _ => {}
+    }
+}
+
+/// The relationships `list` ([`crate::marks::RELATIONSHIPS`]) holds.
+fn relationships(list: &El) -> Vec<EmbeddedRef> {
+    list.els()
+        .filter_map(|r| {
+            let field = |name: &str| r.attr(name).filter(|v| manifest_field_ok(v)).map(str::to_string);
+            Some(EmbeddedRef { id: field("Id")?, kind: field("Type")?, target: field("Target")?, external: r.attr("TargetMode") == Some("External") })
+        })
+        .collect()
+}
+
 /// `root` and every part it reaches through the manifest's relationships.
 pub(crate) fn tree_names(manifest: &EmbeddedManifest, root: &str) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
@@ -341,19 +387,7 @@ impl super::Writer<'_> {
     pub(super) fn related(&mut self, mut e: El, rels: &mut PartRels) -> Option<El> {
         let at = e.kids.iter().position(|k| matches!(k, xml::Node::El(c) if c.name == crate::marks::RELATIONSHIPS));
         let Some(xml::Node::El(list)) = at.map(|at| e.kids.remove(at)) else { return Some(e) };
-        let refs = list
-            .els()
-            .filter_map(|r| {
-                let field = |name: &str| r.attr(name).filter(|v| manifest_field_ok(v)).map(str::to_string);
-                Some(EmbeddedRef {
-                    id: field("Id")?,
-                    kind: field("Type")?,
-                    target: field("Target")?,
-                    external: r.attr("TargetMode") == Some("External"),
-                })
-            })
-            .collect();
-        self.embedded(&Embedded { xml: crate::marks::markup(&e)?, refs }, rels, None, None, None)
+        self.embedded(&Embedded { xml: crate::marks::markup(&e)?, refs: relationships(&list) }, rels, None, None, None)
     }
 
     /// [`Self::embedded_xml`], as an element.

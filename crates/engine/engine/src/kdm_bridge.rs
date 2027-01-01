@@ -283,7 +283,7 @@ impl Session {
     /// The document's `.kdoc` file (its KDM state's content, `kdm_model::kdoc::write_carrying`),
     /// with `extra` (entries the file it was opened from had and this build does not know) written
     /// back, and the bytes that are here of the assets `carries` says the file holds itself, by hash:
-    /// of the pictures the document shows and the parts it keeps alone
+    /// of the pictures the document shows and the parts something in it needs alone
     /// ([`DocSession::assets_in_use`]). Anything not written to the KDM state yet is written first.
     pub fn kdoc_bytes(&mut self, extra: &[(String, Vec<u8>)], carries: &dyn Fn(&str) -> bool) -> Result<Vec<u8>, CmdError> {
         let used = self.active_kdm()?.assets_in_use().map_err(kdm_error)?;
@@ -292,7 +292,7 @@ impl Session {
     }
 
     /// The bytes that are here of the assets the document names that `wanted` picks, by hash, those
-    /// of a deleted picture too (undo brings it back); none without a KDM state.
+    /// of a deleted picture or object too (undo brings it back); none without a KDM state.
     pub fn assets_here(&self, wanted: &dyn Fn(&str) -> bool) -> MemoryBlobs {
         let mut here = MemoryBlobs::default();
         let Some(kdm) = self.kdm() else { return here };
@@ -386,8 +386,8 @@ impl Session {
 
     /// What of the document is named and not here: the pictures it shows and the package parts it
     /// keeps whose bytes the engine was not given ([`Session::wanted_assets`]). A picture no longer
-    /// in the text (undo keeps it) is in no file either, and a part that holds nothing lacks
-    /// nothing.
+    /// in the text (undo keeps it) is in no file either, nor are the parts of a deleted object, and a
+    /// part that holds nothing lacks nothing.
     pub fn lacking(&self) -> Lacking {
         let Some(missing) = self.kdm().map(|kdm| kdm.model().missing()).filter(|missing| !missing.blobs.is_empty()) else {
             return Lacking::default();
@@ -395,10 +395,17 @@ impl Session {
         let empty =
             |held: &std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>, key: &str| held.get(key).is_some_and(|bytes| bytes.is_empty());
         let shown = self.doc.shown_media();
+        let deleted = if missing.parts.is_empty() { BTreeSet::new() } else { self.parts_of_deleted_objects() };
         Lacking {
             pictures: missing.media.iter().filter(|key| shown.contains(key.as_str()) && empty(&self.doc.media, key)).cloned().collect(),
-            parts: missing.parts.iter().filter(|key| empty(&self.doc.passthrough, key)).cloned().collect(),
+            parts: missing.parts.iter().filter(|key| !deleted.contains(*key) && empty(&self.doc.passthrough, key)).cloned().collect(),
         }
+    }
+
+    /// The parts kept for objects the document no longer has ([`kition_doc_docx::parts_of_deleted_objects`]),
+    /// by their keys in [`Document::passthrough`].
+    pub fn parts_of_deleted_objects(&self) -> BTreeSet<String> {
+        kition_doc_docx::parts_of_deleted_objects(&self.doc)
     }
 
     /// Whether the document may keep a glossary, by what its KDM state says of the parts it keeps

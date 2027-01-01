@@ -1299,16 +1299,20 @@ impl Document {
     /// and is not among them.
     pub fn shown_media(&self) -> std::collections::BTreeSet<&str> {
         let mut out = std::collections::BTreeSet::new();
-        for block in self.shown_stories().into_iter().flat_map(|story| self.story(story).into_iter().flatten()) {
-            edit::each_para(block, &mut |p| {
-                for object in &p.objects {
-                    object.pictures(&mut |key| {
-                        out.insert(key);
-                    });
-                }
+        self.shown_objects(&mut |object| {
+            object.pictures(&mut |key| {
+                out.insert(key);
             });
-        }
+        });
         out
+    }
+
+    /// Every object of the stories the document shows ([`Document::shown_stories`]); the members of a
+    /// group are in it.
+    pub fn shown_objects<'a>(&'a self, f: &mut dyn FnMut(&'a InlineObject)) {
+        for block in self.shown_stories().into_iter().flat_map(|story| self.story(story).into_iter().flatten()) {
+            edit::each_para(block, &mut |p| p.objects.iter().for_each(&mut *f));
+        }
     }
 
     /// Every inline object in reading order: the body's, with each text box's objects where the

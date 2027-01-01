@@ -304,9 +304,12 @@ document written to a file.
 
 Either way only for what the document shows, wherever that is (the text, headers and footers of every
 kind, notes, comments, text boxes, tracked deletions: `Document::shown_media`), and for the package parts
-it keeps, saved Quick Parts among them. A picture deleted or replaced stays in the KDM state and in the
-session, so Undo brings it back and the next save carries it again; the file does not hold it for whoever
-it is given to. An asset named and not here is only named, and the document says so.
+something in it needs, as the `.docx` writer chooses them: those its charts, diagrams, embedded objects and
+other drawings lead to, and all it keeps without showing it (saved Quick Parts, custom XML, macros,
+signatures). A picture deleted or replaced, and the parts of a deleted object
+(`kition_doc_docx::parts_of_deleted_objects`), stay in the KDM state and in the session, so Undo brings
+them back and the next save carries them again; the file does not hold them for whoever it is given to. An
+asset named and not here is only named, and the document says so.
 
 The rule is in `DocDocument::kdoc_file` and `kdm_model::assets_in_use`; the entries are written and read
 by `kdm_model::kdoc`. Opening takes the bytes from the file first, so the editor asks for none of them

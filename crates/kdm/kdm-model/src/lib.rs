@@ -133,9 +133,9 @@ pub fn document_blobs(document: &Document) -> kition_kit::session::MemoryBlobs {
 }
 
 /// The assets (by hash) a file of `document`, which `kdm_state` holds under `ids`, needs: the
-/// pictures it shows ([`Document::shown_media`]) and the package parts it keeps. A picture deleted
-/// or replaced stays in the KDM state, where undo finds it, but whoever is given the file is not
-/// given that.
+/// pictures it shows ([`Document::shown_media`]) and the package parts it keeps, but for those of
+/// deleted objects ([`kition_doc_docx::parts_of_deleted_objects`]). What was deleted or replaced stays
+/// in the KDM state, where undo finds it, but whoever is given the file is not given that.
 pub fn assets_in_use(kdm_state: &KdmState, document: &Document, ids: &Ids) -> Result<BTreeSet<String>> {
     let hash =
         |reference: Option<&serde_json::Value>| reference.and_then(|r| r.as_str()).and_then(kition_kit::kdm::asset::asset_hash_of).map(str::to_owned);
@@ -144,7 +144,8 @@ pub fn assets_in_use(kdm_state: &KdmState, document: &Document, ids: &Ids) -> Re
         out.extend(hash(Some(&kdm_state.get(object, "asset")?)));
     }
     if let serde_json::Value::Object(parts) = kdm_state.get(&root_id(), "passthrough")? {
-        out.extend(parts.values().filter_map(|part| hash(part.get("asset"))));
+        let deleted = kition_doc_docx::parts_of_deleted_objects(document);
+        out.extend(parts.iter().filter(|(key, _)| !deleted.contains(*key)).filter_map(|(_, part)| hash(part.get("asset"))));
     }
     Ok(out)
 }

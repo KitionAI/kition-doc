@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-kdoc-leaves-deleted-objects
+feature: doc.file.kdoc
+intent: >-
+  A .kdoc written without the editor carries the parts of the charts, diagrams, embedded objects and other
+  drawings the document still has, and every part it keeps without showing it: saved Quick Parts, custom XML
+  a control is bound to, macros, embedded fonts, signatures. An object that came from a Word file and was
+  deleted stayed in the file with its data, and a chart with its workbook, for whoever was given the file to
+  take out: they are in it no more. Undo after the save brings them back, into the next file too. A Word
+  document written of the file is the one written of a file that carries everything.
+layer: gate
+dimension: data-safety
+tags: [agents, kdoc]
+source:
+  kind: issue
+  from: a deleted embedded object whose content was still in the .kdoc (2027-01-01)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: kdoc_parts, filter: a_kdoc_carries_no_part_of_an_object_that_was_deleted }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2027-01-01"

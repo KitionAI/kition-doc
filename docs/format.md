@@ -32,8 +32,8 @@ Kition Doc edits two kinds of file:
   (`docs/architecture.md`, "Which bytes a `.kdoc` carries"). So a reader takes an asset from the file
   first, then from its host, and shows a placeholder for one that is in neither: an asset without an
   entry is no damage. An entry whose bytes do not have the hash it is named by is not that asset; it is
-  passed over and not written back. The content may name pictures the document no longer shows, kept for
-  Undo; the file holds no bytes of those.
+  passed over and not written back. The content may name pictures the document no longer shows, and parts
+  of objects it no longer has, kept for Undo; the file holds no bytes of those.
 
   Any other entry with a safe name is kept byte for byte and written back after these, and the same
   content with the same assets is the same bytes.

@@ -147,8 +147,9 @@ pub struct WrittenProperties {
 /// `bytes` (a `.kdoc` file) as a new document made from it (`KitTemplates 1.0` TI4, TI5): its
 /// document properties' created and modified times `now`, a revision number started again at 1,
 /// who saved it last the person named by `author` (nobody without one), and `author` and `title`
-/// written as its author and title. A picture the document no longer shows, kept for undo, is none of
-/// the new document's, which has nothing to undo: it is not named, and nobody looks for its bytes.
+/// written as its author and title. A picture the document no longer shows and the parts of an object
+/// it no longer has, kept for undo, are none of the new document's, which has nothing to undo: they are
+/// not named, and nobody looks for their bytes.
 /// Everything else, the document id included, stays as it is; a file is the same bytes for the same
 /// arguments.
 pub fn with_new_properties(bytes: &[u8], now: &str, author: Option<&str>, title: Option<&str>) -> Result<(Vec<u8>, WrittenProperties)> {
@@ -180,12 +181,23 @@ pub fn with_new_properties(bytes: &[u8], now: &str, author: Option<&str>, title:
     let shown = document.shown_media();
     let (left, gone): (Vec<_>, Vec<_>) = ids.media.iter().partition(|(key, _)| shown.contains(key.as_str()));
     let left: Vec<ObjectId> = left.into_iter().map(|(_, object)| object.clone()).collect();
+    let deleted = kition_doc_docx::parts_of_deleted_objects(&document);
+    let parts = match kdm_state.get(&root, "passthrough")? {
+        serde_json::Value::Object(mut parts) if parts.keys().any(|key| deleted.contains(key)) => {
+            parts.retain(|key, _| !deleted.contains(key));
+            Some(serde_json::Value::Object(parts))
+        }
+        _ => None,
+    };
     kdm_state.transact(&kition_kit::kdm::Origin::system("template.instantiate"), |tx| {
         for (_, object) in &gone {
             tx.delete(object)?;
         }
         if !gone.is_empty() {
             sync_set(tx, &root, "media", &left)?;
+        }
+        if let Some(parts) = parts {
+            tx.set(&root, "passthrough", parts)?;
         }
         tx.set(&root, "properties", serde_json::Value::Object(properties))
     })?;

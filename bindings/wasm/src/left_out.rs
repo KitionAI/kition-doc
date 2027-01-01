@@ -149,7 +149,7 @@ impl DocDocument {
                     None => of.contains(&kition_kit::session::sha256_hex(bytes)),
                 }
         };
-        let shown = session.doc.shown_media();
+        let (shown, deleted) = (session.doc.shown_media(), session.parts_of_deleted_objects());
         Lacking {
             pictures: session
                 .doc
@@ -158,7 +158,13 @@ impl DocDocument {
                 .filter(|(key, bytes)| shown.contains(key.as_str()) && wanted(bytes))
                 .map(|(key, _)| key.clone())
                 .collect(),
-            parts: session.doc.passthrough.iter().filter(|(_, bytes)| wanted(bytes)).map(|(key, _)| key.clone()).collect(),
+            parts: session
+                .doc
+                .passthrough
+                .iter()
+                .filter(|(key, bytes)| !deleted.contains(*key) && wanted(bytes))
+                .map(|(key, _)| key.clone())
+                .collect(),
         }
     }
 

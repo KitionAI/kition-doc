@@ -14,8 +14,9 @@
 - A .kdoc an agent writes without the editor holds the pictures and Quick Parts of its document itself (`assets/<sha256>`
   entries), and so does one made from a .docx there and the one an agent's draft is merged into. It only named them, and
   they were gone once it was closed. Opened again, in the editor too, the file brings them along and goes on holding
-  them. It holds what the document shows: a picture that is deleted, replaced or compressed leaves the file, and Undo
-  brings it back. Where the host keeps them, as the editor's does, the file names them as before.
+  them. It holds what the document shows: a picture that is deleted, replaced or compressed leaves the file, and so does
+  a deleted chart or embedded object with its data; Undo brings them back. Where the host keeps them, as the editor's
+  does, the file names them as before.
 - A picture somebody puts in a .kdoc with the editor while an agent has the file open stays: the agent's next save goes on
   naming it. It put the reference to an empty file in its place, and nobody found the picture again. The same goes for
   every picture and Quick Part whose bytes are not at hand when a changed file is read again or copied from.

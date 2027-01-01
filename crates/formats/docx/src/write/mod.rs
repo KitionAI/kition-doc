@@ -24,6 +24,8 @@ use crate::package::{
 use crate::xml::{self, El, W};
 use crate::{DocxError, Flavor};
 
+pub use embed::parts_of_deleted_objects;
+
 /// Relationships of one part.
 #[derive(Default)]
 pub struct PartRels {
