@@ -27,14 +27,15 @@ export const whole = {
  * And everything the engine may come to by name when it opens a document, draws it, answers what the editor asks
  * of who looks, or follows others in it, so no document waits for another pack before it is seen: an encoding or
  * a cipher is asked for by what is in the file. The pictures' decoders are called through a table, so they are
- * among it once they ran (`kinds`). But not what the same functions call for work of another kind: writing a file,
- * drawing a PDF, the formats Doc does not open by itself, taking in stored changes, and what no page is drawn with.
+ * among it once they ran (`kinds`). Writing a .docx is among it: what was stored beside a file is compared with it that
+ * way (`made`). But not what the same functions call for work of another kind: drawing a PDF, the formats Doc does not
+ * open by itself, taking in stored changes, and what no page is drawn with.
  */
 const LOOKS = ['openWithPassword', 'openWithKdmState', 'createBlankDocument', 'addFonts', 'setFontFamilies', 'packageResources', 'packageResourcesToOpen', 'resourcesCame', 'interimText', 'commandFonts', 'render', 'renderArea', 'toolState', 'summary', 'headings', 'disabledCommands', 'invalidValues', 'agentInspect', 'editorState', 'restoreEditorState', 'pointerScopes', 'objectPlaces', 'reconcileComments', 'wantedAssets', 'lacking', 'addAsset', 'addBlobs', 'assetBytes', 'startLive', 'receiveLive', 'exportLive', 'exportLiveBatch']
 export const all = {
   core: {
     from: new RegExp(`^(docdocument_)?(${LOOKS.join('|')})( |$)|ImageDecoder>::read_image`),
-    but: /save_bytes|Opened>::reread|::import_changes|kition_doc_docbin|latex|markdown|rtf::|odt::|serde_json::de::Deserializer|^krilla|varc|glyf::hint/,
+    but: /kition_doc_pdf::|::import_changes|kition_doc_docbin|latex|markdown|rtf::|odt::|serde_json::de::Deserializer|^krilla|varc|glyf::hint/,
   },
 }
 
@@ -66,7 +67,7 @@ export const early = [
 
 /** What each work must have done on some document, or the list would leave out a whole part of it unseen. */
 export const must = {
-  core: ['addAsset', 'assetBytes', 'caret.set', 'comment.goto', 'comment.list', 'comment.locate', 'commandScopes', 'edit.advancedFind', 'edit.copy', 'edit.find', 'exportLive', 'exportLiveBatch', 'file.properties', 'format.state', 'free', 'lacking', 'objectPlaces', 'pointerScopes', 'queries', 'receiveLive', 'reconcileComments', 'renderArea', 'restoreEditorState', 'startLive', 'table.selectCell', 'table.selectRow', 'table.selectTable', 'toolState', 'view.zoom'],
+  core: ['addAsset', 'agentInspect', 'assetBytes', 'caret.set', 'comment.goto', 'comment.list', 'comment.locate', 'commandScopes', 'edit.advancedFind', 'edit.copy', 'edit.find', 'exportLive', 'exportLiveBatch', 'file.properties', 'format.state', 'free', 'lacking', 'objectPlaces', 'pointerScopes', 'queries', 'receiveLive', 'reconcileComments', 'renderArea', 'restoreEditorState', 'startLive', 'table.selectCell', 'table.selectRow', 'table.selectTable', 'toolState', 'view.zoom'],
   edit: early,
 }
 
@@ -150,13 +151,13 @@ const TOLD = ['width', 'height', 'revision', 'dirty', 'encrypted', 'hasKdmState'
 /** The documents opened, to let go of in the end, as the editor does when another takes their place. */
 const opens = []
 
-/** Opens a document as the editor does, for who may `edit` it, `comment` on it or only `view` it; `stored` is what was kept beside the file. */
+/** Opens a document as the editor does, for who may `edit` it, `comment` on it or only `view` it; `stored` is what was kept beside the file, which was `changed` since or not. */
 function open(sdk, name, bytes, ran, role, stored, password) {
   const { DocDocument } = sdk
   may(() => DocDocument.contractVersion())
   for (const path of may(() => JSON.parse(DocDocument.packageResourcesToOpen(name, bytes))) ?? []) DocDocument.addPackageResource(path, resource(path))
   may(() => DocDocument.fileEncrypted(name, bytes))
-  const doc = told(stored ? DocDocument.openWithKdmState(name, bytes, stored.snapshot, stored.blobs, true) : DocDocument.openWithPassword(name, bytes, password), ran)
+  const doc = told(stored ? DocDocument.openWithKdmState(name, bytes, stored.snapshot, stored.blobs, !stored.changed) : DocDocument.openWithPassword(name, bytes, password), ran)
   if (stored) may(() => doc.reconcileComments(stored.comments))
   may(() => doc.setEditing(role === 'edit'))
   may(() => doc.setCommentIdentity('me', 'Me'))
@@ -206,14 +207,19 @@ function comments(doc) {
   return open.map(({ id }) => id)
 }
 
+/** What is stored beside the document's file. */
+function beside(doc) {
+  const answer = JSON.parse(doc.execute('comment.list', '{}'))
+  const threads = Array.isArray(answer) ? answer : answer.threads
+  return { snapshot: doc.snapshot(), blobs: doc.blobs(), comments: JSON.stringify({ format: 'kition-comments/1', role: 'mirror', file: { sha256: '0'.repeat(64) }, threads }) }
+}
+
 /** What is kept beside the document's file, the document in Kition's own format, which only names its pictures, and what another person then did, made by an engine that is not recorded. */
 async function kept(another, name, bytes) {
   const { DocDocument } = await another()
   const doc = DocDocument.openWithPassword(name, bytes)
   doc.version()
-  const answer = JSON.parse(doc.execute('comment.list', '{}'))
-  const threads = Array.isArray(answer) ? answer : answer.threads
-  const stored = { snapshot: doc.snapshot(), blobs: doc.blobs(), comments: JSON.stringify({ format: 'kition-comments/1', role: 'mirror', file: { sha256: '0'.repeat(64) }, threads }) }
+  const stored = beside(doc)
   const named = may(() => doc.bytesAs('a.kdoc'))
   // The same with a comment in its text; a protected one takes none.
   const remarked = DocDocument.openWithPassword(name, bytes)
@@ -359,6 +365,25 @@ async function kinds(sdk, ran, another) {
   for (const page of Object.values(samples.pages)) seen('a.html', new Uint8Array(Buffer.from(page, 'base64')))
 }
 
+/** A picture of one point. */
+const PICTURE = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+/** What the editor puts in that its file says otherwise than what is stored beside it, and every kind of object. */
+const MADE = [['toc.insert'], ['caret.docEnd'], ['equation.insert', { latex: 'x^2' }], ['caret.docEnd'], ['image.insert', { data: PICTURE }], ['caret.docEnd'], ['table.insert', { rows: 2, columns: 2 }], ['change.track', { value: true }], ['table.insertRowBelow'], ['caret.docEnd'], ['chart.insert'], ['caret.docEnd'], ['shape.insert'], ['caret.docEnd'], ['textBox.insert'], ['caret.docEnd'], ['select.word'], ['comment.add', { body: 'note' }], ['caret.docEnd'], ['footnote.insert']]
+
+/** A document made in Doc with all of that, as it was saved and as another program saved it later, each with what the first save stored beside it. */
+async function made(another) {
+  const { DocDocument } = await another()
+  const doc = DocDocument.create('a.docx', 0, 0)
+  doc.typeKeys('one two ')
+  for (const [command, params = {}] of MADE) doc.execute(command, JSON.stringify(params))
+  const file = doc.save('a.docx')
+  const stored = beside(doc)
+  const later = DocDocument.openWithPassword('a.docx', file)
+  later.typeKeys('three ')
+  return [[file, stored], [later.save('a.docx'), { ...stored, changed: true }]]
+}
+
 export async function core(sdk, name, bytes, ran, another) {
   const doc = open(sdk, name, bytes, ran, 'view')
   for (let page = 0; page < 40; page++) look(doc, page * 700)
@@ -379,6 +404,8 @@ export async function core(sdk, name, bytes, ran, another) {
   may(() => doc.contextMenu(305, 345, 1))
   for (const command of ['select.word', 'select.paragraph', 'caret.docEnd', 'caret.docStart', 'edit.find', 'file.wordCount']) run(doc, command, command === 'edit.find' ? { text: 'a' } : {})
   scopes(doc)
+  // An agent reads it too.
+  may(() => doc.agentInspect())
   look(doc, 0)
   // Who may comment sees the same document; the comment itself is written with the next pack.
   const commenter = open(sdk, name, bytes, ran, 'comment')
@@ -424,6 +451,8 @@ export async function core(sdk, name, bytes, ran, another) {
     run(own, 'edit.copy')
     look(own, 0)
   }
+  // Made here, with what is stored beside it: as it was stored, and changed since by another program.
+  for (const [file, stored] of await made(another)) look(open(sdk, 'a.docx', file, ran, 'view', stored), 0)
   for (const doc of opens) doc.free()
 }
 
@@ -439,8 +468,6 @@ const SMALL = { 'a.html': '<h1>Title</h1><p>Text <b>bold</b></p><ul><li>one</li>
 
 /** What is copied from a page of the web. */
 const PASTED = '<h2>Title</h2><p>Text <b>bold</b> <a href="https://example.com">link</a></p><ul><li>one</li></ul><table><tr><td>a</td><td>b</td></tr></table>'
-/** A picture of one point. */
-const PICTURE = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
 /** Types what the editor makes something of: lists, signs, quotes, dashes, fractions, addresses. */
 function typing(doc) {

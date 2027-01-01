@@ -240,6 +240,45 @@ try {
     assert.deepEqual(asked, [], `a ${role} of a document with a comment needs the first pack alone`)
     await page.close()
   }
+  // What the host keeps beside the file is compared with it, which for some of what the editor puts in takes writing the file once: no reader waits for that either, nor where another program saved the file since.
+  const maker = await opened('&kdm-state=1')
+  const put = [['caret.docEnd'], ['equation.insert', { latex: 'x^2' }], ['caret.docEnd'], ['chart.insert'], ['caret.docEnd'], ['table.insert', { rows: 2, columns: 2 }], ['change.track', { value: true }], ['table.insertRowBelow'], ['caret.docStart'], ['select.word'], ['comment.add', { body: 'note' }]]
+  await maker.page.evaluate((put) => window.devHost.connection().ai.run(put.map(([command, params = {}]) => ({ command, params })), false, { origin: 'system' }), put)
+  const { version: unkept } = await file(maker.page)
+  await maker.page.keyboard.press('ControlOrMeta+s')
+  await until(maker.page, async () => (await file(maker.page)).version > unkept, 'what was put in is saved')
+  await until(maker.page, () => maker.page.evaluate((path) => window.devHost.history.kdmState(path) !== null, PATH), 'and kept beside the file')
+  const made = (await file(maker.page)).bytes
+  const beside = await maker.page.evaluate((path) => {
+    const { snapshot, blobs, comments } = window.devHost.history.kdmState(path)
+    return { snapshot: [...new Uint8Array(snapshot)], blobs: [...new Uint8Array(blobs)], comments }
+  }, PATH)
+  await maker.page.close()
+  // Another program: an editor that knows nothing of what is kept.
+  const program = await opened('')
+  await program.page.evaluate(([path, bytes]) => window.devHost.open(path, new Uint8Array(bytes).buffer), [PATH, made])
+  await program.page.evaluate(() => window.devHost.connection().ai.run([{ command: 'caret.docStart', params: {} }, { command: 'text.insert', params: { text: 'Quick ' } }], false, { origin: 'system' }))
+  const { version: unchanged } = await file(program.page)
+  await program.page.keyboard.press('ControlOrMeta+s')
+  await until(program.page, async () => (await file(program.page)).version > unchanged, 'the other program saved it')
+  const changed = (await file(program.page)).bytes
+  await program.page.close()
+  for (const role of ['viewer', 'commenter']) for (const [bytes, how] of [[made, 'as it was saved'], [changed, 'as another program saved it since']]) {
+    const { page } = await opened(`&role=${role}&kdm-state=1`)
+    await page.evaluate(async ([path, file, { snapshot, blobs, comments }, same]) => {
+      const buffer = (bytes) => new Uint8Array(bytes).buffer
+      // It names the version of the file it was kept with: the one this page is about to have, or another.
+      const fileStamp = same ? String(window.devHost.files.get(path).version + 1) : 'earlier'
+      await window.devHost.history.handlers().kdmStateWrite({ path, version: new ArrayBuffer(0), snapshot: buffer(snapshot), blobs: buffer(blobs), comments, fileStamp })
+      await window.devHost.reopenChanged(buffer(file))
+    }, [PATH, bytes, beside, bytes === made])
+    await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60_000 })
+    await page.waitForTimeout(1500)
+    assert.deepEqual(asked, [], `a ${role} of a file with what is kept beside it, ${how}, needs the first pack alone`)
+    // Asked last: what an agent or the host reads of the text may need another pack.
+    assert.equal((await bodyText(page)).startsWith('Quick '), bytes === changed, `a ${role} sees the file ${how}`)
+    await page.close()
+  }
   held = 'rare'
   const { page, surface } = await commented('')
   await until(page, async () => asked.includes('rare'), 'the pack of everyday editing is there')
