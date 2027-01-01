@@ -10,6 +10,10 @@
 - What is typed right after a paste, or while another command is still at work, goes into the text after it, every key once.
 - Spreadsheet Table refuses CSV with more than 1000 rows or 63 columns and leaves the selection in place. It used to
   insert only the part that fit.
+- Update Style to Match Selection (`style.updateToMatch`) gives the style all of the look of the selected paragraph, that
+  of the paragraph's own style too, and gives the paragraph the style. With another style than the paragraph's own, the
+  style took the direct formatting alone and the paragraph lost it. Other text in the paragraph keeps the formatting set on
+  it and its character style, which were cleared, and the paragraph its drop cap and its content control.
 - A style made from the selection (`style.add`) has the look of the paragraph it is made from, that of the paragraph's own
   style too, and its outline level: a heading given such a style stays in the navigation pane, in a table of contents and
   in the bookmarks of a PDF. The new style is based on the paragraph's own style, so it follows later changes of that one;

@@ -340,7 +340,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `next` string
   - `paragraph` object, paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colours) are the shared colour ({"rgb": "#C00000"}, {"theme": "accent1"})
   - `style` string
-- `style.updateToMatch` (writes): Updates a style (default: the selection's) to match the selection's formatting.
+- `style.updateToMatch` (writes): Makes a style (default: the selection's own) show text as the paragraph at the selection's focus shows the text there, and gives that paragraph the style: that text looks as it did. Another style than its own keeps its outline level and its list; where it sets none, the paragraph keeps the ones it had. Other text in the paragraph keeps the formatting set on it and its character style, and has the rest from the style. A character style takes the formatting of the text alone, and the paragraph stays as it is.
   - `style` string
 - `style.delete` (writes): Deletes a custom style; paragraphs that used it fall back to its base style.
   - `style` string, name or id; custom styles only

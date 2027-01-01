@@ -8114,7 +8114,7 @@
   "description": "Shows or hides a style in the Styles gallery and the style lists."
  },
  "style.updateToMatch": {
-  "description": "Updates a style (default: the selection's) to match the selection's formatting."
+  "description": "Makes a style (default: the selection's own) show text as the paragraph at the selection's focus shows the text there, and gives that paragraph the style: that text looks as it did. Another style than its own keeps its outline level and its list; where it sets none, the paragraph keeps the ones it had. Other text in the paragraph keeps the formatting set on it and its character style, and has the rest from the style. A character style takes the formatting of the text alone, and the paragraph stays as it is."
  },
  "symbol.insert": {
   "description": "Inserts a character at the caret, optionally in its own symbol font."

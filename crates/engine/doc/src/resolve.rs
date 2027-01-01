@@ -10,6 +10,7 @@ use crate::props::{
 use crate::styles::{Style, StyleKind, StyleSheet};
 
 mod font_slots;
+mod to_match;
 
 /// Concrete character formatting. Colours are the stored colours; whoever draws resolves them
 /// through the document's theme (`Document::palette`).
@@ -314,7 +315,7 @@ fn overlay_styles(styles: &[&Style], mut pp: ParaProps, mut cp: CharProps) -> (P
 }
 
 /// Overlays `patch`, whose tab stops are added to those there (with Clear removing one of them).
-fn overlay_with_tabs(pp: &mut ParaProps, patch: &ParaProps) {
+pub fn overlay_with_tabs(pp: &mut ParaProps, patch: &ParaProps) {
     let mut patch = patch.clone();
     if let (Some(base), Some(add)) = (pp.tabs.clone(), patch.tabs.clone()) {
         let mut merged: Vec<TabStop> = base.into_iter().filter(|t| !add.iter().any(|a| (a.pos - t.pos).abs() < 0.5)).collect();

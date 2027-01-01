@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-update-style-to-match
+feature: doc.styles.manage
+intent: >-
+  Update Style to Match Selection makes the style show text as the selected paragraph does, whether
+  the paragraph has its look directly or from its own style, and whatever either style is based on.
+  The paragraph takes the style and looks as it did, in a list and in a table too. The style keeps
+  its outline level and its list; a heading stays in the outline, and a numbered paragraph keeps its
+  number. Other text in the paragraph keeps the formatting set on it and its character style, and has
+  the rest from the style. A character style takes the formatting of the text alone.
+layer: gate
+source:
+  kind: issue
+  from: A style made to match a paragraph of another style stayed as it was, and the paragraph lost its formatting (2026-12-31)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: style_to_match }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-31"
