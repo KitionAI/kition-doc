@@ -261,8 +261,8 @@ pub struct Session {
     /// The next mutating command joins the previous undo step (later frames of a drag).
     join_next: bool,
     pub(crate) rev: u64,
-    /// Which document this is: changes when [`Session::set_document`] replaces it (open, new,
-    /// mail merge, recover), never on an edit.
+    /// Which document this is: changes when another takes its place (open, new, mail merge, recover),
+    /// never on an edit of what it holds.
     document_id: u64,
     cache: LayoutCache,
     layout: Option<(u64, f32, ViewMode, Arc<DocLayout>, bool)>,
@@ -1165,30 +1165,49 @@ impl Session {
         // The KDM state (if the document has one) gets the new document as one change that is
         // nobody's undo step ([`crate::kdm_bridge`]).
         self.link.replaced = true;
-        self.document_id = self.document_id.wrapping_add(1);
-        self.doc = doc;
-        self.doc.ensure_nonempty();
-        // Every shape has an id of its own (KitDrawing DR2): a file's drawing ids, else new ones.
-        self.doc.assign_object_ids();
+        self.take_content(doc);
         self.password = None;
         self.unread_parts.clear();
         self.flattened = Default::default();
         self.unknown_entries = 0;
         self.opened = Default::default();
-        self.sel = Selection::caret(self.doc.start_of(StoryRef::Body));
-        self.pending = None;
-        self.body_return = None;
-        self.also_selected.clear();
-        self.column = None;
-        self.column_mode = false;
         self.reset_history();
-        self.touch();
         self.dirty = false;
         self.saved = self.stamped_baseline();
         self.written = None;
         self.written_before = None;
         self.superseded = false;
         self.on_file = None;
+    }
+
+    /// The running command makes another document of the open one: an envelope of a letter, a blank page.
+    /// Where a host owns every file ([`Session::for_host`]) the document keeps its own, with its password
+    /// and what is known of it. The command is an edit like any other there: whoever runs it has an undo
+    /// step of it, which brings the document back, and there is something to save. Elsewhere it is a new
+    /// document without a file, as [`Session::set_document`] makes it.
+    pub(crate) fn make_over(&mut self, doc: Document) {
+        if self.host_files_only() {
+            self.take_content(doc);
+        } else {
+            self.set_document(doc);
+            self.path = None;
+        }
+    }
+
+    /// `doc` in the place of what the document holds, the caret at its start.
+    fn take_content(&mut self, doc: Document) {
+        self.document_id = self.document_id.wrapping_add(1);
+        self.doc = doc;
+        self.doc.ensure_nonempty();
+        // Every shape has an id of its own (KitDrawing DR2): a file's drawing ids, else new ones.
+        self.doc.assign_object_ids();
+        self.sel = Selection::caret(self.doc.start_of(StoryRef::Body));
+        self.pending = None;
+        self.body_return = None;
+        self.also_selected.clear();
+        self.column = None;
+        self.column_mode = false;
+        self.touch();
         self.relayout();
     }
 

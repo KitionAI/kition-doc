@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Envelopes, Labels, merged letters (Finish & Merge) and a new blank page made of an open document are one step of whoever
+  made them, in a document the host saves: Undo brings the letter back, and the steps before it can still be undone. They
+  used to clear the history, and Undo did nothing. An envelope of a document with a password is saved with that password.
 ## 0.2.2027010100
 
 - Changes since 0.2.2026123020.

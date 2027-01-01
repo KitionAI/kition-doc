@@ -938,8 +938,7 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
         }
         return Ok(noted(s, json!({"records": count, "path": path}), note));
     }
-    s.set_document(out);
-    s.path = None;
+    s.make_over(out);
     s.dirty = true;
     s.merge.preview = false;
     Ok(noted(s, json!({"records": count}), note))
@@ -1046,8 +1045,7 @@ fn envelopes(s: &mut Session, v: &Value) -> CmdResult {
         blocks.push(para_block(p));
     }
     d.body = blocks;
-    s.set_document(d);
-    s.path = None;
+    s.make_over(d);
     Ok(json!({"width": w, "height": h}))
 }
 
@@ -1094,8 +1092,7 @@ fn labels(s: &mut Session, v: &Value) -> CmdResult {
         }
     }
     d.body = vec![Arc::new(Block::Table(t)), para_block(Paragraph::new())];
-    s.set_document(d);
-    s.path = None;
+    s.make_over(d);
     let _ = Pos::body(0, 0);
     Ok(json!({"labels": rows * cols}))
 }

@@ -359,8 +359,9 @@ fn close_up(
 /// `file.new`: a blank document in place of the open one. A document from another file is the
 /// host's to make (`KitTemplates 1.0`): the kit has no documents of its own to start from.
 fn new(s: &mut Session, _: &Value) -> CmdResult {
-    s.set_document(Document::new());
-    s.path = None;
+    // No command that changes a document (`CommandSpec::pure`) but in a host's document, whose step this is.
+    s.checkpoint("New");
+    s.make_over(Document::new());
     sel_result(s)
 }
 
