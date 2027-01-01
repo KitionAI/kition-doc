@@ -27,6 +27,7 @@
   (`\* Upper`, `\# "0.00"`, `\b "Dr. "`), or for that of their code (`\* CHARFORMAT`), the answer of `mailMerge.finish` names
   up to three of them with their switches, such as `MERGEFIELD Name \*`, and counts the others (`note`). The letters have the
   values as the list gives them.
+- The Design tab lets you choose a theme, fonts, colours, a style set and paragraph spacing before applying them.
 
 ## 0.2.2026123020
 
