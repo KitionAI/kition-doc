@@ -1118,7 +1118,7 @@ features:
     paths: [crates/engine/engine/src/cmd/design.rs, crates/engine/engine/src/cmd/tools.rs]
     target: "Word"
     gap: The page background and theme effects still lack an editor save-and-reopen case. A watermark another program made stays the art text of its headers, which `page.watermark` neither changes nor removes.
-    cases: [doc.design.page/save-reopen, regressions/issue-17, regressions/issue-watermark-same-everywhere, regressions/issue-watermark-in-docx, regressions/issue-page-borders-from-text]
+    cases: [doc.design.page/save-reopen, regressions/issue-17, regressions/issue-watermark-same-everywhere, regressions/issue-watermark-in-docx, regressions/issue-page-borders-from-text, regressions/issue-colour-mixes-of-light]
     since: "2026-11-17"
   - id: doc.references.notes-toc
     title: "Table of contents, footnotes, endnotes, captions and field updates"

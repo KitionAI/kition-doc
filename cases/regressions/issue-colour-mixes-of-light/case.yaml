@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-colour-mixes-of-light
+feature: doc.design.page
+intent: >-
+  A theme or style colour mixed with white or black (a tint, a shade) is mixed by the amount of light, so
+  the outline a style gives a shape has the colour meant, and the hue transforms turn it.
+layer: gate
+source: { kind: synthetic, from: crates/engine/doc/src/color.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-doc, filter: hue_transforms_turn_the_hue_and_mixes_are_of_light }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 120

@@ -106,58 +106,9 @@ impl Palette {
     }
 }
 
-/// `base` with the transforms applied in order. The luminance and saturation transforms work in
-/// HSL, carried from one to the next without rounding; `tint` and `shade` mix with white and
-/// black; the others the kit does not draw leave the colour as it is.
+/// `base` with the transforms applied in order, as every kit shows them.
 fn apply_mods(base: Rgb, mods: &[ColorMod]) -> Rgb {
-    if mods.is_empty() {
-        return base;
-    }
-    let unit = |c: u8| f64::from(c) / 255.0;
-    let mut rgb = (unit(base.0), unit(base.1), unit(base.2));
-    let mut hsl: Option<(f64, f64, f64)> = None;
-    for m in mods {
-        let f = m.amount().unwrap_or(0.0);
-        match m {
-            ColorMod::LumMod(_) | ColorMod::LumOff(_) | ColorMod::Lum(_) | ColorMod::SatMod(_) | ColorMod::SatOff(_) | ColorMod::Sat(_) => {
-                let (_, s, l) = hsl.get_or_insert_with(|| to_hsl(rgb));
-                match m {
-                    ColorMod::LumMod(_) => *l = (*l * f).clamp(0.0, 1.0),
-                    ColorMod::LumOff(_) => *l = (*l + f).clamp(0.0, 1.0),
-                    ColorMod::Lum(_) => *l = f.clamp(0.0, 1.0),
-                    ColorMod::SatMod(_) => *s = (*s * f).clamp(0.0, 1.0),
-                    ColorMod::SatOff(_) => *s = (*s + f).clamp(0.0, 1.0),
-                    _ => *s = f.clamp(0.0, 1.0),
-                }
-            }
-            ColorMod::Tint(_) | ColorMod::Shade(_) | ColorMod::Comp | ColorMod::Inv | ColorMod::Gray => {
-                if let Some(v) = hsl.take() {
-                    rgb = from_hsl(v);
-                }
-                let (r, g, b) = rgb;
-                rgb = match m {
-                    ColorMod::Tint(_) => (r + (1.0 - r) * (1.0 - f), g + (1.0 - g) * (1.0 - f), b + (1.0 - b) * (1.0 - f)),
-                    ColorMod::Shade(_) => (r * f, g * f, b * f),
-                    ColorMod::Inv => (1.0 - r, 1.0 - g, 1.0 - b),
-                    ColorMod::Gray => {
-                        let y = 0.299 * r + 0.587 * g + 0.114 * b;
-                        (y, y, y)
-                    }
-                    _ => {
-                        // The complement: the hue turned half way round.
-                        let (h, s, l) = to_hsl(rgb);
-                        from_hsl(((h + 0.5).rem_euclid(1.0), s, l))
-                    }
-                };
-            }
-            _ => {}
-        }
-    }
-    if let Some(v) = hsl {
-        rgb = from_hsl(v);
-    }
-    let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Rgb(byte(rgb.0), byte(rgb.1), byte(rgb.2))
+    Rgb::from(kition_office_core::display::transformed(base.into(), mods))
 }
 
 /// A CIE L*a*b* (D50) colour in sRGB (Bradford-adapted to D65), out-of-gamut values clipped.
@@ -173,45 +124,6 @@ fn lab_rgb([l, a, b]: [f64; 3]) -> Rgb {
     ];
     let gamma = |c: f64| if c <= 0.003_130_8 { 12.92 * c } else { 1.055 * c.max(0.0).powf(1.0 / 2.4) - 0.055 };
     Rgb::from(kition_kdm::color::Rgb::from_float(lin.map(gamma)))
-}
-
-fn to_hsl((r, g, b): (f64, f64, f64)) -> (f64, f64, f64) {
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    let l = (max + min) / 2.0;
-    if (max - min).abs() < 1e-12 {
-        return (0.0, 0.0, l);
-    }
-    let d = max - min;
-    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
-    let h = if max == r {
-        (g - b) / d + if g < b { 6.0 } else { 0.0 }
-    } else if max == g {
-        (b - r) / d + 2.0
-    } else {
-        (r - g) / d + 4.0
-    };
-    (h / 6.0, s, l)
-}
-
-fn from_hsl((h, s, l): (f64, f64, f64)) -> (f64, f64, f64) {
-    if s.abs() < 1e-12 {
-        return (l, l, l);
-    }
-    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
-    let p = 2.0 * l - q;
-    let hue = |t: f64| {
-        let t = t.rem_euclid(1.0);
-        if t < 1.0 / 6.0 {
-            p + (q - p) * 6.0 * t
-        } else if t < 0.5 {
-            q
-        } else if t < 2.0 / 3.0 {
-            p + (q - p) * (2.0 / 3.0 - t) * 6.0
-        } else {
-            p
-        }
-    };
-    (hue(h + 1.0 / 3.0), hue(h), hue(h - 1.0 / 3.0))
 }
 
 /// A WordprocessingML theme colour name (`w:themeColor`, `w:themeFill`: ECMA-376 §17.18.97) as
@@ -385,6 +297,16 @@ mod tests {
         for (slot, tint, shade, before) in cases {
             assert_eq!(p.resolve(&theme_color(slot, tint, shade)), Some(before), "{slot:?} tint {tint:?} shade {shade:?}");
         }
+    }
+
+    #[test]
+    fn hue_transforms_turn_the_hue_and_mixes_are_of_light() {
+        let p = Palette::default();
+        let with = |rgb: Rgb, mods: Vec<ColorMod>| p.resolve(&Color { mods, ..Color::from(rgb) }).unwrap().hex();
+        assert_eq!(with(Rgb(0xFF, 0, 0), vec![ColorMod::HueOff(7_200_000)]), "00FF00");
+        // Half the light of a colour, and as much of white mixed in.
+        assert_eq!(with(Rgb(0x5B, 0x9B, 0xD5), vec![ColorMod::Shade(50_000)]), "41719C");
+        assert_eq!(with(Rgb::BLACK, vec![ColorMod::Tint(40_000)]), "CBCBCB");
     }
 
     #[test]
