@@ -224,8 +224,9 @@ mod tests {
         let full = lay_in(&Math::default(), sum, true, 1e4, &mp);
         assert_eq!(lines(&full).len(), 1, "fits on one line when there is room");
         let avail = full.width * 0.45;
-        // (A sign stands in the middle of its width, a little in from where that starts.)
+        // (A sign stands in the middle of its width: a little in from where that starts, or out for a wider one.)
         let inset = lines(&lay_in(&Math::default(), "+", true, avail, &mp))[0].1[0].0;
+        assert!(inset.abs() < 1.0, "{inset}");
         assert!(avail > 2.0 * mp.wrap_indent, "room for the indent: {avail}");
         let m = lay_in(&Math::default(), sum, true, avail, &mp);
         let ls = lines(&m);
