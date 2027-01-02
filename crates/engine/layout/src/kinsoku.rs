@@ -11,22 +11,10 @@
 //! characters, and the extra breaks need letters on both sides, so text with no East Asian characters
 //! breaks as UAX #14 says, but after the marks a line may not end with, unless word wrap is off.
 
+use kition_office_core::line_breaks::{self, ends_no_line, starts_no_line};
 use unicode_segmentation::UnicodeSegmentation;
 
-/// East Asian characters a line may not start with: closing brackets and quotes, the
-/// ideographic comma and full stop, fullwidth and halfwidth punctuation, the middle dot,
-/// iteration and sound marks.
-const NO_START: &str = "、。，．・：；？！゛゜ヽヾゝゞ々〻〉》」』】〕〗〙〛〞〟）］｝｠｡｣､･ﾞﾟ％￠";
-
-/// East Asian characters a line may not end with: opening brackets and quotes, currency signs.
-const NO_END: &str = "〈《「『【〔〖〘〚〝（［｛｟｢＄￡￥";
-
-/// Half-width marks a line may not end with: opening brackets and quotes, currency signs.
-const NO_END_HALF_WIDTH: &str = "([{“‘$£¥₩";
-
-/// Half-width marks and symbols a line of East Asian text may not start with, whatever comes
-/// before them (UAX #14 keeps the closing marks and `/` from it; `/` may start one after a space).
-const NO_START_HALF_WIDTH: &str = "%>…·";
+pub use kition_office_core::line_breaks::is_east_asian;
 
 /// Half-width marks a line may start at, or start after, where an East Asian character is beside
 /// them (UAX #14 keeps some of them with the text before or after).
@@ -34,27 +22,6 @@ const ALONE: &str = "\"'/|\\+-–";
 
 /// Half-width marks a line may start after where an East Asian character follows.
 const ENDS: &str = "!?";
-
-/// What a closing quotation mark keeps on its line besides [`NO_START`] and [`NO_START_HALF_WIDTH`].
-const NO_START_AFTER_QUOTE: &str = "”’—·.,!?)]}:; \u{3000}";
-
-/// Whether `c` is East Asian text: CJK ideographs, kana, bopomofo, CJK punctuation, and
-/// fullwidth/halfwidth forms (not spaces, not combining sound marks).
-pub fn is_east_asian(c: char) -> bool {
-    matches!(c as u32,
-        0x2E80..=0x2FFF          // radicals, ideographic description
-        | 0x3001..=0x303F        // CJK symbols and punctuation (not the ideographic space)
-        | 0x3040..=0x3098        // hiragana
-        | 0x309B..=0x30FF        // sound marks, katakana
-        | 0x3100..=0x312F        // bopomofo
-        | 0x3190..=0x31FF        // kanbun, CJK strokes, katakana extensions
-        | 0x3400..=0x4DBF        // CJK extension A
-        | 0x4E00..=0x9FFF        // CJK unified ideographs
-        | 0xF900..=0xFAFF        // compatibility ideographs
-        | 0xFE30..=0xFE4F        // CJK compatibility forms
-        | 0xFF01..=0xFFEF        // fullwidth and halfwidth forms
-        | 0x20000..=0x3FFFF) // supplementary ideographs
-}
 
 /// Where a line of `text` may end (byte offsets: the next starts there) by the Unicode rules, except
 /// that words of Latin text stay whole: "and/or", a web address, "a?b", "a-b", "a|b". They part after a
@@ -81,49 +48,22 @@ pub fn apply(text: &str, opps: &mut Vec<usize>, kinsoku: bool, word_wrap: bool) 
     let next_char = |i: usize| text.get(i..).and_then(|t| t.chars().next());
     let prev_char = |i: usize| text.get(..i).and_then(|t| t.chars().next_back());
     if kinsoku {
-        // What may not end a line holds on to what comes after the spaces behind it too.
-        let held = |i: usize| {
-            let Some(t) = text.get(..i).map(|t| t.trim_end_matches(' ')) else { return false };
-            let mut back = t.chars().rev();
-            let Some(c) = back.next() else { return false };
-            // „Wort“ ends with the mark others open with: one right after a word or its full stop closes.
-            let closes =
-                matches!(c, '“' | '‘') && back.next().is_some_and(|b| !b.is_whitespace() && !is_east_asian(b) && !NO_END_HALF_WIDTH.contains(b));
-            !closes && (NO_END.contains(c) || NO_END_HALF_WIDTH.contains(c))
-        };
-        opps.retain(|&i| !next_char(i).is_some_and(|c| NO_START.contains(c)) && !held(i));
+        line_breaks::keep_marks(text, opps);
         if text.chars().any(is_east_asian) {
-            opps.retain(|&i| !next_char(i).is_some_and(|c| NO_START_HALF_WIDTH.contains(c)));
-            // A middle dot keeps the names it joins on one line.
-            let joined = |i: usize| text.get(..i).and_then(|t| t.strip_suffix('·')).and_then(|t| t.chars().next_back()).is_some_and(is_east_asian);
-            opps.retain(|&i| !joined(i));
             opps.extend(text.match_indices(" /").map(|(i, _)| i + 1));
             // A half-width mark between words of Latin text stands on its own beside an East Asian
             // character: a line may start at it and after it; only after an exclamation or question mark.
             for (i, c) in text.char_indices().filter(|(_, c)| ALONE.contains(*c) || ENDS.contains(*c)) {
-                if ALONE.contains(c) && prev_char(i).is_some_and(|c| is_east_asian(c) && !NO_END.contains(c)) {
+                if ALONE.contains(c) && prev_char(i).is_some_and(|c| is_east_asian(c) && !ends_no_line(c)) {
                     opps.push(i);
                 }
                 let after = i + c.len_utf8();
-                if next_char(after).is_some_and(|c| is_east_asian(c) && !NO_START.contains(c)) {
+                if next_char(after).is_some_and(|c| is_east_asian(c) && !starts_no_line(c)) {
                     opps.push(after);
                 }
             }
-            // UAX #14 keeps quotation marks with the text on both sides, not knowing which way they
-            // face. Here a line may start at an opening one and after a closing one, except between
-            // two opening or two closing marks and inside a Latin word (an apostrophe).
-            let (starts, ends) = (|c: char| matches!(c, '“' | '‘'), |c: char| matches!(c, '”' | '’'));
-            opps.extend(text.char_indices().skip(1).map(|(i, _)| i).filter(|&i| {
-                let (Some(before), Some(after)) = (prev_char(i), next_char(i)) else { return false };
-                let next = text.get(i..).and_then(|t| t.chars().nth(1));
-                let last = text.get(..i).and_then(|t| t.chars().rev().nth(1));
-                let latin = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
-                let in_word = starts(after) && latin(Some(before)) && latin(next) || ends(before) && latin(last) && latin(Some(after));
-                !in_word
-                    && (starts(after) && !starts(before) && !NO_END.contains(before) && !"([{".contains(before)
-                        || ends(before) && !NO_START.contains(after) && !NO_START_HALF_WIDTH.contains(after) && !NO_START_AFTER_QUOTE.contains(after))
-            }));
         }
+        line_breaks::part_quotes(text, opps);
     } else {
         // Between any two East Asian characters.
         for (i, c) in text.char_indices().skip(1) {
@@ -202,6 +142,18 @@ mod tests {
         assert_eq!(breaks("\u{4e00}·\u{4e8c}\u{4e09}", true, true), ["\u{4e09}"]);
         // Text with no East Asian characters keeps the Unicode rules.
         assert_eq!(breaks("a\"b+c", true, true), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_dash_and_a_wave_start_no_line_of_chinese_text() {
+        for mark in ["～", "——", "―"] {
+            assert_eq!(breaks(&format!("\u{4e00}{mark}\u{4e8c}"), true, true), ["\u{4e8c}"], "{mark}");
+            // Without the rules for marks a line may start with a fullwidth one.
+            assert_eq!(breaks(&format!("\u{4e00}{mark}\u{4e8c}"), false, true).len(), 2, "{mark}");
+        }
+        assert_eq!(breaks("10～20", true, true), ["2"]);
+        // Nor with a wave dash or a long vowel mark after a question mark.
+        assert_eq!(breaks("\u{4e00}?〜\u{4e8c}?ー", true, true), ["\u{4e8c}"]);
     }
 
     #[test]

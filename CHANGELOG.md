@@ -35,6 +35,7 @@
   - In a file that balances the widths of Latin and Chinese text and compresses punctuation, the spaces of a line narrow
     evenly for its last word, as far as a quarter of a character.
   - A soft hyphen that a file writes as a character of its text shows as a hyphen, and the line does not end at it.
+  - No line of Chinese text starts with a dash (——) or a wave (～): the character before it goes with it.
   - A word with no room before an object goes on behind it on the same line.
   - A word with a link, a comment or a bookmark in it stays whole at the end of a line, and a centred or right aligned
     line with tabs is centred or right aligned as a whole.

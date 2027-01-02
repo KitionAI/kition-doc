@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-dash-at-a-line-start
+feature: doc.layout.line-break-opportunities
+intent: >-
+  No line of Chinese text starts with a dash (——) or a fullwidth wave (10～20): the character before it goes to
+  the next line with it. A line may end with either.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/kinsoku.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: "a_dash_and_a_wave_start_no_line_of_chinese_text" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-02"
+timeout_s: 120
