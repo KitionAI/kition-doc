@@ -316,6 +316,31 @@ const list = [
     await ok(e)
     assert(await e.until(async () => JSON.stringify(await parts()) === '["Closing"]', 30), `the one chosen is gone (${JSON.stringify(await parts())})`)
   }],
+  ['change-picture', async (e) => {
+    await start(e, (run) => {
+      run('text.insert', { text: 'A paragraph beside the picture.' })
+      run('image.insert', { data: PICTURE })
+      run('image.size', { width: 160, height: 100, lockAspect: false })
+      run('arrange.wrap', { wrap: 'square' })
+      run('arrange.position', { preset: 'topRight' })
+      run('image.altText', { text: 'A river' })
+    })
+    const picture = async () => (await objects(e)).find((object) => object.kind === 'image')
+    const before = await picture()
+    assert(before && before.width === 160 && before.height === 100, `setup: a picture of its own size (${JSON.stringify(before)})`)
+    await e.until(async () => (await e.details()).picture != null, 30)
+    await tab(e, 'pictureFormat')
+    await picks(e, 'other.png', Buffer.from(OTHER, 'base64'))
+    const asked = await e.page.evaluate(() => window.devHost.hostPicks.length)
+    await press(e, 'doc-picture')
+    assert(await e.until(async () => (await picture())?.media !== before.media, 50), `the picture is the file’s (${JSON.stringify(await picture())})`)
+    assert.equal(await e.page.evaluate(() => window.devHost.hostPicks.length), asked + 1, 'the host’s picker asked once')
+    const { media: _, ...kept } = before
+    const { media: __, ...has } = await picture()
+    assert.deepEqual(has, kept, 'its size, its place, its wrapping and its description stay')
+    await e.page.keyboard.press('ControlOrMeta+z')
+    assert(await e.until(async () => (await picture())?.media === before.media, 50), 'one Undo brings the other back')
+  }],
 ]
 
 await segments('asks', list, (which) => open({ which, width: 1900 }))

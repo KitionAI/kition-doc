@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-change-picture-by-hand
+feature: doc.pictures.edit
+intent: >-
+  Change Picture puts the picture of the file a person chose in the place of the selected one, which keeps its
+  size, its place, its wrapping and its description, and one Undo brings the first back.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: Change Picture shared its name with Insert Picture and was pressed by no test (2027-01-01)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/asks.mjs, chromium, change-picture]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 240
+since: "2027-01-01"
