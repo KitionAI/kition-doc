@@ -2,9 +2,11 @@
 //! could only answer that there is nothing for it (Merge Cells with one cell selected), so a person
 //! finds it grey. The commands themselves run, and answer an agent, as anywhere.
 
+use std::collections::HashSet;
+
 use kition_doc_engine::Session;
 use kition_doc_engine::cmd::{cells, table_style};
-use kition_doc_engine::doc::StoryRef;
+use kition_doc_engine::doc::{PartKind, StoryRef};
 
 /// The ids of the commands that have nothing to do with the selection as it is, `shapes` the ids of
 /// the drawing objects in it.
@@ -31,18 +33,25 @@ pub(crate) fn commands(session: &Session, shapes: &[String]) -> Vec<&'static str
         idle.extend(["headerFooter.next", "headerFooter.previous"]);
     }
     // A shape in line with the text has no place in the stack.
-    if shapes.iter().filter_map(|id| kition_doc_doc::ids::parse_shape(id)).any(|uid| in_line(session, uid)) {
+    let shapes: HashSet<u32> = shapes.iter().filter_map(|id| kition_doc_doc::ids::parse_shape(id)).collect();
+    if !shapes.is_empty() && in_line(session, &shapes) {
         idle.push("drawing.arrange");
     }
     idle
 }
 
-fn in_line(session: &Session, uid: u32) -> bool {
-    session.doc.numbered().into_iter().any(|(_, object)| object.tool_uid() == Some(uid) && !object.is_floating())
+/// Whether one of the objects `uids` is in line with the text: the document is read once, however many
+/// are selected (this runs at every step of a drag).
+fn in_line(session: &Session, uids: &HashSet<u32>) -> bool {
+    session.doc.numbered().into_iter().any(|(_, object)| !object.is_floating() && object.tool_uid().is_some_and(|uid| uids.contains(&uid)))
 }
 
 /// Whether the document has more than one header or footer to go to.
 fn several_parts(session: &Session) -> bool {
+    // Most documents have at most one, and their sections need no reading.
+    if session.doc.parts.values().filter(|part| matches!(part.kind, PartKind::Header | PartKind::Footer)).take(2).count() < 2 {
+        return false;
+    }
     let sections = session.doc.sections();
     let mut parts = sections.iter().flat_map(|(_, section)| {
         let (headers, footers) = (&section.headers, &section.footers);
@@ -100,5 +109,24 @@ mod tests {
         assert!(idle(&doc).contains(&arrange));
         doc.execute("arrange.wrap", json!({ "wrap": "square" })).unwrap();
         assert!(!idle(&doc).contains(&arrange));
+    }
+
+    /// Two hundred shapes selected cost about what one does: the document is read once for them all.
+    #[test]
+    fn many_selected_shapes_read_the_document_once() {
+        let mut session = kition_doc_engine::Session::new(kition_doc_doc::Document::from_text(&"A line of the report.\n".repeat(3000)));
+        session.run("caret.docStart", &json!({})).unwrap();
+        let ids: Vec<String> = (1..=200).map(kition_doc_doc::ids::shape).collect();
+        // The quickest of several: what else the machine does only makes one slower.
+        let quickest = |shapes: &[String]| {
+            let run = || {
+                let start = std::time::Instant::now();
+                assert!(!super::commands(&session, shapes).contains(&"drawing.arrange"));
+                start.elapsed()
+            };
+            (0..7).map(|_| run()).min().unwrap()
+        };
+        let (one, all) = (quickest(&ids[..1]), quickest(&ids));
+        assert!(all < one * 30, "one shape: {one:?}; two hundred: {all:?}");
     }
 }

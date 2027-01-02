@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-many-shapes-selected
+feature: doc.editor.dialogs
+intent: >-
+  Selecting many shapes stays quick: which buttons have nothing to do is found in one reading of the document,
+  not in one for each shape.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a document read once for each selected shape (2027-01-01)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, filter: many_selected_shapes_read_the_document_once }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2027-01-01"
