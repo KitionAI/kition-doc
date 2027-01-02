@@ -47,6 +47,15 @@
   text is typed into it. An empty equation shows a box on the screen, never in a saved, printed or exported file.
 - A web address becomes a link once it is finished, with a space, Enter, Tab or a break, and the link is the whole
   address. A full stop, colon or question mark inside it linked what was typed so far, and the rest stood behind the link.
+- The ribbon's buttons ask for what they need: Vertical Alignment, Line Numbers, Watermark, Page Color, Citation Style
+  and Start Mail Merge are menus of their choices, Insert Citation writes and cites a source, Cross-reference lists the
+  places there are, a mail merge's list is typed, pasted or read from a file, and Field, Object, the table's, the
+  picture's and the equation's buttons ask in the editor's language. They failed for a missing value or did something
+  nobody chose. Object, Text from File, Compare and Combine are grey where the host cannot pick a file. Theme Effects, Set
+  as Default, Highlight Merge Fields, Border Painter, the table's Eraser, New and Modify Table Style, whose work the
+  editor does not show, are no longer offered to a person; agents have the commands as before. Merge Cells with one cell,
+  Split Table in the first row, Delete Table Style on a built-in style, and Bring Forward and Send Backward
+  on a shape in line with the text are grey.
 
 ## 0.2.2027010117
 

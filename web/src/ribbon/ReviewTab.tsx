@@ -9,6 +9,8 @@ import { Labelled } from './Labelled'
  */
 export const REVIEW_OWN = {
   comments: ['comment.next', 'comment.previous', 'comment.delete', 'comment.resolve'],
+  // On one thread, the selected one: an answer to it, the words of one's own comment, its suggestion.
+  thread: ['comment.reply', 'comment.edit', 'comment.accept', 'comment.reject'],
   changes: ['change.accept', 'change.reject', 'change.acceptAll', 'change.rejectAll', 'change.next', 'change.previous', 'change.markup', 'change.showMarkup'],
 }
 
@@ -17,7 +19,7 @@ export const REVIEW_OWN = {
  * pane's list, the accessibility check) or need a word chosen first (Ignore All, Add to
  * Dictionary: the right-click menu on the word has them): not on the ribbon; the commands stay for agents and the command search.
  */
-const HIDDEN = ['change.track', 'change.list', 'spelling.issues', 'spelling.suggestions', 'spelling.ignoreAll', 'spelling.addToDictionary', 'spelling.thesaurus', 'file.accessibility']
+const HIDDEN = ['change.track', 'change.list', 'spelling.issues', 'spelling.suggestions', 'spelling.ignoreAll', 'spelling.addToDictionary', 'spelling.applySuggestion', 'spelling.thesaurus', 'file.accessibility']
 
 /**
  * Review › Speech: one labelled Read Aloud menu of the player's commands (start, pause and go on,

@@ -44,6 +44,8 @@ export type DocInfo = {
   cells: boolean
   /** The person's paste just made, while nothing happened after it: the paste options button's place. */
   pasted: PastedInfo | null
+  /** The commands that have nothing to do where the caret is (Merge Cells with one cell): their buttons are grey. */
+  idle: string[]
 }
 
 /** The paste just made (`inspect().pasted`): the caret after it on the canvas (points), how it was pasted, its ends. */
@@ -82,7 +84,7 @@ const preeditOf = (preedit: unknown): { text: string; cursor: number } | null =>
 }
 
 export function describe(info: KitEngineInfo): DocInfo {
-  const inspected = info.inspected as { documentRevision: number; page?: number; caret?: CaretRect | null; preedit?: unknown; inputAt?: unknown; pages?: Array<{ area?: Area }>; words?: number; selected?: number; selectedWords?: number; selectionCounted?: boolean; findSeed?: string; story?: unknown; equation?: boolean; shape?: string | null; shapes?: string[]; picture?: unknown; chart?: string | null; escape?: boolean; all?: boolean; painter?: unknown; selectsTable?: boolean; cells?: unknown; pasted?: unknown }
+  const inspected = info.inspected as { documentRevision: number; page?: number; caret?: CaretRect | null; preedit?: unknown; inputAt?: unknown; pages?: Array<{ area?: Area }>; words?: number; selected?: number; selectedWords?: number; selectionCounted?: boolean; findSeed?: string; story?: unknown; equation?: boolean; shape?: string | null; shapes?: string[]; picture?: unknown; chart?: string | null; escape?: boolean; all?: boolean; painter?: unknown; selectsTable?: boolean; cells?: unknown; pasted?: unknown; idle?: string[] }
   return {
     documentRevision: inspected.documentRevision,
     page: inspected.page ?? 0,
@@ -107,6 +109,7 @@ export function describe(info: KitEngineInfo): DocInfo {
     selectsTable: inspected.selectsTable === true,
     cells: inspected.cells != null,
     pasted: pastedOf(inspected.pasted),
+    idle: Array.isArray(inspected.idle) ? inspected.idle : [],
   }
 }
 
@@ -203,9 +206,13 @@ export const CONTEXT_TABS: Array<{ id: string; menu: string; when: (enabled: (id
 /**
  * Picture Format's buttons left off the tab: Crop and Corrections have no window
  * a person would do them in (no crop handles, no gallery of corrections), only the command's
- * numbers; the commands stay for agents and the command search.
+ * numbers; the commands stay for agents and the command search. The Picture Styles and Size are groups of the
+ * editor's own (ribbon/PictureStyles.tsx).
  */
-export const PICTURE_OFF = ['image.crop', 'image.corrections']
+export const PICTURE_OFF = ['image.crop', 'image.corrections', 'image.style', 'image.border', 'image.size']
+
+/** The engine's commands the frame's drawing groups on Shape Format do with their menus: the buttons of the same name would stand beside them twice. */
+export const SHAPE_OWN = ['shape.fill', 'shape.outline', 'shape.effects', 'shape.change']
 
 /** File commands the host's own Save, Open, and Close already cover. */
 export const HOST_FILE_COMMANDS = ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'file.share', 'file.options']

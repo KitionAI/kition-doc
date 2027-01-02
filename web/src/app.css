@@ -203,6 +203,16 @@
   min-width: 0;
 }
 
+/* The list of a mail merge as text (Recipients.tsx): lines stay whole. */
+.doc-recipients {
+  width: 100%;
+  min-height: 140px;
+  box-sizing: border-box;
+  resize: vertical;
+  white-space: pre;
+  overflow: auto;
+}
+
 /* The Font dialog's name and size boxes (FontDialog.tsx NameField): Tessera's ComboInput filling
    the row; a size that is not one is marked as TextInput's invalid is (ComboInput has no invalid). */
 .doc-dialog-combo {

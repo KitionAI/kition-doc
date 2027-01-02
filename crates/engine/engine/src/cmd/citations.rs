@@ -20,6 +20,8 @@ pub fn style(s: &Session) -> &str {
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("citation.sources", "Manage Sources", "References › Citations & Bibliography", sources)
+            // Asked for the list, it is no edit: no undo step, the document unchanged. So the two below.
+            .moves_only_when(|_, v| v.get("add").is_none() && p::str(v, "remove").is_none())
             .params(r#"{"add"?: Source, "remove"?: tag} → list"#),
         CommandSpec::new("citation.insert", "Insert Citation", "References › Citations & Bibliography", citation).params(r#"{"tag"?: string, "source"?: Source (added if new), "pages"?: string}"#),
         CommandSpec::new("citation.style", "Style", "References › Citations & Bibliography", |s, v| {
@@ -88,6 +90,7 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         }),
         CommandSpec::new("crossReference.insert", "Cross-reference", "Insert › Links", cross_ref)
+            .moves_only_when(|_, v| p::str(v, "target").is_none())
             .params(r#"{"to": "heading|bookmark|figure|table", "target": string (a heading's text, a bookmark's name or a caption's number; not an object), "show"?: "text|page|number|aboveBelow"} or {} to list targets"#),
         CommandSpec::new("footnote.options", "Footnote and Endnote", "References › Footnotes", |s, v| {
             let format = |name: &str| p::str(v, name).map(super::lists::number_format).transpose();
@@ -100,6 +103,7 @@ pub fn specs() -> Vec<CommandSpec> {
             }
             Ok(json!({"footnoteFormat": s.doc.settings.footnote_format, "endnoteFormat": s.doc.settings.endnote_format}))
         })
+        .moves_only_when(|_, v| p::str(v, "footnoteFormat").is_none() && p::str(v, "endnoteFormat").is_none())
         .params(r#"{"footnoteFormat"?: "decimal|lowerRoman|upperRoman|lowerLetter|upperLetter", "endnoteFormat"?: …}"#),
         CommandSpec::new("research.open", "Researcher", "References › Research", |s, _| {
             s.status = "Researcher needs an online service; Kition Doc keeps your documents offline.".into();
@@ -762,6 +766,24 @@ mod tests {
         let (name, _) = s.doc.bookmarks().into_iter().find(|(n, _)| n.starts_with("_Ref")).unwrap();
         assert_eq!(crate::cmd::references::bookmark_text(&s.doc, &name).as_deref(), Some("Figure 1"));
         assert!(fields(&s).contains(&(format!("REF {name} \\h"), "Figure 1".to_string())), "{:?}", fields(&s));
+    }
+
+    /// What a dialog asks before anything is chosen (the sources, the places a reference can point at, the notes'
+    /// numbering) leaves no undo step and the document as it was.
+    #[test]
+    fn a_list_asked_for_is_no_edit() {
+        let mut s = Session::new(kition_doc_doc::Document::from_text("Kilns\nSee here."));
+        s.run("citation.sources", &json!({"add": {"tag": "A", "title": "Kilns"}})).unwrap();
+        let (rev, steps) = (s.rev(), s.undo_step());
+        assert_eq!(s.run("citation.sources", &json!({})).unwrap().as_array().unwrap().len(), 1);
+        assert_eq!(s.run("crossReference.insert", &json!({"to": "heading"})).unwrap(), json!([]));
+        assert_eq!(s.run("footnote.options", &json!({})).unwrap()["footnoteFormat"], "decimal");
+        assert_eq!((s.rev(), s.undo_step()), (rev, steps));
+        // With a value they edit, one step each.
+        s.run("footnote.options", &json!({"footnoteFormat": "lowerRoman"})).unwrap();
+        s.run("edit.undo", &json!({})).unwrap();
+        assert_eq!(s.run("footnote.options", &json!({})).unwrap()["footnoteFormat"], "decimal");
+        assert_eq!(s.doc.sources.len(), 1);
     }
 
     /// Field instructions and results in the body, in order.

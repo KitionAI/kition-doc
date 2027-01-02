@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   CommandTab,
+  type CommandDialogOptions,
   HAND_TOOL,
   ChartDesignGroups,
   DrawingFormatGroup,
@@ -35,7 +36,7 @@ import { DocFrame, PaletteAction, RegexOption } from './DocFrame'
 import { engineManifest } from './engine'
 import { useEngineBackdrop } from './backdrop'
 import { CATALOGS } from './strings'
-import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe, wordsShown } from './doc'
+import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, SHAPE_OWN, describe, wordsShown } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
 import { DocAssets, completeForCopy, waitsForAssets, type AssetStore, type LeftOut, type PageAssets } from './assets'
@@ -49,14 +50,20 @@ import { DocQueriesProvider, useEngineReads, useReads } from './queries'
 import { useTypingBursts } from './typing'
 import { HomeTab } from './ribbon/HomeTab'
 import { InsertTab } from './ribbon/InsertTab'
+import { DesignTab } from './ribbon/DesignTab'
 import { DrawTab } from './ribbon/DrawTab'
+import { EquationTab } from './ribbon/EquationTab'
 import { LayoutTab } from './ribbon/LayoutTab'
+import { MailingsTab } from './ribbon/MailingsTab'
+import { PictureAdjustGroup, PictureSizeGroup, PictureStylesGroup } from './ribbon/PictureStyles'
+import { ReferencesTab } from './ribbon/ReferencesTab'
 import { ViewTab } from './ribbon/ViewTab'
 import { createToolsStore, EngineToolsHost, toolsProxy, ToolCanvas } from './toolsStore'
 import { pageInView, pagePanBounds } from './pageView'
 import { focusText, keyboardLost, takeKeyboardOnOpen, textInput, useKeyboardFallback } from './focus'
 import { keyMatches, pressKey, type KeyContext } from './keys'
 import { pastedSince } from './pasteEvents'
+import type { PickPicture } from './pickPicture'
 import { clipOf, copySelection, pasteClip, pasteCommand, pastedClip, pasteFromClipboard, type ClipboardEditor } from './clipboard'
 import { PasteOptions, type PasteChoice } from './PasteOptions'
 import { FloatingBar, useFloatingBar } from './FloatingBar'
@@ -68,7 +75,8 @@ import type { ZoomActions } from './ribbon/ViewTab'
 import { DocContextMenu, type MenuAnswer, type OpenMenu } from './ContextMenu'
 import { DocDialogs } from './dialogs/DocDialogs'
 import { openDialog } from './dialogs/store'
-import { ASKING, NOTICES, OWN_WINDOWS, PARAMS_FIRST, REQUESTS, unfilled, type AskContext } from './dialogs/asks'
+import { ASKING, NOTICES, NOT_OFFERED, OWN_WINDOWS, PARAMS_FIRST, REQUESTS, unfilled, type AskContext } from './dialogs/asks'
+import { FORMS, formSchema } from './dialogs/forms'
 import { ReviewTab, REVIEW_OWN } from './ribbon/ReviewTab'
 import { ReadModeBar } from './ReadModeBar'
 import { TableDesignGroups, TableLayoutGroups, TABLE_DESIGN_OWN, TABLE_LAYOUT_OWN } from './ribbon/TableGroups'
@@ -92,7 +100,7 @@ const hiddenShortcut = (command: string) => command === 'select.collapse' || com
  * person would see, or needs a service Kition does not have (the button census).
  * The commands stay, for agents and the command search.
  */
-const HIDDEN_FROM_RIBBON = ['theme.list', 'research.open']
+const HIDDEN_FROM_RIBBON = ['theme.list', 'research.open', 'mailMerge.matchFields']
 
 /**
  * The engine's anchors (a selected object's handles) drawn round: paper inside, the engine's
@@ -104,13 +112,8 @@ const OVERLAY_STYLE = { anchor: { shape: 'circle', ringWidth: 1.5 } } as const
 const PALETTE_KEY = 'Cmd+Alt+Shift+P'
 
 const TABS = ['home', 'insert', 'draw', 'design', 'layout', 'references', 'mailings', 'review', 'view'] as const
-const DESIGN_FIELDS: Record<string, string> = {
-  'theme.set': 'name',
-  'theme.colors': 'name',
-  'theme.fonts': 'heading',
-  'theme.styleSet': 'name',
-  'theme.paragraphSpacing': 'value',
-}
+/** The commands that read a file the person chooses, and nothing else: grey where the host has no picker for them. */
+const FILE_COMMANDS: ReadonlySet<string> = new Set(['object.insert', 'text.insertFromFile', 'file.compare', 'file.combine'])
 
 const TAB_MENUS: Record<string, string> = { home: 'Home', insert: 'Insert', draw: 'Draw', design: 'Design', layout: 'Layout', references: 'References', mailings: 'Mailings', review: 'Review', view: 'View' }
 
@@ -361,6 +364,9 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   // A run the editor does its own way first (Next Footnote with none), and what follows a run (a notice).
   const special = useRef<(id: string, params?: Record<string, unknown>, options?: KitRunOptions) => Promise<string | null> | null>(() => null)
   const afterRun = useRef<(id: string, answer: Promise<string | null>) => void>(() => undefined)
+  // The comment thread a form is about, and what the command it runs is given beside the form's fields.
+  const threadHere = useRef<string | null>(null)
+  const beside = useRef<{ id: string; values: Record<string, unknown> } | null>(null)
   const [threadCount, setThreadCount] = useState(0)
   const [commentsAvailable, setCommentsAvailable] = useState(false)
   const editor = useMemo(() => {
@@ -371,24 +377,27 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       own.open(asks.current)
       return true
     }
-    const designDialog = (id: string, values?: Record<string, unknown>) => {
-      const field = DESIGN_FIELDS[id]
-      if (!field) return false
+    // The command's form (dialogs/forms.ts): its fields of the schema, from what the document has now. What the caller gives
+    // that no field shows (the clipboard's words for Paste Special) goes with the form's answer.
+    const showForm = (id: string, given: Record<string, unknown> = {}) => {
+      const form = FORMS[id]
       const command = ownEditor.byId.get(id)
-      if (!command || !ownEditor.enabled(id)) return false
-      const show = (choices?: string[] | null) => {
-        const schema = command.schema ?? {}
-        const node = schema[field] as Record<string, unknown> | undefined
-        const required = { ...node, required: true, ...(choices?.length ? { enum: choices } : {}) }
-        ownEditor.setDialog({ ...command, schema: { ...schema, [field]: required } }, values)
+      if (!form || !command || !ownEditor.enabled(id)) return false
+      const show = (now: Record<string, unknown> | null) => {
+        if (!now) return
+        // Of what the document has, only the thread a comment's form is about.
+        const kept = { ...(now.id === undefined ? {} : { id: now.id }), ...given }
+        beside.current = { id, values: Object.fromEntries(Object.entries(kept).filter(([name]) => !(name in form.fields))) }
+        ownEditor.setDialog({ ...command, schema: formSchema(command.schema ?? {}, form) }, { ...now, ...given })
       }
-      if (id === 'theme.set' || id === 'theme.colors') void ownEditor.query<string[]>('theme.list').then(show)
-      else show()
+      if (form.now) void ownEditor.query<Record<string, unknown>>(form.now, {}).then((now) => now && show(Object.fromEntries(Object.entries(now).filter(([name]) => name in form.fields))))
+      else if (form.values) void form.values(ownEditor.query, { thread: threadHere.current }).then(show)
+      else show({})
       return true
     }
     const ask: typeof ownEditor.ask = (id, values) => {
       if (!offered(id)) return
-      if (!ownWindow(id, values) && !designDialog(id, values)) ownEditor.ask(id, values)
+      if (!ownWindow(id, values) && !showForm(id, values)) ownEditor.ask(id, values)
     }
     const run: typeof ownEditor.run = (id, params, options) => {
       if (!offered(id)) {
@@ -403,11 +412,12 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       if (id === 'table.insert' || id === 'table.quick' || id === 'table.fromText') tableMade.current = true
       personActed.current()
       if (ownWindow(id, params)) return Promise.resolve(null)
-      if (unfilled(params, []) && designDialog(id)) return Promise.resolve(null)
       if (PARAMS_FIRST.has(id) && unfilled(params, [])) {
-        ownEditor.ask(id)
+        if (!showForm(id)) ownEditor.ask(id)
         return Promise.resolve(null)
       }
+      // The answer of the form that is open, with what goes beside it.
+      if (beside.current?.id === id && ownEditor.dialog?.command.id === id) params = { ...beside.current.values, ...(FORMS[id]?.send?.(params ?? {}) ?? params) }
       const own = special.current(id, params, options)
       if (own) return own
       const answer = ownEditor.run(id, params, options)
@@ -415,9 +425,11 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       afterRun.current(id, answer)
       return answer
     }
-    const enabled = (id: string) => offered(id) && (COPY_ROWS.has(id) || ownEditor.enabled(id)) && !greyed.current(id)
-    const commands = readOnly ? ownEditor.commands.filter(({ id }) => offered(id)) : ownEditor.commands
-    return { ...ownEditor, commands, run, ask, enabled }
+    /** Whether the person may run it at all, whatever is selected (the comments panel's Accept is on its own thread). */
+    const may = (id: string) => offered(id) && (COPY_ROWS.has(id) || ownEditor.enabled(id))
+    const enabled = (id: string) => may(id) && !greyed.current(id)
+    const commands = ownEditor.commands.filter(({ id }) => !NOT_OFFERED.has(id) && offered(id))
+    return { ...ownEditor, commands, run, ask, enabled, may }
   }, [ownEditor, readOnly, commenter, commentsAvailable, threadCount])
   // Select All holds the view until the person's next key (but Cmd+A itself) or press.
   useEffect(() => {
@@ -493,6 +505,11 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   // there are, and the selection's line for a host's Comment button (CommentMarks.tsx).
   const [places, setPlaces] = useState<CommentPlaces>(NO_PLACES)
   const [selectedThread, setSelectedThread] = useState<string | null>(null)
+  const [ownComment, setOwnComment] = useState(false)
+  threadHere.current = selectedThread
+  // A thread's suggested change (`comment.add`'s `suggest`), with Accept and Reject for a person the
+  // engine lets decide it (an editor; not a commenter or a reader); read by SuggestionsOf below.
+  const [suggestions, setSuggestions] = useState(NO_SUGGESTIONS)
 
   // The editor's reads after each change, at once (queries.tsx): the formatting and the view follow
   // the caret, the styles and the threads the document.
@@ -721,15 +738,16 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
     if (!picture) setLayoutAt(null)
   }, [picture])
 
-  // Insert › Pictures' file picker (the host's), for the engine's request of it.
-  const pickPicture = useRef<() => void>(() => undefined)
+  // The host's file picker for a picture, for the engine's request of it and Change Picture.
+  const pickPicture = useRef<PickPicture>(() => undefined)
   asks.current = {
     dialog: openDialog,
     find: (replacing) => openFind(replacing),
     params: (command) => ownEditor.ask(command),
     showCaret: () => personActed.current(),
     pasteSpecial: () => clipboard('pasteSpecial'),
-    picture: () => pickPicture.current(),
+    picture: () => pickPicture.current('image.insert'),
+    changePicture: () => pickPicture.current('image.change'),
     // The status bar's zoom menu.
     zoom: () => document.querySelector<HTMLButtonElement>('[data-testid=kit-zoom-menu]')?.click(),
     tell: (key) => void toast('info', t(key)),
@@ -766,8 +784,18 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       stale = true
     }
   }, [tab, doc, change.revision, ownEditor.query])
-  greyed.current = (id) => (REVIEW_OWN.comments.includes(id) && threadCount === 0) || (REVIEW_OWN.changes.includes(id) && revisions === 0)
+  const suggested = selectedThread != null && suggestions.get(selectedThread)?.outcome === undefined && suggestions.has(selectedThread)
+  greyed.current = (id) => {
+    if (state?.idle.includes(id)) return true
+    if (REVIEW_OWN.comments.includes(id)) return threadCount === 0
+    if (REVIEW_OWN.changes.includes(id)) return revisions === 0
+    if (REVIEW_OWN.thread.includes(id)) return selectedThread == null || (id === 'comment.edit' && !ownComment) || (id !== 'comment.edit' && id !== 'comment.reply' && !suggested)
+    if (id === 'image.change') return !host.init.capabilities.includes('pick-file')
+    return FILE_COMMANDS.has(id) && host.kitFiles?.canPick !== true
+  }
   special.current = (id, params, options) => {
+    // A suggestion's Accept and Reject are on the selected thread.
+    if ((id === 'comment.accept' || id === 'comment.reject') && selectedThread && unfilled(params, [])) return ownEditor.run(id, { id: selectedThread }, options)
     const extension = COPY_ROWS.get(id)
     if (extension) return doc ? writeCopy(extension) : Promise.resolve(null)
     // The list buttons are switches: the list every selected paragraph is in already comes off. The
@@ -818,6 +846,16 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   afterRun.current = (id, answer) => {
     const notice = NOTICES[id]
     if (notice) void answer.then((done) => done != null && toast('success', t(notice)))
+    // What these find shows nothing on the page: the spelling when there is nothing (more) to change, and the merge's check.
+    if (id === 'spelling.check') void answer.then((done) => done && (JSON.parse(done) as { done?: boolean }).done === true && toast('success', t('spellingDone')))
+    if (id === 'mailMerge.checkErrors') {
+      void answer.then((done) => {
+        if (!done) return
+        const { ok, unknownFields = [], records = 0, reason } = JSON.parse(done) as { ok?: boolean; unknownFields?: string[]; records?: number; reason?: string }
+        if (ok) toast('success', t(records ? 'mergeFits' : 'mergeNoList', { count: records }))
+        else toast('warning', t('mergeDoesNotFit'), unknownFields.length ? t('mergeUnknownFields', { fields: unknownFields.join(', ') }) : reason)
+      })
+    }
   }
 
   // Find and Replace are the editor frame's bar (KitCommon CM-S7): `edit.find` and `edit.replace`
@@ -924,21 +962,41 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   useLayoutEffect(() => {
     if (!askedFor || !asks.current) return
     const own = OWN_WINDOWS[askedFor]
-    if (!own || !unfilled(ownEditor.dialog?.values, own.fills)) return
-    ownEditor.setDialog(null)
-    own.open(asks.current)
+    const values = ownEditor.dialog?.values
+    if (own && unfilled(values, own.fills)) {
+      ownEditor.setDialog(null)
+      own.open(asks.current)
+    } else if (FORMS[askedFor] && ownEditor.dialog?.command === ownEditor.byId.get(askedFor)) {
+      // The command as it is, with every parameter an agent has: its form, in the person's words.
+      ownEditor.setDialog(null)
+      editor.ask(askedFor, values)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- per dialog asked for
   }, [ownEditor.dialog])
 
+  // The names of a form's fields and of their choices, in the person's language.
+  const commandDialog = useMemo<CommandDialogOptions>(
+    () => ({
+      label: (param, command) => {
+        const field = FORMS[command.id]?.fields[param]
+        return field ? t(field.label) : null
+      },
+      choice: (param, value, command) => {
+        const key = FORMS[command.id]?.fields[param]?.choices?.[String(value)]
+        return key ? t(key) : null
+      },
+    }),
+    [t],
+  )
   const contextTabs = state && !readOnly ? CONTEXT_TABS.filter((context) => context.when(editor.enabled, state)) : []
   const ribbons: Record<(typeof TABS)[number], ReactNode> = {
     home: <HomeTab onFind={openFind} onClipboard={clipboard} painter={state?.painter ?? null} />,
     insert: <InsertTab />,
     draw: <DrawTab />,
-    design: <CommandTab menu="Design" exclude={HIDDEN_FROM_RIBBON} />,
+    design: <DesignTab exclude={HIDDEN_FROM_RIBBON} />,
     layout: <LayoutTab />,
-    references: <CommandTab menu="References" exclude={HIDDEN_FROM_RIBBON} />,
-    mailings: <CommandTab menu="Mailings" />,
+    references: <ReferencesTab exclude={HIDDEN_FROM_RIBBON} />,
+    mailings: <MailingsTab exclude={HIDDEN_FROM_RIBBON} />,
     review: <ReviewTab />,
     view: <ViewTab zoom={zoomActions} />,
   }
@@ -958,14 +1016,22 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
     ...contextTabs.map((context) => ({
       id: context.id,
       label: context.label ? t(context.label) : phrase(context.menu),
-      ribbon: (
+      ribbon: context.id === 'equation' ? <EquationTab /> : (
         <>
           {context.id === 'shapeFormat' && state?.shape ? <DrawingFormatGroup ids={state.shapes?.length ? state.shapes : [state.shape]} testId="doc-drawing" /> : null}
           {context.id === 'chartDesign' && state?.chart ? <ChartDesignGroups id={state.chart} testId="doc-chart" /> : null}
           {context.id === 'tableDesign' ? <TableDesignGroups /> : null}
           {context.id === 'tableLayout' ? <TableLayoutGroups /> : null}
           {context.id === 'pictureFormat' ? <PictureArrangeGroup /> : null}
-          <CommandTab menu={context.menu} extra={context.extra} exclude={context.id === 'tableDesign' ? TABLE_DESIGN_OWN : context.id === 'tableLayout' ? TABLE_LAYOUT_OWN : context.id === 'pictureFormat' ? PICTURE_OFF : undefined} />
+          {context.id === 'pictureFormat' ? <PictureAdjustGroup /> : null}
+          {context.id === 'pictureFormat' ? <PictureStylesGroup /> : null}
+          {context.id === 'pictureFormat' ? <PictureSizeGroup /> : null}
+          <CommandTab
+            menu={context.menu}
+            extra={context.extra}
+            omit={context.id === 'pictureFormat' ? ['Adjust'] : undefined}
+            exclude={context.id === 'tableDesign' ? TABLE_DESIGN_OWN : context.id === 'tableLayout' ? TABLE_LAYOUT_OWN : context.id === 'pictureFormat' ? PICTURE_OFF : context.id === 'shapeFormat' && state?.shape ? SHAPE_OWN : undefined}
+          />
         </>
       ),
     })),
@@ -1047,9 +1113,6 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   // Comments (KitCommon CM-C): the editor frame's panel and button over the engine's `comment.*`;
   // a new thread's place is the selection (`comment.anchor`), labelled with its page.
   const commentRevision = doc?.info.kdmState?.join(',') ?? state?.documentRevision
-  // A thread's suggested change (`comment.add`'s `suggest`), with Accept and Reject for a person the
-  // engine lets decide it (an editor; not a commenter or a reader); read by SuggestionsOf below.
-  const [suggestions, setSuggestions] = useState(NO_SUGGESTIONS)
   // The new thread being written: whether New Comment selected the word at the caret for it, and
   // whether it was sent. When its field goes, a sent comment leaves the caret after the comment's end
   // mark (the mark shows what it is on, and the next key neither types over the text nor widens the
@@ -1090,12 +1153,12 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       threadActions: (thread) => {
         const suggestion = suggestions.get(thread.id)
         if (!suggestion) return null
-        const { enabled, run } = decider.current
+        const { may, run } = decider.current
         return (
           <SuggestionActions
             suggestion={suggestion}
-            canAccept={enabled('comment.accept')}
-            canReject={enabled('comment.reject')}
+            canAccept={may('comment.accept')}
+            canReject={may('comment.reject')}
             onAccept={() => void run('comment.accept', { id: thread.id })}
             onReject={() => void run('comment.reject', { id: thread.id })}
             t={t}
@@ -1177,10 +1240,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
         saveCopy={{ extension: 'docx' }}
         exportOptions={exportOptions}
         commentOptions={commentOptions}
-        commandDialog={{ label: (key, command) => {
-          if (command.id === 'theme.fonts') return key === 'heading' ? phrase('Headings') : key === 'body' ? phrase('Body Text') : null
-          return DESIGN_FIELDS[command.id] === key ? phrase(command.title) : null
-        } }}
+        commandDialog={commandDialog}
         findOptions={findOptions}
         sidebar={<NavigationPane doc={doc} revision={change.revision} caret={state?.caret} onShow={showHeading} />}
         status={
@@ -1195,10 +1255,11 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       >
         <PaletteAction action={palette} />
         <ReadModeBar />
-        <CommentPlacesOf query={editor.query} revision={placesRevision} onPlaces={setPlaces} onComposing={composingEnded} onThreads={(count, selected, available) => {
+        <CommentPlacesOf query={editor.query} revision={placesRevision} onPlaces={setPlaces} onComposing={composingEnded} onThreads={(count, selected, available, own) => {
           setCommentsAvailable(available)
           setThreadCount(count)
           setSelectedThread(selected)
+          setOwnComment(own)
         }} />
         <SuggestionsOf query={editor.query} onSuggestions={setSuggestions} />
         <ToolCanvas

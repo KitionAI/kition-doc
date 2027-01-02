@@ -1,0 +1,34 @@
+format: 1
+id: regressions/issue-ribbon-buttons-ask
+feature: doc.editor.dialogs
+intent: >-
+  A ribbon button whose command needs something asks for it, in a menu, a window or a form with its fields and
+  choices named, and starts from what the document has: Vertical Alignment (the present one marked), Object,
+  Field, Insert Citation, Cross-reference, a mail merge's kind, list and fields, the equation's and the table's
+  tabs. They failed for a missing value, or did something nobody chose. Asking is no edit. One with nothing to
+  do where the caret is (Merge Cells with one cell selected, Bring Forward on a shape in line with the text) is
+  grey. A button for what nothing in the editor does is not offered; its command stays for agents.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: ribbon buttons that answered with a missing parameter (2027-01-01)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_list_asked_for_is_no_edit }
+  - cargo-test: { package: kition-doc-kit, filter: buttons_with_nothing_to_do_here_are_named }
+  - cargo-test: { package: kition-doc-kit, filter: a_shape_in_line_with_the_text_has_no_stack_to_move_in }
+  - exec:
+      cmd: [node, web/tests/hand/forms.mjs, chromium, alignment, field, cite, cross-reference, merge, equation, table, grey, not-offered]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 240
+since: "2027-01-01"

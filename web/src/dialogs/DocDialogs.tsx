@@ -1,24 +1,25 @@
 import { type MutableRefObject } from 'react'
-import { PICTURE_TYPES, base64, useHostPick, useKitEditor } from '@kition/base/editor'
+import { usePickPicture, type PickPicture } from '../pickPicture'
+import { CrossReference } from './CrossReference'
 import { FontDialog } from './FontDialog'
 import { LinkDialog } from './LinkDialog'
 import { ParagraphDialog } from './ParagraphDialog'
 import { PictureSize } from './PictureSize'
+import { Recipients } from './Recipients'
+import { Sources } from './Sources'
 import { TableProperties } from './TableProperties'
 import { WordCount } from './WordCount'
 import { useDocDialog } from './store'
 
 /**
  * The editor's open dialog (`store.ts`), started again from the document at each opening; and
- * `pick`, Insert › Pictures' file picker (the host's), for the engine's request of it.
+ * `pick`, the host's file picker for a picture, for the engine's request of it and Change Picture.
  */
-export function DocDialogs({ pick }: { pick: MutableRefObject<() => void> }) {
+export function DocDialogs({ pick }: { pick: MutableRefObject<PickPicture> }) {
   const { kind, count } = useDocDialog()
-  const { run } = useKitEditor()
-  const picker = useHostPick()
-  pick.current = () => {
-    if (!picker.can) return
-    void picker.pick('picture', PICTURE_TYPES).then((file) => (file ? run('image.insert', { data: base64(file.bytes) }) : null))
+  const picture = usePickPicture()
+  pick.current = (command) => {
+    if (picture.can) picture.pick(command)
   }
   switch (kind) {
     case 'font':
@@ -33,6 +34,14 @@ export function DocDialogs({ pick }: { pick: MutableRefObject<() => void> }) {
       return <TableProperties key={count} />
     case 'pictureSize':
       return <PictureSize key={count} />
+    case 'crossReference':
+      return <CrossReference key={count} />
+    case 'citation':
+      return <Sources key={count} cite />
+    case 'sources':
+      return <Sources key={count} cite={false} />
+    case 'recipients':
+      return <Recipients key={count} />
     default:
       return null
   }

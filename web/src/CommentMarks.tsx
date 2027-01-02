@@ -34,8 +34,8 @@ export function CommentPlacesOf({ query, revision, onPlaces, onThreads, onCompos
   /** Changes when a thread's place may have: the content or the pages changed (not the caret). */
   revision: string | number | undefined
   onPlaces: (places: CommentPlaces) => void
-  /** How many threads the document has, and the one selected in the comments panel. */
-  onThreads: (count: number, selected: string | null, available: boolean) => void
+  /** How many threads the document has, and the one selected in the comments panel (`own`: with a first comment this person may write anew, as the panel has it). */
+  onThreads: (count: number, selected: string | null, available: boolean, own: boolean) => void
   /** A new thread's field opened (true) or went (sent or dropped: false). */
   onComposing: (composing: boolean) => void
 }) {
@@ -65,9 +65,12 @@ export function CommentPlacesOf({ query, revision, onPlaces, onThreads, onCompos
   const count = comments?.threads.length ?? 0
   const selected = comments?.selected ?? null
   const available = comments?.available === true
+  const thread = comments?.threads.find(({ id }) => id === selected)
+  const first = thread?.comments[0]
+  const own = thread !== undefined && first !== undefined && comments?.panelProps.canEdit?.(first, thread) === true
   const latestThreads = useRef(onThreads)
   latestThreads.current = onThreads
-  useEffect(() => latestThreads.current(count, selected, available), [count, selected, available])
+  useEffect(() => latestThreads.current(count, selected, available, own), [count, selected, available, own])
 
   const open = useMemo(
     () => (comments?.threads ?? []).filter((thread) => !thread.resolved && (thread.anchor.ids?.length ?? 0) > 0).map((thread) => ({ id: thread.id, anchor: thread.anchor as KitCommentAnchor, resolved: false, count: thread.comments.length })),

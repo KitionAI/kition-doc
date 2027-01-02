@@ -4,49 +4,47 @@ import {
   CommandItem,
   ChartInsertMenu,
   DrawingInsertGroup,
+  MenuItem,
   MenuSeparator,
-  PICTURE_TYPES,
   RibbonButton,
   RibbonGroup,
   RibbonMenu,
   RibbonStack,
   TableSizePicker,
-  base64,
-  hostKeepsAssets,
-  putAsset,
-  toast,
-  useHostPick,
+  useEngineQuery,
   useKitEditor,
 } from '@kition/base/editor'
-import { PicturesUnavailable, keepPicture } from '../assets'
+import { PictureButton } from './PictureButton'
 import { Gallery } from '@kition/tessera/ui'
+
+type PartName = { name: string; gallery?: string; category?: string }
+
+/**
+ * Quick Parts' menu: the parts saved with the document, each put in at the caret (of several with one name, which of
+ * them is meant goes with it), and keeping the selection as one. Asked for when the menu opens.
+ */
+function SavedParts() {
+  const { ask, t } = useKitEditor()
+  const saved = useEngineQuery<{ parts?: string[]; sharedNames?: PartName[] }>('quickPart.insert')
+  const selected = useEngineQuery<{ text?: string }>('file.selection')?.text
+  const shared = saved?.sharedNames ?? []
+  const parts: PartName[] = [...(saved?.parts ?? []).filter((name) => !shared.some((part) => part.name === name)).map((name) => ({ name })), ...shared]
+  return (
+    <>
+      {parts.map(({ name, ...place }) => (
+        <CommandItem key={JSON.stringify([name, place])} command="quickPart.insert" params={{ insert: name, ...place }} label={place.category ? `${name} (${place.category})` : name} />
+      ))}
+      {parts.length ? <MenuSeparator /> : null}
+      <MenuItem label={t('savePart')} disabled={!selected} onSelect={() => ask('quickPart.insert')} testId="doc-save-part" />
+    </>
+  )
+}
 
 const SYMBOLS = ['©', '®', '™', '§', '¶', '€', '£', '¥', '°', '±', '≠', '≤', '≥', '÷', '×', '∞', 'µ', 'α', 'β', 'π', 'Ω', '∑', '√', '→', '←', '✓', '★', '♥', '—', '…']
 
 
 export function InsertTab() {
-  const { run, enabled, ask, phrase: p, t, testId, host } = useKitEditor()
-  const picker = useHostPick()
-
-  // A picture is kept in the host's asset store first (the document names it by its hash); a host
-  // that keeps no assets takes no picture (assets.ts).
-  const insertPicture = async () => {
-    if (!hostKeepsAssets(host)) {
-      toast('error', t('picturesUnavailable'))
-      return
-    }
-    const file = await picker.pick('picture', PICTURE_TYPES)
-    if (!file) return
-    try {
-      const store = { keeps: () => hostKeepsAssets(host), put: (bytes: Uint8Array, mime: string, name?: string) => putAsset(host, bytes, mime, name), get: async () => null }
-      await keepPicture(store, new Uint8Array(file.bytes), t('picturesUnavailable'), file.name)
-    } catch (error) {
-      toast('error', error instanceof PicturesUnavailable ? error.message : t('pictureFailed'))
-      return
-    }
-    await run('image.insert', { data: base64(file.bytes) })
-  }
-
+  const { run, enabled, ask, phrase: p, t, testId } = useKitEditor()
   return (
     <>
       <RibbonGroup label={p('Pages')} icon={FileText}>
@@ -69,7 +67,7 @@ export function InsertTab() {
       </RibbonGroup>
 
       <RibbonGroup label={p('Illustrations')} icon={Image}>
-        <RibbonButton icon={Image} label={p('Pictures')} size="large" disabled={!picker.can || !enabled('image.insert')} onClick={() => void insertPicture()} data-testid={`${testId}-picture`} />
+        <PictureButton command="image.insert" label={p('Pictures')} size="large" />
         <ChartInsertMenu testId="doc-chart" size="large" />
       </RibbonGroup>
 
@@ -114,9 +112,10 @@ export function InsertTab() {
 
       <RibbonGroup label={p('Text')} icon={Type}>
         <RibbonStack>
-          <RibbonMenu icon={Puzzle} label={p('Quick Parts')}>
+          <RibbonMenu icon={Puzzle} label={p('Quick Parts')} testId="doc-quick-parts">
+            <SavedParts />
+            <MenuSeparator />
             <CommandItem command="field.insert" label={p('Field…')} />
-            <CommandItem command="autoText.insert" label={p('AutoText')} />
             <CommandItem command="field.insertDocProperty" label={p('Document Property')} />
           </RibbonMenu>
           <CommandButton command="artText.insert" icon={Type} label={p('Art text')} />

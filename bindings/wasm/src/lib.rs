@@ -27,6 +27,7 @@ mod describe;
 mod equation_tool;
 mod family;
 pub mod files;
+mod idle;
 mod left_out;
 mod live;
 mod margin_guides;
@@ -1162,6 +1163,8 @@ impl KitDocument for DocDocument {
             // What Cmd+A selects first: the table the caret is in, else everything.
             "selectsTable": selects_table,
             "pasted": pasted,
+            // The commands that could only answer that there is nothing for them here: grey for a person.
+            "idle": idle::commands(&session, &shapes),
             "canUndo": session.can_undo(),
             "canRedo": session.can_redo(),
         }))

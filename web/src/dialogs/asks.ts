@@ -1,5 +1,6 @@
 import type { WordLacks } from '../leftOut'
 import { openDialog, type DocDialogKind } from './store'
+import { FORMS } from './forms'
 
 /**
  * What opens when the person asks for a dialog. Two ways in, one table each:
@@ -30,6 +31,8 @@ export type AskContext = {
   pasteSpecial: () => void
   /** Insert › Pictures: the host's file picker. */
   picture: () => void
+  /** Picture Format › Change Picture: the same picker, for the selected picture. */
+  changePicture: () => void
   /** The status bar's zoom menu (Fit, Fit Width, Actual Size, 200%, 100%, 75%). */
   zoom: () => void
   /** A notice: what the host does instead (opening, saving under another name). */
@@ -127,12 +130,20 @@ export const OWN_WINDOWS: Record<string, { open: (context: AskContext) => void; 
     fills: ['style', 'width', 'align', 'indent', 'borders', 'cellInsets', 'cellSpacing', 'fixed', 'headerRow', 'totalRow', 'bandedRows', 'bandedColumns', 'firstColumn', 'lastColumn', 'fill', 'caption', 'float', 'row', 'cell', 'columnWidth'],
   },
   'table.cellInsets': { open: (c) => c.dialog('tableProperties'), fills: ['top', 'left', 'bottom', 'right'] },
+  'table.columnWidth': { open: (c) => c.dialog('tableProperties'), fills: ['width', 'by'] },
+  'table.rowHeight': { open: (c) => c.dialog('tableProperties'), fills: ['height'] },
   'image.size': { open: (c) => c.dialog('pictureSize'), fills: ['width', 'height', 'scale'] },
+  'image.change': { open: (c) => c.changePicture(), fills: ['path', 'data'] },
   // Picture Format's and Layout's Wrap Text: the panel beside the picture.
   'arrange.wrap': { open: (c) => c.layoutOptions(), fills: ['wrap'] },
   // Advanced Find: the editor frame's find bar (Find and Replace open it themselves).
   'edit.advancedFind': { open: (c) => c.find(false), fills: ['text', 'highlight'] },
   'view.zoom': { open: (c) => c.zoom(), fills: ['zoom', 'fit'] },
+  'crossReference.insert': { open: (c) => c.dialog('crossReference'), fills: ['target'] },
+  'citation.insert': { open: (c) => c.dialog('citation'), fills: ['tag', 'source'] },
+  'citation.sources': { open: (c) => c.dialog('sources'), fills: ['add', 'remove'] },
+  'mailMerge.recipients': { open: (c) => c.dialog('recipients'), fills: ['csv', 'path', 'rows'] },
+  'mailMerge.editRecipients': { open: (c) => c.dialog('recipients'), fills: ['csv', 'path', 'rows'] },
 }
 
 /**
@@ -145,14 +156,25 @@ export const NOTICES: Record<string, string> = {
   'tableOfFigures.update': 'done.generatedUpdate',
   'index.update': 'done.generatedUpdate',
   'field.updateAll': 'done.fieldsUpdate',
-  'theme.setDefault': 'done.themeDefault',
+  'mailMerge.envelopes': 'done.madeOver',
+  'mailMerge.labels': 'done.madeOver',
+  'mailMerge.finish': 'done.madeOver',
 }
 
 /**
  * The commands that, run with no values, change nothing a person sees, so the ribbon's button
- * asks for them first (the command's parameters dialog), as its menu would.
+ * asks for them first, as its menu would: those with a form of their own (`first` in forms.ts), and these with the
+ * command's parameters dialog.
  */
-export const PARAMS_FIRST = new Set(['image.crop', 'image.corrections', 'image.effects', 'change.options', 'table.look', 'table.sort', 'table.setStyle', 'page.color', 'theme.effects', 'footnote.options', 'citation.sources', 'citation.style', 'spelling.language', 'file.restrictEditing', 'crossReference.insert', 'toc.addText'])
+export const PARAMS_FIRST = new Set([...Object.entries(FORMS).flatMap(([id, form]) => (form.first ? [id] : [])), 'image.crop'])
+
+/**
+ * The commands no person is offered, in the ribbon, the command search or a menu: what they say they do, nothing in the
+ * editor does (another set of effects, the settings new documents start with, the merge fields marked on the page, a pen
+ * that draws borders or a table, an eraser of a cell's border: they work at a place on a page an agent's call names), or there is no window to choose it in (the formatting of a table style's parts). They stay
+ * commands, for agents.
+ */
+export const NOT_OFFERED: ReadonlySet<string> = new Set(['theme.effects', 'theme.setDefault', 'mailMerge.highlightFields', 'table.borderPainter', 'table.draw', 'table.eraser', 'table.newStyle', 'table.setStyle'])
 
 /** Whether `params` names none of `fills` (an empty run: the window opens). */
 export function unfilled(params: Record<string, unknown> | undefined, fills: string[]) {
