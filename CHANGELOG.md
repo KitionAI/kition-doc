@@ -78,6 +78,8 @@
   picture's own description, its angle and flips. What is not known, or differs in the selection, is shown as such and
   stays as it is unless it is chosen. The forms of a watermark, tracked changes, notes, pictures, objects and Paste
   Special have all the choices there are, in the editor's language.
+- Accept and Reject of a suggestion, on the Review tab, decide the one the caret is in, and not only the one selected
+  in the comments panel.
 
 ## 0.2.2027010117
 

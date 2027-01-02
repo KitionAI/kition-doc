@@ -192,6 +192,23 @@ const list = [
     assert(await e.until(async () => /2021[^]*2019/.test(await shown(e, 0)), 30), `the citation in the text follows (${await shown(e, 0)})`)
     assert.deepEqual(await titles(), ['Northern Rivers', 'Southern Rivers'], 'in its place')
   }],
+  ['suggestion', async (e) => {
+    await start(e, (run) => run('text.insert', { text: 'One two three' }))
+    for (const [id, want] of [['comment.reject', 'One two three'], ['comment.accept', 'One 2 three']]) {
+      await e.setup('select.range', { anchor: at([0], 4), focus: at([0], 7) })
+      await e.setup('comment.add', { body: 'Shorter', suggest: { text: '2' } })
+      await tab(e, 'review')
+      await e.setup('caret.docEnd')
+      const button = await e.ribbon(`doc-cmd-${id}`)
+      assert(await e.until(async () => await button.isDisabled(), 30), `${id} has nothing to decide at the end of the text`)
+      await e.setup('caret.set', { pos: at([0], 6) })
+      assert(await e.until(async () => await button.isEnabled(), 30), `${id} decides the suggestion the caret is in`)
+      await button.click()
+      assert(await e.until(async () => await button.isDisabled(), 30), 'it is decided')
+      await e.setup('change.acceptAll')
+      assert(await e.until(async () => (await e.paragraphs())[0].replace(/\uFFFC/g, '') === want, 30), `${id} leaves “${await e.paragraphs()}”`)
+    }
+  }],
   ['comment-words', async (e) => {
     await start(e)
     await e.setup('select.range', { anchor: at([0], 0), focus: at([0], 5) })

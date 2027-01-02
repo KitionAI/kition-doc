@@ -9,8 +9,10 @@ import { Labelled } from './Labelled'
  */
 export const REVIEW_OWN = {
   comments: ['comment.next', 'comment.previous', 'comment.delete', 'comment.resolve'],
-  // On one thread, the selected one: an answer to it, the words of one's own comment, its suggestion.
-  thread: ['comment.reply', 'comment.edit', 'comment.accept', 'comment.reject'],
+  // On one thread, the selected one: an answer to it, the words of one's own comment.
+  thread: ['comment.reply', 'comment.edit'],
+  // The suggestion of the selected thread, else of the one the caret is in.
+  suggestion: ['comment.accept', 'comment.reject'],
   changes: ['change.accept', 'change.reject', 'change.acceptAll', 'change.rejectAll', 'change.next', 'change.previous', 'change.markup', 'change.showMarkup'],
 }
 

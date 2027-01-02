@@ -799,18 +799,20 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       stale = true
     }
   }, [tab, doc, change.revision, ownEditor.query])
-  const suggested = selectedThread != null && suggestions.get(selectedThread)?.outcome === undefined && suggestions.has(selectedThread)
+  // The suggestion Accept and Reject decide: the selected thread's, else the one the caret is in.
+  const open = selectedThread != null && suggestions.has(selectedThread) && suggestions.get(selectedThread)?.outcome === undefined
+  const suggested = open ? selectedThread : (state?.now?.suggestion ?? null)
   greyed.current = (id) => {
     if (state?.idle.includes(id)) return true
     if (REVIEW_OWN.comments.includes(id)) return threadCount === 0
     if (REVIEW_OWN.changes.includes(id)) return revisions === 0
-    if (REVIEW_OWN.thread.includes(id)) return selectedThread == null || (id === 'comment.edit' && !ownComment) || (id !== 'comment.edit' && id !== 'comment.reply' && !suggested)
+    if (REVIEW_OWN.suggestion.includes(id)) return suggested == null
+    if (REVIEW_OWN.thread.includes(id)) return selectedThread == null || (id === 'comment.edit' && !ownComment)
     if (id === 'image.change') return !host.init.capabilities.includes('pick-file')
     return FILE_COMMANDS.has(id) && host.kitFiles?.canPick !== true
   }
   special.current = (id, params, options) => {
-    // A suggestion's Accept and Reject are on the selected thread.
-    if ((id === 'comment.accept' || id === 'comment.reject') && selectedThread && unfilled(params, [])) return ownEditor.run(id, { id: selectedThread }, options)
+    if (REVIEW_OWN.suggestion.includes(id) && suggested && unfilled(params, [])) return ownEditor.run(id, { id: suggested }, options)
     const extension = COPY_ROWS.get(id)
     if (extension) return doc ? writeCopy(extension) : Promise.resolve(null)
     // The list buttons are switches: the list every selected paragraph is in already comes off. The
