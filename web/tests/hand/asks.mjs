@@ -5,8 +5,8 @@
 // year stay two; Labels are made for each recipient; a list is read from a file whatever its letters are written in; a
 // suggestion is decided with the caret in it; an edited comment keeps whom it mentions; any field code can be written; a
 // saved part can be deleted; Change Picture puts the file's picture in the place of the other; Corrections with nothing
-// filled in leaves the picture, and Position takes two numbers alone. The bibliography another program made follows a
-// changed source, and the index it made from more than Kition writes stays, which a notice says.
+// filled in leaves the picture, and Position takes two numbers alone. The lists another program made, a bibliography and
+// an index, stay as they are when a source changes and on an update, and words typed after them too; a notice says so.
 // Cases: regressions/issue-forms-show-what-is-so, issue-cross-reference-target, issue-sources-replaced,
 // issue-labels-for-recipients, issue-recipients-file-encoding, issue-edit-comment-mentions,
 // issue-suggestion-at-the-caret, issue-codes-and-parts-by-hand, issue-change-picture-by-hand,
@@ -253,28 +253,35 @@ const list = [
     await e.page.keyboard.press('Escape')
     await e.openFile('theirs.docx', theirs())
     const text = async () => (await Promise.all((await e.paragraphs()).map((_, index) => shown(e, index)))).join('\n')
-    const before = await text()
-    assert(/Rivera, A\. \(2019\)\. Harbors\./.test(before) && before.includes('Tides, 8'), `setup: the lists are there (${before})`)
+    let now = await text()
+    assert(/Rivera, A\. \(2019\)\. Harbors\./.test(now) && now.includes('Tides, 8'), `setup: the lists are there (${now})`)
     const was = await revision(e)
-    const source = async (title) => {
+    const source = async (change) => {
       await asks(e, 'references', 'citation.sources')
       await e.kit.getByTestId('doc-sources-source').selectOption({ index: 1 })
-      if (title) await e.kit.getByTestId('doc-sources-title').fill(title)
+      for (const [name, value] of Object.entries(change)) await e.kit.getByTestId(`doc-sources-${name}`).fill(value)
       await ok(e)
       await e.wait(300)
     }
-    await source()
-    assert.deepEqual([await text(), await revision(e)], [before, was], 'OK on a source as it is changes nothing')
-    await source('Harbors and Ports')
-    assert(await e.until(async () => (await text()).includes('Rivera, A. (2019). Harbors and Ports.'), 30), `the bibliography follows (${await text()})`)
-    const now = await text()
-    for (const word of ['Shared Spaces', 'Harbors', 'Tides, 8']) assert.equal(now.split(word).length, 2, `${word} is there once: ${now}`)
-    // The index has an entry below another one: it stays, and the notice says so.
+    const told = async (what, notice) => assert(await e.until(async () => (await notices(e)).some((text) => notice.test(text)), 50), `${what}: the person is told (${JSON.stringify(await notices(e))})`)
+    await source({})
+    assert.deepEqual([await text(), await revision(e)], [now, was], 'OK on a source as it is changes nothing')
+    await source({ title: 'Harbors and Ports', year: '2020' })
+    now = now.replace('(Rivera, 2019)', '(Rivera, 2020)')
+    assert(await e.until(async () => (await text()) === now, 30), `its citation follows, and no list (${await text()})`)
+    await told('a changed source', /Not updated: the bibliography\./)
+    // The empty line after the bibliography, where its field ended, is the person's.
+    const line = await e.textPoint(4)
+    await e.page.mouse.click(line.x, line.y)
+    await e.page.keyboard.type('Written after the list.')
+    now = now.replace('Books.\n\n', 'Books.\nWritten after the list.\n')
+    assert(await e.until(async () => (await text()) === now, 30), `setup: words after the list (${await text()})`)
+    await source({ title: 'Harbors Once More' })
     await tab(e, 'references')
     await press(e, 'doc-cmd-index.update')
-    assert(await e.until(async () => (await notices(e)).some((notice) => /Not updated: the index\./.test(notice)), 50), `the person is told (${JSON.stringify(await notices(e))})`)
-    assert(!(await notices(e)).some((notice) => notice.includes('up to date')), 'and not that it is up to date')
-    assert.equal(await text(), now)
+    await told('an update', /Not updated: the bibliography and the index\./)
+    assert(!(await notices(e)).some((notice) => notice.includes('up to date')), 'and not that they are up to date')
+    assert.equal(await text(), now, 'the lists and the words after them stay')
   }],
   ['labels', async (e) => {
     await start(e)

@@ -44,7 +44,7 @@ pub fn is_ref_instr(instr: &str) -> bool {
     instr.split_whitespace().next().is_some_and(|word| ["REF", "PAGEREF", "NOTEREF"].iter().any(|key| word.eq_ignore_ascii_case(key)))
 }
 
-/// A list that a field makes from the document: its saved result is the entries, paragraphs of their own.
+/// A list that a field makes from the document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListField {
     /// The sources cited (`BIBLIOGRAPHY`).
@@ -58,6 +58,11 @@ pub enum ListField {
 }
 
 impl ListField {
+    /// The character style of the field of a list Kition wrote, which shows nothing itself: its entries are the
+    /// paragraphs after it. It is what tells such a field from that of another program's list, whose entries
+    /// are its result.
+    pub const OWN: &str = "ListField";
+
     /// The list `instr` makes; `None` for any other field, a table of contents too.
     pub fn of(instr: &str) -> Option<Self> {
         let mut words = instr.split_whitespace();

@@ -740,6 +740,28 @@ fn figure_index_and_authority_tables_survive_save_and_reopen() {
     assert_survives_save_and_reopen(&mut doc);
 }
 
+/// A list stays Kition's own in either file, also one with no entries yet: an update writes them, and the
+/// words right under it stay.
+#[test]
+fn an_empty_list_is_filled_after_save_and_reopen() {
+    for name in ["Offices.docx", "Offices.kdoc"] {
+        let mut doc = new_document();
+        write_paragraphs(&mut doc, &["Teams share offices", "Figures:", "Closing"]);
+        caret_at_end(&mut doc, 1);
+        exec(&mut doc, "tableOfFigures.insert", json!({ "label": "Figure" }));
+        let end = last_block(&mut doc);
+        assert_eq!(texts(&mut doc)[end], "Closing");
+        let mut again = DocDocument::open(name, &doc.save(Some(name)).unwrap()).unwrap();
+        caret_at_end(&mut again, 0);
+        exec(&mut again, "caption.insert", json!({ "label": "Figure", "text": "Floor plan" }));
+        let answer = exec(&mut again, "tableOfFigures.update", json!({}));
+        assert_eq!(answer.get("left"), None, "{name}: {answer}");
+        let listed = texts(&mut again);
+        assert_eq!(listed.iter().filter(|text| *text == "Figure 1: Floor plan\t1").count(), 1, "{name}: {listed:?}");
+        assert_eq!(listed.last().unwrap(), "Closing");
+    }
+}
+
 /// `file.encrypt`'s password is the file's: saved with nothing else changed, the document opens
 /// only with it; another password takes its place; and with none again the file opens as before,
 /// though it was opened with its KDM state and those bytes were kept to be written again.

@@ -502,7 +502,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### Insert > Text > Quick Parts
 
-- `field.insert` (writes): Inserts a field code (PAGE, DATE, REF…) at the caret with an optional result text.
+- `field.insert` (writes): Inserts a field code (PAGE, DATE, REF…) at the caret with an optional result text. The entries of a list (BIBLIOGRAPHY, INDEX, TOA, TOC with `\c`) are written after its paragraph.
   - `code` string, the field code
   - `result` string
 - `field.insertDocProperty` (writes): Inserts a document property (`title`, `author`, `subject`…) as a field at the caret.
@@ -836,8 +836,8 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `toc.insert` (writes): Inserts a table of contents at the caret built from headings down to a level, with a title.
   - `levels` integer, heading levels to include, 1 to 9 (default 3)
   - `title` string
-- `toc.update` (writes): Rebuilds the table of contents from the current headings and page numbers. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do. No parameters.
-- `toc.remove` (writes): Removes the table of contents; one another program made whose end is not known stays, and `left` and `note` say so. No parameters.
+- `toc.update` (writes): Rebuilds the table of contents from the current headings and page numbers. No parameters.
+- `toc.remove` (writes): Removes the table of contents. No parameters.
 - `toc.addText` (writes): Sets the table-of-contents level of the paragraphs at the selection (0 keeps them out).
   - `level` integer, 0 (left out) or 1 to 9
 
@@ -857,13 +857,13 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `caption.insert` (writes): Inserts a numbered caption (Figure, Table, Equation) with text at the caret or below the selected object.
   - `label` string, the caption's label, written before its number: Figure, Table, Equation…; default Figure
   - `text` string
-- `tableOfFigures.insert` (writes): Inserts a table of figures (or tables, or equations) built from captions at the caret.
+- `tableOfFigures.insert` (writes): Inserts a table of figures (or tables, or equations) built from captions at the caret. One another program made stays beside it, and `left` and `note` say so.
   - `label` string, the captions' label: Figure, Table, Equation…; default Figure
-- `tableOfFigures.update` (writes): Rebuilds the table of figures from the current captions, and the other lists made from fields. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do. No parameters.
+- `tableOfFigures.update` (writes): Rebuilds the table of figures from the current captions, and the other lists Kition made from fields. A list another program made stays as it is: `left` names it, and `note` says what to do. No parameters.
 
 ### References
 
-- `field.updateAll` (writes): Updates the fields in the selection (or the whole document): page numbers, dates, cross-references, citations, tables of contents, lists. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do. No parameters.
+- `field.updateAll` (writes): Updates the fields in the selection (or the whole document): page numbers, dates, cross-references, citations, tables of contents, and the lists Kition made. A list another program made stays as it is: `left` names it, and `note` says what to do. No parameters.
 
 ### Mailings > Start Mail Merge
 
@@ -916,30 +916,30 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### References > Citations & Bibliography
 
-- `citation.sources` (writes): Adds a bibliography source, changes the one that has its `tag` (its citations and the bibliography follow, no other list) or removes one, and answers the source list. What another program made and Kition cannot write whole stays: `left` and `note` on the changed source say so.
+- `citation.sources` (writes): Adds a bibliography source, changes the one that has its `tag` (its citations and the bibliography follow, no other list) or removes one, and answers the source list. A bibliography another program made stays as it is: `left` and `note` on the changed source say so.
   - `add` object, a bibliography source
   - `remove` string, tag of the source to remove
 - `citation.insert` (writes): Inserts a citation of a source (by tag, adding the source when given) at the caret, with pages; after the selected text, which stays.
   - `pages` string
   - `source` object, a bibliography source
   - `tag` string
-- `citation.style` (writes): Sets the citation and bibliography style: `apa`, `mla`, `chicago` or `ieee`. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do.
+- `citation.style` (writes): Sets the citation and bibliography style: `apa`, `mla`, `chicago` or `ieee`. A bibliography another program made stays as it is: `left` names it, and `note` says what to do.
   - `style` string, one of `apa` | `mla` | `chicago` | `ieee`
-- `bibliography.insert` (writes): Inserts a bibliography of the cited sources at the caret with a title.
+- `bibliography.insert` (writes): Inserts a bibliography of the cited sources at the caret with a title. One another program made stays beside it, and `left` and `note` say so.
   - `title` string
 
 ### References > Index
 
 - `index.markEntry` (writes): Marks the selection (or a given entry text) as an index entry.
   - `entry` string
-- `index.insert` (writes): Inserts an index of the marked entries at the caret. No parameters.
-- `index.update` (writes): Rebuilds the index from the marked entries, and the other lists made from fields. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do. No parameters.
+- `index.insert` (writes): Inserts an index of the marked entries at the caret. One another program made stays beside it, and `left` and `note` say so. No parameters.
+- `index.update` (writes): Rebuilds the index from the marked entries, and the other lists Kition made from fields. A list another program made stays as it is: `left` names it, and `note` says what to do. No parameters.
 
 ### References > Table of Authorities
 
 - `tableOfAuthorities.markCitation` (writes): Marks the selection (or a given text) as a citation for the table of authorities.
   - `entry` string
-- `tableOfAuthorities.insert` (writes): Inserts a table of authorities from the marked citations at the caret. No parameters.
+- `tableOfAuthorities.insert` (writes): Inserts a table of authorities from the marked citations at the caret. One another program made stays beside it, and `left` and `note` say so. No parameters.
 
 ### References > Research
 

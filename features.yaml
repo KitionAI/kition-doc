@@ -1138,7 +1138,7 @@ features:
     priority: P2
     status: partial
     commands: [citation.sources, citation.insert, citation.style, bibliography.insert, tableOfFigures.insert, tableOfFigures.update, index.markEntry, index.insert, index.update, tableOfAuthorities.markCitation, tableOfAuthorities.insert, research.open]
-    paths: [crates/engine/engine/src/cmd/citations.rs, crates/engine/engine/src/cmd/citations/lists.rs, crates/formats/docx/src/read/story.rs, web/src/leftAsMade.ts]
+    paths: [crates/engine/engine/src/cmd/citations.rs, crates/engine/engine/src/cmd/citations/lists.rs, crates/engine/doc/src/fields.rs, crates/formats/docx/src/read/story.rs, web/src/leftAsMade.ts]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
     cases: [doc.references.citations-index/save-reopen, regressions/issue-citations-of-other-programs, regressions/issue-citation-sources-in-docx, regressions/issue-citation-style-in-docx, regressions/issue-keep-citation-style, regressions/issue-sources-replaced, regressions/issue-lists-of-other-programs]

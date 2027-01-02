@@ -1,11 +1,11 @@
 //! References tab: table of contents, footnotes/endnotes, captions; field updates.
 
-use kition_doc_doc::para::{InlineObject, NoteKind, OBJ};
+use kition_doc_doc::para::{InlineObject, NoteKind};
 use kition_doc_doc::props::{CharProps, NumRef, TabAlign, TabLeader, TabStop};
 use kition_doc_doc::{Block, ListField, Paragraph, PartKind, Path, Pos, StoryRef, para_block};
 use serde_json::{Value, json};
 
-use super::citations::{CONTENTS, Left, shows, told};
+use super::citations::{Left, told};
 use super::{delete_selection, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
@@ -14,14 +14,11 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("toc.insert", "Table of Contents", "References › Table of Contents", insert_toc)
             .params(r#"{"levels"?: 1-9, "title"?: string}"#),
         CommandSpec::new("toc.update", "Update Table", "References › Table of Contents", |s, _| {
-            let left = update_toc(s)?;
-            Ok(told(sel_result(s)?, &left))
+            update_toc(s)?;
+            sel_result(s)
         }),
         CommandSpec::new("toc.remove", "Remove Table of Contents", "References › Table of Contents", |s, _| {
             if let Some((start, end)) = toc_range(s) {
-                if toc_is_loose(s, (start, end)) {
-                    return Ok(told(sel_result(s)?, &vec![CONTENTS]));
-                }
                 for i in (start..=end).rev() {
                     s.doc.remove_block(StoryRef::Body, &Path::top(i))?;
                 }
@@ -150,15 +147,6 @@ fn toc_range(s: &Session) -> Option<(usize, usize)> {
     Some((start, end))
 }
 
-/// Whether nobody can tell which paragraphs are the entries of the table of contents at `start..=end`:
-/// the first is there, after the field in its paragraph, and has no style of such an entry.
-fn toc_is_loose(s: &Session, (start, end): (usize, usize)) -> bool {
-    let Some(p) = s.doc.body.get(start).and_then(|b| b.as_para()).filter(|_| start == end) else { return false };
-    let known = p.props.style.as_deref().is_some_and(|id| s.doc.styles.is_toc_heading(id) || s.doc.styles.is_toc_entry(id));
-    let field = p.object_offsets().into_iter().zip(&p.objects).find(|(_, o)| is_toc(o));
-    !known && field.is_some_and(|(off, _)| shows(p, off + OBJ.len_utf8()..p.len()))
-}
-
 fn toc_levels(s: &Session, start: usize) -> u8 {
     s.doc
         .body
@@ -180,8 +168,8 @@ fn toc_levels(s: &Session, start: usize) -> u8 {
 
 fn insert_toc(s: &mut Session, v: &Value) -> CmdResult {
     if toc_range(s).is_some() {
-        let left = update_toc(s)?;
-        return Ok(told(sel_result(s)?, &left));
+        update_toc(s)?;
+        return sel_result(s);
     }
     let levels = p::u64(v, "levels").unwrap_or(3).clamp(1, 9) as u8;
     let title = p::str(v, "title").unwrap_or("Contents").to_string();
@@ -211,19 +199,10 @@ fn insert_toc(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 /// Regenerate the TOC entries with page numbers (two layout passes: entries change pagination).
-/// Answers the table when it stays as it is ([`toc_is_loose`]).
-pub fn update_toc(s: &mut Session) -> Result<Left, CmdError> {
-    let Some((start, end)) = toc_range(s) else { return Ok(Left::new()) };
-    if toc_is_loose(s, (start, end)) {
-        return Ok(vec![CONTENTS]);
-    }
+pub fn update_toc(s: &mut Session) -> Result<(), CmdError> {
+    let Some((start, end)) = toc_range(s) else { return Ok(()) };
     let levels = toc_levels(s, start);
-    // Another program's field begins in the first entry where the table has no heading: that one is
-    // written anew too, with the field in it.
-    let first = s.doc.body.get(start).and_then(|b| b.as_para()).filter(|p| p.props.style.as_deref().is_some_and(|id| s.doc.styles.is_toc_entry(id)));
-    let field = first.and_then(|p| p.objects.iter().find(|o| is_toc(o)).cloned());
-    let top = if field.is_some() { start } else { start + 1 };
-    for i in (top..=end).rev() {
+    for i in (start + 1..=end).rev() {
         s.doc.remove_block(StoryRef::Body, &Path::top(i))?;
     }
     let width = super::page::sect(s).text_width();
@@ -240,12 +219,12 @@ pub fn update_toc(s: &mut Session) -> Result<Left, CmdError> {
         if pass == 1 {
             // Replace the page numbers now that the entries exist.
             for _ in 0..entries.len() {
-                s.doc.remove_block(StoryRef::Body, &Path::top(top))?;
+                s.doc.remove_block(StoryRef::Body, &Path::top(start + 1))?;
             }
         }
         let shift = if pass == 0 { 0 } else { entries.len() };
         for (k, h) in entries.iter().enumerate() {
-            let target = Path::top(h.path.last() + if h.path.last() >= top { shift } else { 0 });
+            let target = Path::top(h.path.last() + if h.path.last() > start { shift } else { 0 });
             let off = leads.get(k).copied().unwrap_or(0);
             let page = l.caret(&Pos { story: StoryRef::Body, path: target, off }).and_then(|c| l.pages.get(c.page)).map(|pg| pg.number).unwrap_or(1);
             let style = s.doc.styles.toc_entry_id(h.level + 1);
@@ -263,23 +242,11 @@ pub fn update_toc(s: &mut Session) -> Result<Left, CmdError> {
             };
             let mut para = Paragraph::with_text(&line, CharProps::default()).styled(&style);
             para.props.tabs = Some(tabs);
-            if k == 0
-                && let Some(field) = &field
-            {
-                para.insert_object(0, field.clone(), &CharProps::default())?;
-            }
-            s.doc.insert_block(StoryRef::Body, &Path::top(top + k), Block::Para(para))?;
+            s.doc.insert_block(StoryRef::Body, &Path::top(start + 1 + k), Block::Para(para))?;
         }
     }
-    if entries.is_empty()
-        && let Some(field) = field
-    {
-        let mut para = Paragraph::new().styled(&s.doc.styles.toc_entry_id(1));
-        para.insert_object(0, field, &CharProps::default())?;
-        s.doc.insert_block(StoryRef::Body, &Path::top(top), Block::Para(para))?;
-    }
     s.touch();
-    Ok(Left::new())
+    Ok(())
 }
 
 fn note(s: &mut Session, v: &Value, kind: NoteKind) -> CmdResult {
@@ -376,21 +343,26 @@ fn caption(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 /// Update fields in the body: dates, SEQ numbering, cross-references, citations, the lists made from
-/// fields, TOC.
+/// fields, TOC. Answers what stays as another program made it.
 pub fn update_fields(s: &mut Session) -> Result<Left, CmdError> {
     update_results(s)?;
-    let mut left = super::citations::update_citations(s)?;
-    left.extend(update_toc(s)?);
+    let left = super::citations::update_citations(s)?;
+    update_toc(s)?;
     Ok(left)
 }
 
-/// The same for `code`, a field just put in the text, and those that count with it. The citations and the
+/// The same for `code`, a field just put in the text at `at`, and those that count with it. Citations and
 /// lists follow only where it is one: what a person wrote in an index stays until an update is asked for.
-pub fn field_added(s: &mut Session, code: &str) -> Result<(), CmdError> {
-    if matches!(kition_doc_layout::fields::field_name(code).as_str(), "CITATION" | "TOC") || ListField::of(code).is_some() {
-        return update_fields(s).map(drop);
+pub fn field_added(s: &mut Session, code: &str, at: &Pos) -> Result<Left, CmdError> {
+    update_results(s)?;
+    if let Some(list) = ListField::of(code) {
+        return super::citations::fill(s, list, at);
     }
-    update_results(s)
+    match kition_doc_layout::fields::field_name(code).as_str() {
+        "CITATION" => super::citations::cite_anew(s),
+        "TOC" => update_toc(s).map(|()| Left::new()),
+        _ => Ok(Left::new()),
+    }
 }
 
 /// The results of the fields in the body that show one: dates, SEQ numbering, cross-references.
@@ -402,14 +374,20 @@ fn update_results(s: &mut Session) -> Result<(), CmdError> {
         let page = l.caret(&pos).and_then(|c| l.pages.get(c.page)).map(|p| p.number).unwrap_or(1);
         pages.entry(name).or_insert(page);
     }
+    let stay = super::citations::entries_of_others(&s.doc);
     for path in s.doc.para_paths(StoryRef::Body) {
         let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
         if !p.objects.iter().any(|o| matches!(o, InlineObject::Field { .. })) {
             continue;
         }
+        // The page numbers in another program's list are its own.
+        let end = stay.iter().filter(|(at, _)| *at == path).map(|(_, off)| *off).min().unwrap_or(p.len());
         let mut updates: Vec<(usize, String)> = Vec::new();
-        for (k, o) in p.objects.iter().enumerate() {
+        for ((k, o), off) in p.objects.iter().enumerate().zip(p.object_offsets()) {
             let InlineObject::Field { instr, locked: false, .. } = o else { continue };
+            if off >= end {
+                break;
+            }
             // A table formula, computed again from its table's cells (in document order, so a
             // total sees the subtotals above it already updated).
             if instr.trim_start().starts_with('=') {
@@ -438,7 +416,7 @@ fn update_results(s: &mut Session) -> Result<(), CmdError> {
                     let r = match name.as_str() {
                         "PAGEREF" => pages.get(target).map(u32::to_string),
                         _ if super::above_below::asks(instr) => {
-                            let at = Pos { story: StoryRef::Body, path: path.clone(), off: p.object_offsets().get(k).copied().unwrap_or(0) };
+                            let at = Pos { story: StoryRef::Body, path: path.clone(), off };
                             let marked = s.doc.bookmarks().into_iter().find(|(name, _)| name == target);
                             marked.map(|(_, pos)| super::above_below::word(&s.doc, &at, p.props_of_char(at.off), &pos).to_string())
                         }

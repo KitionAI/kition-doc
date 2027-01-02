@@ -12,8 +12,8 @@ const rust = ['.rs', '/lists.rs'].map((end) => readFileSync(new URL(citations + 
 const says = (language) => (key, values = {}) => CATALOGS[language][key]?.replace(/\{(\w+)\}/g, (_, name) => values[name]) ?? assert.fail(`${language}: ${key}`)
 
 test('each word of the engine for what it left has a name in every language', () => {
-  const words = [...rust[0].matchAll(/^(?:pub )?const [A-Z]+: &str = "(\w+)";/gm), ...rust[1].matchAll(/ListField::\w+ => "(\w+)",/g)].map(([, word]) => word)
-  assert.deepEqual(words.toSorted(), ['bibliography', 'citationStyle', 'citations', 'index', 'tableOfAuthorities', 'tableOfContents', 'tableOfFigures'])
+  const words = [...rust[0].matchAll(/^const [A-Z]+: &str = "(\w+)";/gm), ...rust[1].matchAll(/ListField::\w+ => "(\w+)",/g)].map(([, word]) => word)
+  assert.deepEqual(words.toSorted(), ['bibliography', 'citationStyle', 'citations', 'index', 'tableOfAuthorities', 'tableOfFigures'])
   for (const language of Object.keys(CATALOGS)) for (const word of words) assert(leftText([word], says(language), language))
 })
 
@@ -27,7 +27,7 @@ test('the notice is of what the answer says, wherever it says it', () => {
 
 test('the notice names the lists in the sentence of the language', () => {
   const both = leftText(['bibliography', 'index'], says('en-US'), 'en-US')
-  assert.equal(both, 'Not updated: the bibliography and the index. To have one that Kition Doc updates, delete it and insert it again.')
-  assert.match(leftText(['citationStyle'], says('en-US'), 'en-US'), /^The citations and the bibliography are in a style.*References \u203A Style/)
+  assert.equal(both, 'Not updated: the bibliography and the index. What another program made stays as it is. For one that Kition Doc updates, delete it and insert a new one under References.')
+  assert.match(leftText(['citationStyle'], says('en-US'), 'en-US'), /^The citations are in a style.*References \u203A Style/)
   assert.match(leftText(['citationStyle', 'index'], says('zh-CN'), 'zh-CN'), /\u6837\u5F0F.*\u7D22\u5F15/)
 })

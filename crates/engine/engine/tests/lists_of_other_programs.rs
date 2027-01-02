@@ -1,13 +1,13 @@
-//! The lists another office program made from fields (a bibliography, an index, a table of figures, a
-//! table of contents), whose entries are in that program's styles: a changed source, an update and a new
-//! citation style write each of them once, or leave it and say so
-//! (`regressions/issue-lists-of-other-programs`).
+//! The lists another office program made from fields (a bibliography, an index, a table of figures): no
+//! command changes them or the words beside them, and the answer names them. Kition's own are written anew,
+//! also in a file that was saved and opened again (`regressions/issue-lists-of-other-programs`).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::io::Write;
+use std::io::{Read, Write};
+use std::sync::Arc;
 
-use kition_doc_doc::StoryRef;
+use kition_doc_doc::Block;
 use kition_doc_engine::Session;
 use serde_json::{Value, json};
 
@@ -41,70 +41,78 @@ fn para(style: &str, inside: &str) -> String {
     format!(r#"<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr>{inside}</w:p>"#)
 }
 
-/// A paragraph that ends a section of `columns` columns on the page.
-fn section(style: &str, columns: u8, inside: &str) -> String {
-    format!(
-        r#"<w:p><w:pPr><w:pStyle w:val="{style}"/><w:sectPr><w:type w:val="continuous"/><w:cols w:num="{columns}"/></w:sectPr></w:pPr>{inside}</w:p>"#
-    )
-}
-
 /// What a file is made of beside its text.
 struct Made<'a> {
     /// The citation style its list of sources names.
     style: &'a str,
     /// What its two citations show.
     shown: [&'a str; 2],
-    /// The entries of its bibliography.
-    entries: [&'a str; 2],
 }
 
-const APA: Made<'_> = Made {
-    style: r#"SelectedStyle="\APASixthEditionOfficeOnline.xsl" StyleName="APA""#,
-    shown: ["(Rivera, 2019)", "(Chen, 2021)"],
-    entries: ["Chen, M. (2021). Shared Spaces. Portland: Harbor Books.", "Rivera, A. (2019). Harbors. Portland: Harbor Books."],
-};
+const APA: Made<'_> =
+    Made { style: r#"SelectedStyle="\APASixthEditionOfficeOnline.xsl" StyleName="APA""#, shown: ["(Rivera, 2019)", "(Chen, 2021)"] };
+const IEEE: Made<'_> = Made { style: r#"SelectedStyle="\IEEE2006OfficeOnline.xsl" StyleName="IEEE""#, shown: ["[2]", "[1, p. 4]"] };
 
-/// The text before the lists: a heading, two citations, two marked entries and a caption.
+/// The text before the lists: a heading, two citations, marked entries and a caption.
 fn words(made: &Made<'_>) -> String {
     [
         para("Heading1", &text("Ports")),
-        para("Normal", &[text("Ports grow "), field("CITATION Riv19 \\l 1033", made.shown[0]), field("XE \"Quays\"", "")].concat()),
-        para("Normal", &[text("and shrink "), field("CITATION Che21 \\l 1033", made.shown[1]), field("XE \"Tides\"", "")].concat()),
-        para("Caption", &[text("Figure "), field("SEQ Figure \\* ARABIC", "1"), text(": A quay")].concat()),
+        para("Normal", &[text("Ports grow "), field("CITATION Riv19 \\l 1033", made.shown[0]), field("XE \"quays\"", "")].concat()),
+        para("Normal", &[text("and shrink "), field("CITATION Che21 \\l 1033", made.shown[1]), field("XE \"Tides:low\"", "")].concat()),
+        para(
+            "Caption",
+            &[
+                r#"<w:bookmarkStart w:id="1" w:name="_Toc1"/>"#,
+                &text("Figure "),
+                &field("SEQ Figure \\* ARABIC", "1"),
+                &text(": A quay"),
+                r#"<w:bookmarkEnd w:id="1"/>"#,
+            ]
+            .concat(),
+        ),
     ]
     .concat()
 }
 
-/// A table of contents and a table of figures, each from its first entry to a paragraph of its own.
-fn tables() -> String {
+/// A bibliography whose entries have what Kition does not write: a city, an edition, words in italics.
+fn bibliography() -> String {
+    let italic = |words: &str| format!(r#"<w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">{words}</w:t></w:r>"#);
     [
-        para("TOC1", &[begin("TOC \\o \"1-3\" \\h \\z \\u"), text("Ports as they were"), "<w:r><w:tab/></w:r>".into(), text("7")].concat()),
-        format!("<w:p>{END}</w:p>"),
-        para("TableofFigures", &[begin("TOC \\h \\z \\c \"Figure\""), text("Figure 1: A quay"), "<w:r><w:tab/></w:r>".into(), text("7")].concat()),
+        para(
+            "Bibliography",
+            &[begin("BIBLIOGRAPHY"), text("Chen, M. (2021). "), italic("Shared Spaces"), text(" (2nd ed.). Portland: Harbor Books.")].concat(),
+        ),
+        para("Bibliography", &[text("Rivera, A. (2019). "), italic("Harbors"), text(". Portland: Harbor Books.")].concat()),
         format!("<w:p>{END}</w:p>"),
     ]
     .concat()
 }
 
-/// A bibliography in its controls, under a heading.
-fn bibliography(made: &Made<'_>) -> String {
-    let [first, second] = made.entries.map(text);
-    let entries = [para("Bibliography", &(begin("BIBLIOGRAPHY") + &first)), para("Bibliography", &second), format!("<w:p>{END}</w:p>")].concat();
-    let inner = format!(r#"<w:sdt><w:sdtPr><w:id w:val="11"/><w:bibliography/></w:sdtPr><w:sdtContent>{entries}</w:sdtContent></w:sdt>"#);
-    let gallery = r#"<w:docPartObj><w:docPartGallery w:val="Bibliographies"/><w:docPartUnique/></w:docPartObj>"#;
-    let heading = para("Heading1", &text("References"));
-    format!(r#"<w:sdt><w:sdtPr><w:id w:val="12"/>{gallery}</w:sdtPr><w:sdtContent>{heading}{inner}</w:sdtContent></w:sdt>"#)
-}
-
-/// An index in two columns: the sections before it and around it end in its own paragraphs.
+/// An index in its own order, with an entry below another one.
 fn index() -> String {
     [
-        section("Normal", 1, &begin("INDEX \\c \"2\" \\z \"1033\"")),
-        para("Index1", &text("Quays, 7")),
-        section("Index1", 2, &text("Tides, 8")),
-        para("Normal", &[END, &text("The end.")].concat()),
+        para("IndexHeading", &[begin("INDEX \\h \"A\" \\c \"2\" \\z \"1033\""), text("Q")].concat()),
+        para("Index1", &text("quays, 7")),
+        para("IndexHeading", &text("T")),
+        para("Index1", &text("Tides")),
+        para("Index2", &text("low, 8")),
+        para("Index1", &text("Zones, 9")),
+        format!("<w:p>{END}</w:p>"),
     ]
     .concat()
+}
+
+/// A table of figures; the page number of an entry is a field of its own.
+fn figures() -> String {
+    let entry = |begin: String, name: &str| {
+        para("TableofFigures", &[begin, text(name), "<w:r><w:tab/></w:r>".into(), field("PAGEREF _Toc1 \\h", "7")].concat())
+    };
+    [entry(begin("TOC \\h \\z \\c \"Figure\""), "Figure 1: A quay"), entry(String::new(), "Figure 2: A crane"), format!("<w:p>{END}</w:p>")].concat()
+}
+
+/// The lists another program made, by their words in an answer.
+fn theirs() -> [(&'static str, String); 3] {
+    [("bibliography", bibliography()), ("index", index()), ("tableOfFigures", figures())]
 }
 
 fn file(made: &Made<'_>, body: &str) -> Vec<u8> {
@@ -112,10 +120,11 @@ fn file(made: &Made<'_>, body: &str) -> Vec<u8> {
     let styles: String = [
         ("Heading1", "heading 1"),
         ("Caption", "caption"),
-        ("TOC1", "toc 1"),
         ("TableofFigures", "table of figures"),
         ("Bibliography", "Bibliography"),
+        ("IndexHeading", "index heading"),
         ("Index1", "index 1"),
+        ("Index2", "index 2"),
     ]
     .map(|(id, name)| style(id, name))
     .concat()
@@ -158,11 +167,16 @@ fn file(made: &Made<'_>, body: &str) -> Vec<u8> {
 
 /// The whole file: the words and every list.
 fn whole(made: &Made<'_>) -> Session {
-    open(made, &[words(made), tables(), bibliography(made), index()].concat())
+    open(made, &[words(made), bibliography(), index(), figures()].concat())
 }
 
 fn open(made: &Made<'_>, body: &str) -> Session {
     Session::new(kition_doc_docx::read(&file(made, body)).unwrap())
+}
+
+/// The document saved as a file and opened again.
+fn reopened(s: &Session) -> Session {
+    Session::new(kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap())
 }
 
 fn lines(s: &Session) -> Vec<String> {
@@ -200,182 +214,318 @@ fn a_source_sent_back_as_it_was_changes_nothing() {
     assert_eq!((s.rev(), s.undo_step()), (rev, steps));
 }
 
-/// A changed source is changed where it is: in its citations and in the bibliography, which is there once
-/// and looks as it did. All other paragraphs are the very same.
+/// What a person does that writes citations or lists.
+fn steps() -> Vec<(&'static str, Value)> {
+    vec![
+        ("citation.sources", json!({"title": "Harbors and Ports", "year": "2020"})),
+        ("citation.style", json!({"style": "chicago"})),
+        ("field.updateAll", json!({})),
+        ("index.update", json!({})),
+        ("tableOfFigures.update", json!({})),
+        ("bibliography.insert", json!({})),
+        ("index.insert", json!({})),
+        ("tableOfFigures.insert", json!({})),
+        ("field.insert", json!({"code": "INDEX"})),
+    ]
+}
+
+/// Runs one of [`steps`]; a source is changed as its window does.
+fn step(s: &mut Session, id: &str, params: &Value) -> Value {
+    let params = if id == "citation.sources" { sent_back(s, "Riv19", params.clone()) } else { params.clone() };
+    run(s, id, params)
+}
+
+/// Whether every block of `before` is in the text still, the very same and in the same order.
+fn untouched(s: &Session, before: &[Arc<Block>]) -> bool {
+    let mut now = s.doc.body.iter();
+    before.iter().all(|was| now.any(|is| Arc::ptr_eq(was, is)))
+}
+
+/// A changed source is changed in its citations, and nowhere else: each other paragraph is the very same.
 #[test]
-fn a_changed_source_changes_its_citations_and_the_bibliography_alone() {
+fn a_changed_source_changes_its_citations_alone() {
     let mut s = whole(&APA);
     let before = s.doc.body.clone();
-    let changed = sent_back(&mut s, "Riv19", json!({"title": "Harbors and Ports", "year": "2020"}));
-    let list = run(&mut s, "citation.sources", changed);
-    assert_eq!(left(&list), [""; 0]);
-    let entries = ["Chen, M. (2021). Shared Spaces. Harbor Books.", "Rivera, A. (2020). Harbors and Ports. Harbor Books."];
-    assert_eq!(styled(&s, "Bibliography"), entries);
+    let list = step(&mut s, "citation.sources", &json!({"title": "Harbors and Ports", "year": "2020"}));
+    assert_eq!(left(&list), ["bibliography"]);
+    assert_eq!((&list[0]["title"], &list[1]["left"]), (&json!("Harbors and Ports"), &Value::Null), "it is said of the source that changed");
     assert_eq!(s.doc.body.len(), before.len());
-    for (n, (was, is)) in before.iter().zip(&s.doc.body).enumerate() {
+    for (was, is) in before.iter().zip(&s.doc.body) {
         let (was_text, text) = (was.as_para().unwrap().plain_text(), is.as_para().unwrap().plain_text());
         if was_text.starts_with("Ports grow") {
             assert_eq!(text, was_text.replace("(Rivera, 2019)", "(Rivera, 2020)"));
-        } else if !entries.contains(&text.as_str()) {
-            assert!(std::sync::Arc::ptr_eq(was, is), "paragraph {n} is not touched: {was_text} -> {text}");
+        } else {
+            assert!(Arc::ptr_eq(was, is), "{was_text} -> {text}");
         }
     }
-    let after = lines(&s);
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(
-        s.doc.body.iter().map(|b| b.as_para().unwrap().plain_text()).collect::<Vec<_>>(),
-        before.iter().map(|b| b.as_para().unwrap().plain_text()).collect::<Vec<_>>()
-    );
-    run(&mut s, "edit.redo", json!({}));
-    // Saved, it is one field around the entries, in its controls: the next change finds it too.
-    let mut s = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap());
-    assert_eq!(lines(&s), after);
-    let again = sent_back(&mut s, "Che21", json!({"title": "Shared Places"}));
-    run(&mut s, "citation.sources", again);
-    assert_eq!(styled(&s, "Bibliography"), ["Chen, M. (2021). Shared Places. Harbor Books.", entries[1]]);
 }
 
-/// A numbered style counts in its own order, which a source's new title does not change: each citation
-/// keeps its number, and the bibliography has the same.
+/// The numbers of a numbered style lead to the entries of a list that stays: no source's new title, no
+/// update and no choice of the style it has gives a citation another one.
 #[test]
-fn a_changed_source_keeps_every_number() {
-    let made = Made {
-        style: r#"SelectedStyle="\IEEE2006OfficeOnline.xsl" StyleName="IEEE""#,
-        shown: ["[2]", "[1]"],
-        entries: ["[1] M. Chen, Shared Spaces, Portland: Harbor Books, 2021.", "[2] A. Rivera, Harbors, Portland: Harbor Books, 2019."],
-    };
-    let mut s = whole(&made);
-    let changed = sent_back(&mut s, "Riv19", json!({"title": "Harbors and Ports"}));
-    run(&mut s, "citation.sources", changed);
-    let text = lines(&s);
-    assert!(text[1].contains("[2]") && text[2].contains("[1]"), "{text:?}");
-    let entries = styled(&s, "Bibliography");
-    assert_eq!(entries.len(), 2, "{entries:?}");
-    assert!(
-        entries[0].starts_with("[1] M. Chen") && entries[1].starts_with("[2] A. Rivera") && entries[1].contains("Harbors and Ports"),
-        "{entries:?}"
-    );
+fn numbers_lead_to_the_list_that_stays() {
+    let numbers =
+        |s: &Session| lines(s)[1..3].iter().map(|line| line.chars().filter(|c| c.is_ascii_digit()).take(1).collect()).collect::<Vec<String>>();
+    for (id, params) in
+        [("citation.sources", json!({"title": "Harbors and Ports"})), ("field.updateAll", json!({})), ("citation.style", json!({"style": "ieee"}))]
+    {
+        let mut s = whole(&IEEE);
+        step(&mut s, id, &params);
+        assert_eq!(numbers(&s), ["2", "1"], "{id}");
+    }
 }
 
-/// An update and a new citation style write each list once, in the styles and the columns it had.
+/// No command changes a list another program made: not a letter, not its looks, not its order. The answer
+/// names those it is about and says what a person can do.
 #[test]
-fn an_update_writes_each_list_once() {
-    for (id, params, all) in [
-        ("field.updateAll", json!({}), true),
-        ("index.update", json!({}), true),
-        ("tableOfFigures.update", json!({}), true),
-        // The index and the tables have nothing of it.
-        ("citation.style", json!({"style": "chicago"}), false),
-    ] {
-        let (index, figures) =
-            if all { (["Quays, 1", "Tides, 1"], ["Figure 1: A quay\t1"]) } else { (["Quays, 7", "Tides, 8"], ["Figure 1: A quay\t7"]) };
+fn a_list_of_another_program_is_never_changed() {
+    for (id, params) in steps() {
         let mut s = whole(&APA);
-        for _ in 0..2 {
-            let answer = run(&mut s, id, params.clone());
-            assert_eq!(left(&answer), [""; 0], "{id}");
+        let before = s.doc.body[4..].to_vec();
+        let entries: Vec<String> = lines(&s)[4..].to_vec();
+        run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [0], "off": 5}}));
+        for again in [false, true] {
+            let answer = step(&mut s, id, &params);
+            let named: &[&str] = match id {
+                // The source is as it was then.
+                "citation.sources" if again => &[],
+                "citation.sources" | "citation.style" | "bibliography.insert" => &["bibliography"],
+                "index.insert" | "field.insert" => &["index"],
+                "tableOfFigures.insert" => &["tableOfFigures"],
+                _ => &["bibliography", "index", "tableOfFigures"],
+            };
+            assert_eq!(left(&answer), named, "{id}");
+            assert!(untouched(&s, &before), "{id}: {:#?}", lines(&s));
             let text = lines(&s);
-            let once = |word: &str| assert_eq!(text.iter().filter(|line| line.contains(word)).count(), 1, "{id}: {word}: {text:#?}");
-            once("Shared Spaces");
-            once("Harbors");
-            assert_eq!(styled(&s, "Bibliography").len(), 2, "{id}: {text:#?}");
-            assert_eq!(styled(&s, "Index1"), index, "{id}: {text:#?}");
-            assert_eq!(styled(&s, "TableofFigures"), figures, "{id}: {text:#?}");
-            assert_eq!(styled(&s, "ListEntry"), [""; 0], "{id}: {text:#?}");
-            assert_eq!(text.last().unwrap(), "The end.");
-            let columns: Vec<_> = s.doc.body.iter().filter_map(|b| b.as_para()?.section.as_ref()).map(|section| section.columns.count).collect();
-            assert_eq!(columns, [1, 2], "{id}");
-            if id == "field.updateAll" {
-                assert_eq!(styled(&s, "TOC1"), ["Ports\t1", "References\t1"], "{text:#?}");
+            assert!(text.ends_with(&entries), "{id}: nothing among them: {text:#?}");
+        }
+        let note = run(&mut s, "field.updateAll", json!({}))["note"].as_str().unwrap().to_string();
+        assert!(note.contains("delete it and insert a new one"), "{note}");
+        // Nor does saving it.
+        let text = lines(&reopened(&s));
+        assert!(text.ends_with(&entries), "{id}: {text:#?}");
+    }
+}
+
+/// Wherever a file has such a list, and whatever its field shows, it stays, and the answer says so: in one
+/// paragraph, in a table, under a heading, without the field's end, or with its entries after an empty
+/// field, as a file has them that was opened and saved.
+#[test]
+fn a_list_of_another_program_is_known_in_every_shape() {
+    let entry = "Chen, M. (2021). Shared Spaces. Portland: Harbor Books.";
+    let second = para("Bibliography", &text("Rivera, A. (2019). Harbors. Portland: Harbor Books."));
+    let cells = |inside: &str| format!("<w:tbl><w:tr><w:tc><w:p>{}</w:p></w:tc><w:tc><w:p>{inside}</w:p></w:tc></w:tr></w:tbl>", text("[1]"));
+    let own = format!(
+        r#"<w:r><w:rPr><w:rStyle w:val="ListField"/></w:rPr><w:fldChar w:fldCharType="begin"/></w:r>{}"#,
+        begin("BIBLIOGRAPHY").split_once("</w:r>").unwrap().1
+    );
+    let shapes = [
+        para("Bibliography", &field("BIBLIOGRAPHY", entry)),
+        [para("Bibliography", &begin("BIBLIOGRAPHY")), cells(&text(entry)), format!("<w:p>{END}</w:p>")].concat(),
+        cells(&field("BIBLIOGRAPHY", entry)),
+        [para("Heading1", &[text("References"), begin("BIBLIOGRAPHY"), text(entry)].concat()), second.clone(), format!("<w:p>{END}</w:p>")].concat(),
+        [para("Bibliography", &(begin("BIBLIOGRAPHY") + &text(entry))), second.clone()].concat(),
+        [para("Bibliography", &(field("BIBLIOGRAPHY", "") + &text(entry))), second.clone()].concat(),
+        [para("Heading1", &(text("References") + &field("BIBLIOGRAPHY", ""))), para("Bibliography", &text(entry)), second.clone()].concat(),
+        // A person's own style that has the name of Kition's.
+        [para("Heading1", &(text("References") + &field("BIBLIOGRAPHY", ""))), para("ListEntry", &text(entry))].concat(),
+        // Kition's own field, which another program filled.
+        [para("Heading1", &(text("References") + &own)), para("Bibliography", &text(entry)), second.clone(), format!("<w:p>{END}</w:p>")].concat(),
+        para("Heading1", &[&text("References"), &own, &text(entry), END].concat()),
+    ];
+    for (n, shape) in shapes.iter().enumerate() {
+        let mut s = open(&APA, &[words(&APA), shape.clone(), para("Normal", &text("After."))].concat());
+        for again in [false, true] {
+            if again {
+                s = reopened(&s);
+            }
+            let before = s.doc.body[4..].to_vec();
+            for (id, params) in [
+                ("citation.sources", json!({"title": format!("Harbors {again}")})),
+                ("citation.style", json!({"style": "mla"})),
+                ("field.updateAll", json!({})),
+            ] {
+                let answer = step(&mut s, id, &params);
+                assert_eq!(left(&answer), ["bibliography"], "{n}: {id}");
+                assert!(untouched(&s, &before) && s.doc.body.len() == before.len() + 4, "{n}: {id}: {:#?}", lines(&s));
             }
         }
     }
 }
 
-/// A list whose end nobody can tell, and one that another program makes from more than Kition does, stay as
-/// they are, and the answer says which.
+/// What a person writes in the empty line after such a list, where its field ends in the file, and in a
+/// new line after its last entry is theirs: no command takes it, and it is in the file that is saved.
 #[test]
-fn a_list_that_cannot_be_written_whole_stays_and_the_answer_says_so() {
-    let [first, second] = APA.entries.map(text);
-    // A field that does not end.
-    let open_end = [words(&APA), para("Bibliography", &(begin("BIBLIOGRAPHY") + &first)), para("Bibliography", &second)].concat();
-    // The place of a list and its entries after it, as a file has them that was saved without the field's end.
-    let no_end = [words(&APA), para("Bibliography", &(field("BIBLIOGRAPHY", "") + &first)), para("Bibliography", &second)].concat();
-    let below = [
-        words(&APA),
-        para("Heading1", &(text("References") + &field("BIBLIOGRAPHY", ""))),
-        para("Bibliography", &first),
-        para("Bibliography", &second),
-    ]
-    .concat();
-    for body in [open_end, no_end, below] {
-        let mut s = open(&APA, &body);
-        let before = lines(&s);
-        let answer = run(&mut s, "field.updateAll", json!({}));
-        assert_eq!((lines(&s), left(&answer)), (before.clone(), vec!["bibliography"]));
-        assert!(answer["note"].as_str().unwrap().contains("insert it again"), "{answer}");
-        let changed = sent_back(&mut s, "Riv19", json!({"title": "Harbors and Ports"}));
-        let answer = run(&mut s, "citation.sources", changed);
-        assert_eq!((lines(&s), left(&answer)), (before, vec!["bibliography"]));
-        assert_eq!(answer[0]["title"], "Harbors and Ports");
+fn words_written_after_a_list_stay() {
+    for (word, list) in theirs() {
+        for (id, params) in steps() {
+            let mut s = open(&APA, &(words(&APA) + &list));
+            let last = s.doc.body.len() - 1;
+            run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [last], "off": 0}}));
+            run(&mut s, "text.insert", json!({"text": "Written after the list."}));
+            run(&mut s, "text.newParagraph", json!({}));
+            run(&mut s, "text.insert", json!({"text": "And a second line."}));
+            let end = s.doc.body[last - 1].as_para().unwrap().text.chars().count();
+            run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [last - 1], "off": end}}));
+            run(&mut s, "text.newParagraph", json!({}));
+            run(&mut s, "text.insert", json!({"text": "Under the last entry."}));
+            let before = lines(&s)[4..].to_vec();
+            run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [0], "off": 5}}));
+            step(&mut s, id, &params);
+            for s in [&s, &reopened(&s)] {
+                let text = lines(s);
+                assert!(text.ends_with(&before), "{word}: {id}: {text:#?}");
+            }
+        }
     }
-    // An entry below another one, which Kition would write beside it.
-    let nested = [words(&APA).replace("Quays", "Tides:low"), index()].concat();
-    let mut s = open(&APA, &nested);
-    let before = lines(&s);
-    let answer = run(&mut s, "index.update", json!({}));
-    assert_eq!((lines(&s), left(&answer)), (before, vec!["index"]));
-    // A figure whose caption is not in the style of captions, which a new table would leave out.
-    let plain = para("Normal", &[text("Figure "), field("SEQ Figure \\* ARABIC", "2"), text(": A crane")].concat());
-    let mut s = open(&APA, &[words(&APA), plain, tables()].concat());
-    let figures = styled(&s, "TableofFigures");
-    let answer = run(&mut s, "tableOfFigures.update", json!({}));
-    assert_eq!((styled(&s, "TableofFigures"), left(&answer)), (figures, vec!["tableOfFigures"]));
 }
 
-/// Sources in a style Kition does not have keep what their citations and their list show, and the answer
-/// says so.
+/// What the answer says to do works: the list deleted, a new one is Kition's and follows.
+#[test]
+fn a_new_list_takes_the_place_of_a_deleted_one() {
+    for ((word, list), id) in theirs().into_iter().zip(["bibliography.insert", "index.insert", "tableOfFigures.insert"]) {
+        let mut s = open(&APA, &(words(&APA) + &list));
+        let last = s.doc.body.len() - 2;
+        let end = s.doc.body[last].as_para().unwrap().text.chars().count();
+        let at = |path: usize, off: usize| json!({"story": "body", "path": [path], "off": off});
+        run(&mut s, "select.range", json!({"anchor": at(4, 0), "focus": at(last, end)}));
+        run(&mut s, "text.delete", json!({}));
+        for (id, params) in [(id, json!({})), ("field.updateAll", json!({}))] {
+            let answer = run(&mut s, id, params);
+            assert_eq!(left(&answer), [""; 0], "{word}: {id}");
+            assert!(!entries(&s).is_empty(), "{word}: {id}: {:#?}", lines(&s));
+        }
+    }
+}
+
+/// The document part of `bytes`.
+fn document(bytes: &[u8]) -> String {
+    let mut xml = String::new();
+    zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap().by_name("word/document.xml").unwrap().read_to_string(&mut xml).unwrap();
+    xml
+}
+
+/// The codes of the fields in `xml`, as they are.
+fn codes(xml: &str) -> Vec<String> {
+    let codes = xml.split("<w:instrText").skip(1).filter_map(|rest| rest.split_once('>')?.1.split_once("</w:instrText>"));
+    codes.map(|(code, _)| code.trim().replace("&quot;", "\"")).collect()
+}
+
+/// Saved, each field is there with its code and its end, also where the file had lost the end of a list's.
+#[test]
+fn saving_keeps_the_field_of_every_list() {
+    for (word, list) in theirs() {
+        let no_end = list.replace(&format!("<w:p>{END}</w:p>"), "");
+        for body in [list, no_end] {
+            let body = words(&APA) + &body;
+            let s = open(&APA, &body);
+            let xml = document(&kition_doc_docx::write(&s.doc).unwrap());
+            assert_eq!(codes(&xml), codes(&body), "{word}");
+            let ends = |kind: &str| xml.matches(&format!(r#"w:fldCharType="{kind}""#)).count();
+            assert_eq!((ends("begin"), ends("end")), (codes(&body).len(), codes(&body).len()), "{word}");
+            assert_eq!(lines(&reopened(&s)), lines(&s), "{word}");
+        }
+    }
+}
+
+/// Sources in a style Kition does not have keep what their citations show, and the answer says so. Once a
+/// style is chosen they follow; the list of another program stays.
 #[test]
 fn an_unknown_style_keeps_what_is_shown_and_the_answer_says_so() {
     let mut s = whole(&Made { style: r#"SelectedStyle="\House.xsl" StyleName="House""#, ..APA });
     let before = lines(&s);
-    let changed = sent_back(&mut s, "Riv19", json!({"title": "Harbors and Ports"}));
-    let answer = run(&mut s, "citation.sources", changed);
-    assert_eq!((lines(&s), left(&answer)), (before.clone(), vec!["citationStyle"]));
+    let answer = step(&mut s, "citation.sources", &json!({"title": "Harbors and Ports"}));
+    assert_eq!((lines(&s), left(&answer)), (before.clone(), vec!["citationStyle", "bibliography"]));
     assert!(answer[0]["note"].as_str().unwrap().contains("citation.style"), "{answer}");
-    // An update asks for the rest as well, which follows; a style that is chosen takes them all.
     let answer = run(&mut s, "field.updateAll", json!({}));
-    assert_eq!((styled(&s, "Index1"), left(&answer)), (vec!["Quays, 1".to_string(), "Tides, 1".to_string()], vec!["citationStyle"]));
-    assert_eq!(styled(&s, "Bibliography"), APA.entries);
-    let answer = run(&mut s, "citation.style", json!({"style": "apa"}));
-    assert_eq!(left(&answer), [""; 0]);
-    assert!(styled(&s, "Bibliography")[1].contains("Harbors and Ports"), "{:?}", styled(&s, "Bibliography"));
+    assert_eq!((lines(&s), left(&answer)), (before.clone(), vec!["citationStyle", "bibliography", "index", "tableOfFigures"]));
+    let answer = run(&mut s, "citation.style", json!({"style": "mla"}));
+    assert_eq!(left(&answer), ["bibliography"]);
+    assert!(lines(&s)[1].contains("(Rivera)"), "{:?}", lines(&s));
+    assert_eq!(lines(&s)[3..], before[3..]);
 }
 
-/// A list is written anew in whatever a file has it in: one paragraph, a table, or from its heading on.
+/// The entries of the lists Kition wrote.
+fn entries(s: &Session) -> Vec<String> {
+    styled(s, "ListEntry")
+}
+
+/// A list Kition wrote is its own, also after the file was saved and opened again: each command writes it
+/// anew, once. One that was empty is too, with words right under it.
 #[test]
-fn a_list_is_found_in_every_shape_it_has() {
-    let [first, second] = APA.entries.map(text);
-    let one = para("Bibliography", &field("BIBLIOGRAPHY", APA.entries[0]));
-    let cells = |entry: &str| format!("<w:tr><w:tc><w:p>{}</w:p></w:tc><w:tc><w:p>{entry}</w:p></w:tc></w:tr>", text("[1]"));
-    let table =
-        [para("Bibliography", &begin("BIBLIOGRAPHY")), format!("<w:tbl>{}{}</w:tbl>", cells(&first), cells(&second)), format!("<w:p>{END}</w:p>")]
-            .concat();
-    let headed =
-        [para("Heading1", &[text("References"), begin("BIBLIOGRAPHY"), first.clone()].concat()), para("Bibliography", &[&second, END].concat())]
-            .concat();
-    for body in [one, table, headed] {
-        let mut s = open(&APA, &[words(&APA), body, para("Normal", &text("After."))].concat());
-        for title in ["Harbors and Ports", "Harbors Once More"] {
-            let changed = sent_back(&mut s, "Riv19", json!({ "title": title }));
-            let answer = run(&mut s, "citation.sources", changed);
-            assert_eq!(left(&answer), [""; 0]);
-            let text = lines(&s);
-            let entries: Vec<&String> = text.iter().filter(|line| line.contains("Harbor Books")).collect();
-            assert_eq!(entries.len(), 2, "{text:#?}");
-            assert!(entries[0].ends_with("Chen, M. (2021). Shared Spaces. Harbor Books.") && entries[1].contains(title), "{text:#?}");
-            assert!(s.doc.body.iter().all(|b| b.as_table().is_none()) && text.last().unwrap() == "After.", "{text:#?}");
-            assert_eq!(s.doc.field_ranges(StoryRef::Body).len(), 1, "one field around them");
+fn a_list_kition_wrote_is_written_anew_also_after_saving() {
+    for id in ["bibliography.insert", "index.insert", "tableOfFigures.insert", "tableOfAuthorities.insert"] {
+        let mut s = open(&APA, &(words(&APA) + &para("Normal", "")));
+        run(&mut s, "caret.docEnd", json!({}));
+        if id == "tableOfAuthorities.insert" {
+            run(&mut s, "tableOfAuthorities.markCitation", json!({"entry": "Smith v. Jones"}));
+            run(&mut s, "text.newParagraph", json!({}));
         }
+        let answer = run(&mut s, id, json!({}));
+        assert_eq!(left(&answer), [""; 0], "{id}");
+        run(&mut s, "caret.docEnd", json!({}));
+        run(&mut s, "text.insert", json!({"text": "Written after the list."}));
+        let was = entries(&s);
+        assert!(!was.is_empty(), "{id}: {:#?}", lines(&s));
+        for _ in 0..2 {
+            s = reopened(&s);
+            step(&mut s, "citation.sources", &json!({"title": "Harbors and Ports", "year": "2020"}));
+            let answer = run(&mut s, "field.updateAll", json!({}));
+            assert_eq!(left(&answer), [""; 0], "{id}");
+            let now = entries(&s);
+            assert_eq!(now.len(), was.len(), "{id}: {now:?}");
+            assert_eq!(now.iter().any(|line| line == "Rivera, A. (2020). Harbors and Ports. Harbor Books."), id == "bibliography.insert", "{now:?}");
+            assert_eq!(lines(&s).last().unwrap(), "Written after the list.");
+        }
+    }
+    // A file saved before the fields of such lists were marked has the entries right after the field.
+    let mut s = open(&APA, &(words(&APA) + &para("Normal", "")));
+    run(&mut s, "caret.docEnd", json!({}));
+    run(&mut s, "bibliography.insert", json!({}));
+    for block in &mut s.doc.body {
+        if let Block::Para(p) = Arc::make_mut(block) {
+            p.runs.iter_mut().for_each(|run| _ = run.props.style.take_if(|style| style == "ListField"));
+        }
+    }
+    s = reopened(&s);
+    let answer = step(&mut s, "citation.sources", &json!({"title": "Harbors and Ports"}));
+    assert_eq!((left(&answer), entries(&s).len()), (vec![], 2));
+    assert!(entries(&s)[1].contains("Harbors and Ports"), "{:?}", entries(&s));
+    // With nothing marked yet, an index has its heading only.
+    for field in [false, true] {
+        let mut s = open(&APA, &[para("Normal", &text("Ports grow.")), para("Normal", "")].concat());
+        run(&mut s, "caret.docEnd", json!({}));
+        if field {
+            run(&mut s, "field.insert", json!({"code": "INDEX"}));
+            run(&mut s, "text.newParagraph", json!({}));
+        } else {
+            run(&mut s, "index.insert", json!({}));
+        }
+        run(&mut s, "caret.docEnd", json!({}));
+        run(&mut s, "text.insert", json!({"text": "Written right under it."}));
+        assert_eq!(s.typing_props().style, None, "what is written is no field");
+        s = reopened(&s);
+        run(&mut s, "select.text", json!({"text": "Ports"}));
+        run(&mut s, "index.markEntry", json!({}));
+        let answer = run(&mut s, "index.update", json!({}));
+        assert_eq!((left(&answer), entries(&s)), (vec![], vec!["P".to_string(), "Ports, 1".to_string()]));
+        assert_eq!(lines(&s).last().unwrap(), "Written right under it.");
+    }
+}
+
+/// Kition's own list beside another program's: the one is written, the other stays.
+#[test]
+fn each_list_is_known_beside_the_other() {
+    let mut s = whole(&APA);
+    let before = s.doc.body[4..].to_vec();
+    run(&mut s, "caret.docEnd", json!({}));
+    run(&mut s, "text.newParagraph", json!({}));
+    run(&mut s, "bibliography.insert", json!({}));
+    for (id, params) in [("citation.sources", json!({"title": "Harbors and Ports"})), ("citation.style", json!({"style": "apa"}))] {
+        let answer = step(&mut s, id, &params);
+        assert_eq!(left(&answer), ["bibliography"], "{id}");
+        assert_eq!(entries(&s), ["Chen, M. (2021). Shared Spaces. Harbor Books.", "Rivera, A. (2019). Harbors and Ports. Harbor Books."]);
+        assert!(untouched(&s, &before[..before.len() - 1]), "{:#?}", lines(&s));
     }
 }
 
@@ -383,7 +533,7 @@ fn a_list_is_found_in_every_shape_it_has() {
 /// another list or field is put in: none of them asks for the index.
 #[test]
 fn hand_edits_of_an_index_stay_until_it_is_updated() {
-    let mut s = open(&APA, &words(&APA));
+    let mut s = open(&APA, &words(&APA).replace("quays", "Quays"));
     run(&mut s, "caret.docEnd", json!({}));
     run(&mut s, "index.insert", json!({}));
     run(&mut s, "select.text", json!({"text": "Quays, 1"}));
@@ -402,28 +552,4 @@ fn hand_edits_of_an_index_stay_until_it_is_updated() {
     run(&mut s, "index.update", json!({}));
     let text = lines(&s);
     assert!(text.iter().any(|line| line == "Quays, 1") && !text.iter().any(|line| line == "Quays, see Tides"), "{text:#?}");
-}
-
-/// A table of contents that has no heading begins in its first entry, which an update writes too; one
-/// whose entries look like any paragraph is left, and said to be.
-#[test]
-fn a_table_of_contents_is_there_once() {
-    let contents = |style: &str| {
-        let entry = |begin: String, name: &str| para(style, &[begin, text(name), "<w:r><w:tab/></w:r>".into(), text("7")].concat());
-        [entry(begin("TOC \\o \"1-3\" \\h \\z \\u"), "Ports as they were"), entry(String::new(), "Quays as they were"), format!("<w:p>{END}</w:p>")]
-            .concat()
-    };
-    let mut s = open(&APA, &(contents("TOC1") + &words(&APA)));
-    for id in ["field.updateAll", "toc.update", "toc.insert"] {
-        let answer = run(&mut s, id, json!({}));
-        assert_eq!((styled(&s, "TOC1"), left(&answer)), (vec!["Ports\t1".to_string()], vec![]), "{id}");
-    }
-    run(&mut s, "toc.remove", json!({}));
-    assert_eq!(styled(&s, "TOC1"), [""; 0]);
-    let mut s = open(&APA, &(contents("Normal") + &words(&APA)));
-    let before = lines(&s);
-    for id in ["field.updateAll", "toc.update", "toc.insert", "toc.remove"] {
-        let answer = run(&mut s, id, json!({}));
-        assert_eq!((lines(&s), left(&answer)), (before.clone(), vec!["tableOfContents"]), "{id}");
-    }
 }

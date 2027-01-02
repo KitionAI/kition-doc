@@ -1295,6 +1295,8 @@ impl Paragraph {
         {
             props.style = None;
         }
+        // The mark of a list's field is the field's alone.
+        props.style.take_if(|style| style == crate::ListField::OWN);
         // What the text there is to its phonetic guide, or an object to the markup kept with it,
         // text typed beside it is not; inside a guide's base it is.
         if !props.sdt.is_empty() {

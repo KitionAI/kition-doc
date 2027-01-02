@@ -768,14 +768,19 @@ fn field(s: &mut Session, v: &Value) -> CmdResult {
             instr.len()
         )));
     }
-    let result = p::str(v, "result").unwrap_or("").to_string();
-    let props = s.typing_props();
+    let mut result = p::str(v, "result").unwrap_or("").to_string();
+    let mut props = s.typing_props();
+    if kition_doc_doc::ListField::of(&instr).is_some() {
+        // Its entries are the paragraphs after it.
+        result.clear();
+        super::citations::mark_own(s, &mut props);
+    }
     let at = delete_selection(s)?;
     let field = InlineObject::Field { instr: instr.clone(), result, locked: false, code_runs: Vec::new(), code_fields: Vec::new() };
     let end = s.doc.insert_object(&at, field, &props)?;
     s.sel = Selection::caret(end);
-    let _ = super::references::field_added(s, &instr);
-    sel_result(s)
+    let left = super::references::field_added(s, &instr, &at).unwrap_or_default();
+    Ok(super::citations::told(sel_result(s)?, &left))
 }
 
 /// Insert › Cover Page: one page of its own paragraphs before the document, with the title (the

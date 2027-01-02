@@ -2,11 +2,12 @@ format: 1
 id: regressions/issue-lists-of-other-programs
 feature: doc.references.citations-index
 intent: >-
-  A source that is changed changes its citations and the bibliography, and nothing else: no other citation's
-  number, no index, no table. Sent back as it was it changes nothing. The list another program made from a field,
-  whose entries have that program's styles, is written anew in its place and in its look by a changed source, a
-  new citation style and an update; one whose end is not known, or that is made from more than Kition writes,
-  stays as it is, and the answer and the editor say so. Each was there twice, the old entries among the new.
+  A source that is changed changes its citations and Kition's own bibliography, and nothing else: no other
+  citation's number, no index, no table. Sent back as it was it changes nothing. A bibliography, an index or a
+  table of figures that another program made is never changed, by a changed source, a new citation style, an
+  update or another list beside it: not a letter, a look or the order of its entries, and words written after it
+  stay. The answer and the editor name it and say what to do, and a saved file has its field. Kition's own lists
+  are written anew once, also after the file was saved and opened again.
 layer: gate
 dimension: function
 source:
@@ -16,6 +17,7 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-doc-engine, test: lists_of_other_programs }
+  - cargo-test: { package: kition-doc-kit, test: roundtrip, filter: an_empty_list_is_filled_after_save_and_reopen }
   - exec:
       cmd: [node, web/tests/hand/asks.mjs, chromium, lists-of-another-program]
 expected:

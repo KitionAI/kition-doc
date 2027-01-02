@@ -1266,8 +1266,7 @@ impl Reader<'_> {
 
     /// At a paragraph end, open fields can't keep buffering: emit them (empty result) and
     /// let the rest of their result flow as ordinary text. A `REF` to a bookmark that runs over
-    /// paragraphs stays around all of its result instead, as a range field, and so does a list made
-    /// from the document (a bibliography, an index): where its entries end is what writes it anew.
+    /// paragraphs stays around all of its result instead, as a range field.
     fn spill_fields(&mut self, sc: &mut StoryCtx, pb: &mut PB) {
         for f in sc.fields.iter_mut() {
             if f.spilled || f.range {
@@ -1276,13 +1275,15 @@ impl Reader<'_> {
             f.spilled = true;
             let (instr, code_runs, code_fields) = f.code();
             // The fields in its code are in the markup kept with its start ([`FieldState::mark`]).
-            f.range = f.phase == Phase::Result && (is_ref_instr(&instr) || kition_doc_doc::ListField::of(&instr).is_some());
+            f.range = f.phase == Phase::Result && is_ref_instr(&instr);
             let (mut props, kept) = self.field_props(f);
             if f.range && !kept {
                 // Too much is in its code to be kept beside it: a field that holds its own code.
                 f.range = false;
                 props = self.field_props(f).0;
             }
+            // A list with entries in its field is another program's, who filled the field of Kition's own.
+            props.style.take_if(|style| style == kition_doc_doc::ListField::OWN);
             let obj = if f.range {
                 InlineObject::FieldStart { instr, locked: f.locked }
             } else {

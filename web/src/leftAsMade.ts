@@ -1,8 +1,11 @@
 /**
- * The commands that write citations and lists made from fields. What of them another program made and Kition cannot
- * write whole stays as it is: their answer says which (the engine's `left`), and a notice tells the person.
+ * The commands that write citations and lists made from fields. What of them another program made stays as it is: their
+ * answer says which (the engine's `left`), and a notice tells the person.
  */
-const WRITES_LISTS = new Set(['citation.sources', 'citation.insert', 'citation.style', 'field.updateAll', 'index.update', 'tableOfFigures.update', 'toc.insert', 'toc.update', 'toc.remove'])
+const WRITES_LISTS = new Set([
+  'citation.sources', 'citation.insert', 'citation.style', 'field.insert', 'field.updateAll', 'index.update', 'tableOfFigures.update',
+  'bibliography.insert', 'index.insert', 'tableOfFigures.insert', 'tableOfAuthorities.insert',
+])
 
 /** What the run of `id` with this `answer` left as it was, in the engine's words. */
 export function leftBy(id: string, answer: string | null): string[] {
