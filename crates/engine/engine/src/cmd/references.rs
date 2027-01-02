@@ -374,20 +374,14 @@ fn update_results(s: &mut Session) -> Result<(), CmdError> {
         let page = l.caret(&pos).and_then(|c| l.pages.get(c.page)).map(|p| p.number).unwrap_or(1);
         pages.entry(name).or_insert(page);
     }
-    let stay = super::citations::entries_of_others(&s.doc);
     for path in s.doc.para_paths(StoryRef::Body) {
         let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
         if !p.objects.iter().any(|o| matches!(o, InlineObject::Field { .. })) {
             continue;
         }
-        // The page numbers in another program's list are its own.
-        let end = stay.iter().filter(|(at, _)| *at == path).map(|(_, off)| *off).min().unwrap_or(p.len());
         let mut updates: Vec<(usize, String)> = Vec::new();
         for ((k, o), off) in p.objects.iter().enumerate().zip(p.object_offsets()) {
             let InlineObject::Field { instr, locked: false, .. } = o else { continue };
-            if off >= end {
-                break;
-            }
             // A table formula, computed again from its table's cells (in document order, so a
             // total sees the subtotals above it already updated).
             if instr.trim_start().starts_with('=') {

@@ -863,7 +863,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### References
 
-- `field.updateAll` (writes): Updates the fields in the selection (or the whole document): page numbers, dates, cross-references, citations, tables of contents, and the lists Kition made. A list another program made stays as it is: `left` names it, and `note` says what to do. No parameters.
+- `field.updateAll` (writes): Updates the fields in the selection (or the whole document): page numbers, dates, cross-references, citations, tables of contents, and the lists Kition made, without what was changed in them by hand. A list another program made stays as it is, but for page numbers that are fields: `left` names it, and `note` says what to do. No parameters.
 
 ### Mailings > Start Mail Merge
 
@@ -916,7 +916,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### References > Citations & Bibliography
 
-- `citation.sources` (writes): Adds a bibliography source, changes the one that has its `tag` (its citations and the bibliography follow, no other list) or removes one, and answers the source list. A bibliography another program made stays as it is: `left` and `note` on the changed source say so.
+- `citation.sources` (writes): Adds a bibliography source, changes the one that has its `tag` (its citations and the bibliography follow, no other list) or removes one, and answers the source list. A bibliography that was changed by hand or that another program made stays as it is: `left` and `note` on the changed source say so.
   - `add` object, a bibliography source
   - `remove` string, tag of the source to remove
 - `citation.insert` (writes): Inserts a citation of a source (by tag, adding the source when given) at the caret, with pages; after the selected text, which stays.

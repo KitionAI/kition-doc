@@ -11,7 +11,6 @@ use super::{delete_selection, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
 mod lists;
-pub use lists::entries_of_others;
 
 /// The citation styles, by the word the commands take and answer (shown in capitals by the editor).
 pub const STYLES: [&str; 4] = ["apa", "mla", "chicago", "ieee"];
@@ -256,10 +255,11 @@ fn add_source(s: &mut Session, value: &Value) -> Result<(String, Left), CmdError
     }
     let tag = src.tag.clone();
     let mut left = Left::new();
+    let was = lists::bibliography(s, Numbers::Shown);
     match s.doc.sources.iter_mut().find(|x| x.tag == tag) {
         Some(there) => {
             *there = src;
-            left = follow(s, Some(&tag), Numbers::Shown)?;
+            left = follow(s, Some(Changed { tag: &tag, was: &was }), Numbers::Shown)?;
         }
         None => s.doc.sources.push(src),
     }
@@ -351,13 +351,16 @@ fn citing(doc: &Document) -> Vec<(StoryRef, Path)> {
     stories.flat_map(|story| doc.para_paths(story).into_iter().map(move |path| (story, path))).collect()
 }
 
-/// What a run leaves as another program made it, in the words of its answer: `citationStyle` (the
+/// What a run leaves as it was, in the words of its answer. As another program made it: `citationStyle` (the
 /// citations, in a style Kition does not have), `citations` (those that name several sources) and the
-/// lists it wrote ([`lists::others`]).
+/// lists it wrote ([`lists::others`]), of a table of figures maybe only the entries and not their page
+/// numbers (`tableOfFiguresEntries`). As a person made it: `editedBibliography`, Kition's own.
 pub type Left = Vec<&'static str>;
 
 const STYLE: &str = "citationStyle";
 const CITATIONS: &str = "citations";
+const EDITED: &str = "editedBibliography";
+const ENTRIES: &str = "tableOfFiguresEntries";
 
 /// `answer` with what the run left as it was (`left`), and in words what to do about it (`note`).
 pub fn told(mut answer: Value, left: &Left) -> Value {
@@ -365,12 +368,18 @@ pub fn told(mut answer: Value, left: &Left) -> Value {
     if left.contains(&STYLE) {
         note.push("The citations show what they did: the document names a citation style that Kition does not have. Choose one with citation.style, and they follow the sources.".to_string());
     }
-    let made: Vec<&str> = left.iter().copied().filter(|word| *word != STYLE).collect();
+    if left.contains(&EDITED) {
+        note.push("The bibliography does not follow the source: it was changed by hand, or was out of date before. field.updateAll writes it anew, without what was changed by hand.".to_string());
+    }
+    let made: Vec<&str> = left.iter().copied().filter(|word| ![STYLE, EDITED].contains(word)).collect();
     if !made.is_empty() {
         note.push(format!(
             "Left as another program made it: {}. For one that Kition updates, delete it and insert a new one (bibliography.insert, index.insert, tableOfFigures.insert, tableOfAuthorities.insert; citation.insert for a citation).",
             made.join(", ")
         ));
+    }
+    if left.contains(&ENTRIES) {
+        note.push("Only the page numbers of the table of figures were updated.".to_string());
     }
     if !note.is_empty() {
         answer["left"] = json!(left);
@@ -448,10 +457,19 @@ fn rewrite(s: &mut Session, of: Option<&str>, numbers: Numbers) -> Result<bool, 
     Ok(stays)
 }
 
-/// The citations, those of the source `of` or all, and the bibliography follow the sources and their style.
-/// Answers what stays as another program made it.
-fn follow(s: &mut Session, of: Option<&str>, numbers: Numbers) -> Result<Left, CmdError> {
+/// A source that was changed.
+struct Changed<'a> {
+    tag: &'a str,
+    /// The entries the sources gave before.
+    was: &'a [Paragraph],
+}
+
+/// The citations, those of the source that `changed` or all, and the bibliography follow the sources and their
+/// style. After a changed source, which does not ask for the bibliography, one that a person changed by hand
+/// stays. Answers what stays as it was.
+fn follow(s: &mut Session, changed: Option<Changed<'_>>, numbers: Numbers) -> Result<Left, CmdError> {
     let bibliography = |list| list == ListField::Bibliography;
+    let of = changed.as_ref().map(|changed| changed.tag);
     let mut left = Left::new();
     if kition_doc_docx::unknown_citation_style(&s.doc) {
         if shows_sources(s, of) {
@@ -462,7 +480,11 @@ fn follow(s: &mut Session, of: Option<&str>, numbers: Numbers) -> Result<Left, C
         if !(of.is_some() && style(s) == "ieee") && rewrite(s, of, numbers)? {
             left.push(CITATIONS);
         }
-        lists::rebuild(s, bibliography, numbers)?;
+        match &changed {
+            Some(changed) if lists::follow(s, changed.was, numbers) => left.push(EDITED),
+            Some(_) => {}
+            None => lists::rebuild(s, bibliography, numbers),
+        }
     }
     left.extend(lists::others(&s.doc, bibliography));
     Ok(left)
@@ -475,12 +497,12 @@ pub fn cite_anew(s: &mut Session) -> Result<Left, CmdError> {
     follow(s, None, if stays { Numbers::Shown } else { Numbers::Listed })
 }
 
-/// Writes the citations and every list made from a field anew, as asked, and answers what stays as another
-/// program made it.
+/// Writes the citations and every list made from a field anew, as asked, once the page numbers that are fields
+/// have been, and answers what stays as another program made it.
 pub fn update_citations(s: &mut Session) -> Result<Left, CmdError> {
     let mut left = cite_anew(s)?;
-    lists::rebuild(s, |list| list != ListField::Bibliography, Numbers::Listed)?;
-    left.extend(lists::others(&s.doc, |list| list != ListField::Bibliography));
+    lists::rebuild(s, |list| list != ListField::Bibliography, Numbers::Listed);
+    left.extend(lists::others_updated(&s.doc));
     s.touch();
     Ok(left)
 }
@@ -531,15 +553,16 @@ pub fn fill(s: &mut Session, list: ListField, at: &Pos) -> Result<Left, CmdError
     if list == ListField::Bibliography && kition_doc_docx::unknown_citation_style(&s.doc) {
         return Ok(vec![STYLE]);
     }
-    lists::fill(s, at)?;
+    lists::fill(s, at);
     Ok(lists::others(&s.doc, |kind| kind == list))
 }
 
 /// Writes every list made from a field anew, as asked, and answers those that stay as another program made
-/// them. The bibliography of a citation style Kition does not have stays too: nobody asked for it.
+/// them. The bibliography of a citation style Kition does not have stays too: nobody asked for it. The citations
+/// stay as they are, so the numbers of a bibliography are theirs.
 pub fn update_generated(s: &mut Session) -> Result<Left, CmdError> {
     let bibliography = !kition_doc_docx::unknown_citation_style(&s.doc);
-    lists::rebuild(s, |list| bibliography || list != ListField::Bibliography, Numbers::Listed)?;
+    lists::rebuild(s, |list| bibliography || list != ListField::Bibliography, Numbers::Shown);
     s.touch();
     Ok(lists::others(&s.doc, |_| true))
 }

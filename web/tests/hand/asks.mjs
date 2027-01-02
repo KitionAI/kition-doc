@@ -7,6 +7,8 @@
 // saved part can be deleted; Change Picture puts the file's picture in the place of the other; Corrections with nothing
 // filled in leaves the picture, and Position takes two numbers alone. The lists another program made, a bibliography and
 // an index, stay as they are when a source changes and on an update, and words typed after them too; a notice says so.
+// Kition's own bibliography follows a changed source until a person changes it by hand; then it stays, a notice says so,
+// and Update Field writes it anew.
 // Cases: regressions/issue-forms-show-what-is-so, issue-cross-reference-target, issue-sources-replaced,
 // issue-labels-for-recipients, issue-recipients-file-encoding, issue-edit-comment-mentions,
 // issue-suggestion-at-the-caret, issue-codes-and-parts-by-hand, issue-change-picture-by-hand,
@@ -282,6 +284,40 @@ const list = [
     await told('an update', /Not updated: the bibliography and the index\./)
     assert(!(await notices(e)).some((notice) => notice.includes('up to date')), 'and not that they are up to date')
     assert.equal(await text(), now, 'the lists and the words after them stay')
+  }],
+  ['bibliography-changed-by-hand', async (e) => {
+    await start(e, (run) => {
+      run('citation.insert', { source: { tag: 'Riv19', author: 'Rivera, Alex', title: 'Harbors', year: '2019', publisher: 'Harbor Books' } })
+      run('citation.insert', { source: { tag: 'Che21', author: 'Chen, Mei', title: 'Shared Spaces', year: '2021', publisher: 'Harbor Books' } })
+      run('bibliography.insert', {})
+      run('select.text', { text: 'Shared Spaces' })
+    }, 'bibliography.kdoc')
+    const text = async () => (await Promise.all((await e.paragraphs()).map((_, index) => shown(e, index)))).join('\n')
+    const entry = (title) => `Rivera, A. (2019). ${title}. Harbor Books.`
+    const change = async (title) => {
+      await asks(e, 'references', 'citation.sources')
+      await e.kit.getByTestId('doc-sources-source').selectOption({ index: 1 })
+      await e.kit.getByTestId('doc-sources-title').fill(title)
+      await ok(e)
+    }
+    const told = async () => (await notices(e)).some((notice) => /changed by hand.*Update Field/.test(notice))
+    await change('Harbors and Ports')
+    assert(await e.until(async () => (await text()).includes(entry('Harbors and Ports')), 50), `nobody changed it, so it follows (${await text()})`)
+    assert(!await told(), 'with nothing to tell')
+    await e.setup('select.text', { text: 'Shared Spaces' })
+    await e.page.keyboard.press('ControlOrMeta+i')
+    const italic = async () => (await e.read('format.state'))?.effective?.italic === true
+    assert(await e.until(italic, 30), 'setup: a title in italics')
+    const was = await text()
+    await change('Harbors Once More')
+    assert(await e.until(told, 50), `the person is told (${JSON.stringify(await notices(e))})`)
+    assert(!(await notices(e)).some((notice) => notice.includes('another program')), 'and of no other program')
+    assert.equal(await text(), was, 'not a word of it is another one')
+    await e.setup('select.text', { text: 'Shared Spaces' })
+    assert(await italic(), 'the title is in italics still')
+    await tab(e, 'references')
+    await press(e, 'doc-cmd-field.updateAll')
+    assert(await e.until(async () => (await text()).includes(entry('Harbors Once More')), 50), `an update writes it anew (${await text()})`)
   }],
   ['labels', async (e) => {
     await start(e)

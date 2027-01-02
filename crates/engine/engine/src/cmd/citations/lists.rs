@@ -4,14 +4,19 @@
 //! Kition writes such a list as its field, which shows nothing itself, and the entries after it, paragraphs
 //! in a style of their own. Any other list is another program's. It is never changed, wherever its field
 //! begins or ends: it may have what Kition does not write, and nothing tells its entries from a person's
-//! words beside them.
+//! words beside them. Only the page numbers in it that are fields follow, as all such fields do.
+//!
+//! Writing a list anew takes what a person changed in its entries. So a run that was not asked for it
+//! ([`follow`]) writes only the one that still is as Kition wrote it.
+
+use std::ops::Range;
 
 use kition_doc_doc::para::{InlineObject, OBJ};
 use kition_doc_doc::props::{CharProps, TabAlign, TabLeader, TabStop};
-use kition_doc_doc::{Document, ListField, Paragraph, Path, Pos, StoryRef, Style, StyleKind, para_block};
+use kition_doc_doc::{Document, ListField, ParaProps, Paragraph, Path, Pos, StoryRef, Style, StyleKind, para_block};
 
-use super::{Left, Numbers, entries_for};
-use crate::{CmdError, Session};
+use super::{ENTRIES, Left, Numbers, entries_for};
+use crate::Session;
 
 /// The style of the entries Kition writes.
 const ENTRY_STYLE: &str = "ListEntry";
@@ -100,75 +105,102 @@ pub(super) fn any(doc: &Document, kind: ListField) -> bool {
 
 /// The lists of the `wanted` kinds that another program wrote, which stay as they are.
 pub(super) fn others(doc: &Document, wanted: impl Fn(ListField) -> bool) -> Left {
+    named(doc, |list| wanted(list.kind).then(|| word(list.kind)))
+}
+
+/// Those that are no bibliography, after an update of the fields: it writes the page numbers that are fields.
+pub(super) fn others_updated(doc: &Document) -> Left {
+    named(doc, |list| match list.kind {
+        ListField::Bibliography => None,
+        ListField::Figures if has_page_fields(doc, &list.at) => Some(ENTRIES),
+        kind => Some(word(kind)),
+    })
+}
+
+/// The words `name` gives the lists another program wrote, each once.
+fn named(doc: &Document, name: impl Fn(&List) -> Option<&'static str>) -> Left {
     let mut left = Left::new();
-    for list in lists(doc) {
-        if !list.own && wanted(list.kind) && !left.contains(&word(list.kind)) {
-            left.push(word(list.kind));
+    for word in lists(doc).iter().filter(|list| !list.own).filter_map(name) {
+        if !left.contains(&word) {
+            left.push(word);
         }
     }
     left
 }
 
-/// The paragraphs of the entries in the lists other programs wrote, as far as their styles tell, and from
-/// where in each: in the first, from the field on.
-pub fn entries_of_others(doc: &Document) -> Vec<(Path, usize)> {
-    let styled = |i: usize| {
-        let id = doc.body.get(i).and_then(|b| b.as_para()).and_then(|p| p.props.style.as_deref());
-        id.and_then(|id| doc.styles.get(id)).is_some_and(|style| entry_style(&style.name))
+/// Whether the first entry of the list whose field is `at` shows its page by a field that an update writes. The
+/// entry is in the paragraph of the list's field, or in the next one if nothing comes after that field.
+fn has_page_fields(doc: &Document, at: &Pos) -> bool {
+    let Some(p) = doc.para(at.story, &at.path) else { return false };
+    let places = doc.bookmarks();
+    let page = |object: &InlineObject| {
+        let InlineObject::Field { instr, locked: false, .. } = object else { return false };
+        let mut words = instr.split_whitespace();
+        words.next() == Some("PAGEREF") && words.next().is_some_and(|place| places.iter().any(|(name, _)| name == place))
     };
-    let mut found = Vec::new();
-    for list in lists(doc).into_iter().filter(|list| !list.own) {
-        let after = list.at.path.last() + 1..doc.body.len();
-        if list.at.path.depth() == 0 {
-            found.extend(after.take_while(|i| styled(*i)).map(|i| (Path::top(i), 0)));
-        }
-        found.push((list.at.path, list.at.off));
+    if at.off + OBJ.len_utf8() < p.len() {
+        return p.object_offsets().into_iter().zip(&p.objects).any(|(off, object)| off > at.off && page(object));
     }
-    found
+    let next = (at.path.depth() == 0).then(|| doc.body.get(at.path.last() + 1)?.as_para()).flatten();
+    next.is_some_and(|p| p.objects.iter().any(page))
 }
 
-/// Whether office programs give the style `name` to the entries of a list they make.
-fn entry_style(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    let numbered = |stem: &str| name.strip_prefix(stem).is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']));
-    matches!(name.as_str(), "bibliography" | "index heading" | "table of figures" | "table of authorities" | "toa heading") || numbered("index ")
-}
-
-/// Writes the entries of the list whose field was just put in at `at`.
-pub(super) fn fill(s: &mut Session, at: &Pos) -> Result<(), CmdError> {
-    let found = lists(&s.doc).into_iter().find(|list| list.own && list.at == *at);
-    found.map_or(Ok(()), |list| write(s, &list, Numbers::Listed))
+/// Writes the entries of the list whose field was just put in at `at`. The citations stay as they are, so a
+/// bibliography takes its numbers from them.
+pub(super) fn fill(s: &mut Session, at: &Pos) {
+    if let Some(list) = lists(&s.doc).into_iter().find(|list| list.own && list.at == *at) {
+        write(s, &list, Numbers::Shown);
+    }
 }
 
 /// Writes the lists of the `wanted` kinds that Kition wrote anew, each where it is.
-pub(super) fn rebuild(s: &mut Session, wanted: impl Fn(ListField) -> bool, numbers: Numbers) -> Result<(), CmdError> {
+pub(super) fn rebuild(s: &mut Session, wanted: impl Fn(ListField) -> bool, numbers: Numbers) {
     let mut n = 0;
     // Looked for again after each: the entries before it may be more now, or fewer.
     while let Some(list) = lists(&s.doc).into_iter().nth(n) {
         n += 1;
         if list.own && wanted(list.kind) {
-            write(s, &list, numbers)?;
+            write(s, &list, numbers);
         }
     }
-    Ok(())
 }
 
-/// Writes the entries of Kition's own `list` after its field, in the place of those there.
-fn write(s: &mut Session, list: &List, numbers: Numbers) -> Result<(), CmdError> {
-    let lines = entries_for(s, list.kind, &list.code, numbers);
-    if s.doc.styles.get(ENTRY_STYLE).is_none() {
-        s.doc.styles.upsert(Style {
-            id: ENTRY_STYLE.into(),
-            name: "List Entry".into(),
-            kind: StyleKind::Paragraph,
-            based_on: Some("Normal".into()),
-            para: kition_doc_doc::ParaProps { space_after: Some(4.0), ..Default::default() },
-            hidden: true,
-            ..Default::default()
-        });
+/// Kition's own bibliographies follow a changed source: one whose entries are still those the sources gave before
+/// (`was`) is written anew. Answers whether one stays, with something else in it: what a person changed by hand.
+pub(super) fn follow(s: &mut Session, was: &[Paragraph], numbers: Numbers) -> bool {
+    let now = bibliography(s, numbers);
+    if now == was {
+        return false;
     }
+    let mut stays = false;
+    // From the last one: writing it moves none of those before it.
+    for list in lists(&s.doc).iter().rev().filter(|list| list.own && list.kind == ListField::Bibliography) {
+        let there = there(&s.doc, list);
+        let shown = s.doc.body.get(there.clone()).into_iter().flatten().filter_map(|b| b.as_para()).map(without_id);
+        if shown.eq(was.iter().cloned()) {
+            put(s, there, now.clone());
+        } else {
+            stays = true;
+        }
+    }
+    stays
+}
+
+/// `p` without the id a file gives a paragraph, which is nothing a person changes.
+fn without_id(p: &Paragraph) -> Paragraph {
+    Paragraph { props: ParaProps { para_id: None, ..p.props.clone() }, ..p.clone() }
+}
+
+/// The entries of a bibliography as the sources and their style give them now.
+pub(super) fn bibliography(s: &mut Session, numbers: Numbers) -> Vec<Paragraph> {
+    entries(s, ListField::Bibliography, "", numbers)
+}
+
+/// The entries of a list of this `kind` with the field code `code`, as Kition writes them.
+fn entries(s: &mut Session, kind: ListField, code: &str, numbers: Numbers) -> Vec<Paragraph> {
+    let lines = entries_for(s, kind, code, numbers);
     let width = crate::cmd::page::sect(s).text_width();
-    let entries = lines.into_iter().map(|(text, hanging)| {
+    let entry = |(text, hanging): (String, bool)| {
         let mut para = Paragraph::with_text(&text, CharProps::default()).styled(ENTRY_STYLE);
         if hanging {
             para.props.indent_left = Some(36.0);
@@ -177,10 +209,35 @@ fn write(s: &mut Session, list: &List, numbers: Numbers) -> Result<(), CmdError>
         if text.contains('\t') {
             para.props.tabs = Some(vec![TabStop { pos: width - 0.5, align: TabAlign::Right, leader: TabLeader::Dot }]);
         }
-        para_block(para)
-    });
+        para
+    };
+    lines.into_iter().map(entry).collect()
+}
+
+/// Where in the text the entries of Kition's own `list` are: the paragraphs in their style after its field.
+fn there(doc: &Document, list: &List) -> Range<usize> {
     let first = list.at.path.last() + 1;
-    let there = s.doc.body.iter().skip(first).take_while(|b| b.as_para().is_some_and(is_entry)).count();
-    s.doc.body.splice(first..first + there, entries);
-    Ok(())
+    first..first + doc.body.iter().skip(first).take_while(|b| b.as_para().is_some_and(is_entry)).count()
+}
+
+/// Writes the entries of Kition's own `list` after its field, in the place of those there.
+fn write(s: &mut Session, list: &List, numbers: Numbers) {
+    let entries = entries(s, list.kind, &list.code, numbers);
+    put(s, there(&s.doc, list), entries);
+}
+
+/// Puts `entries` in the place of those `there`.
+fn put(s: &mut Session, there: Range<usize>, entries: Vec<Paragraph>) {
+    if s.doc.styles.get(ENTRY_STYLE).is_none() {
+        s.doc.styles.upsert(Style {
+            id: ENTRY_STYLE.into(),
+            name: "List Entry".into(),
+            kind: StyleKind::Paragraph,
+            based_on: Some("Normal".into()),
+            para: ParaProps { space_after: Some(4.0), ..Default::default() },
+            hidden: true,
+            ..Default::default()
+        });
+    }
+    s.doc.body.splice(there, entries.into_iter().map(para_block));
 }

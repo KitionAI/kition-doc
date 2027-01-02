@@ -1,5 +1,5 @@
-// What the editor says when a list or the citations stay as another program made them (leftAsMade.ts): every word the
-// engine answers with has one of the person's, in every language, and the notice says what to do.
+// What the editor says when a list or the citations stay as another program or a person made them (leftAsMade.ts): every
+// word the engine answers with has one of the person's, in every language, and the notice says what to do.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -13,7 +13,7 @@ const says = (language) => (key, values = {}) => CATALOGS[language][key]?.replac
 
 test('each word of the engine for what it left has a name in every language', () => {
   const words = [...rust[0].matchAll(/^const [A-Z]+: &str = "(\w+)";/gm), ...rust[1].matchAll(/ListField::\w+ => "(\w+)",/g)].map(([, word]) => word)
-  assert.deepEqual(words.toSorted(), ['bibliography', 'citationStyle', 'citations', 'index', 'tableOfAuthorities', 'tableOfFigures'])
+  assert.deepEqual(words.toSorted(), ['bibliography', 'citationStyle', 'citations', 'editedBibliography', 'index', 'tableOfAuthorities', 'tableOfFigures', 'tableOfFiguresEntries'])
   for (const language of Object.keys(CATALOGS)) for (const word of words) assert(leftText([word], says(language), language))
 })
 
@@ -30,4 +30,17 @@ test('the notice names the lists in the sentence of the language', () => {
   assert.equal(both, 'Not updated: the bibliography and the index. What another program made stays as it is. For one that Kition Doc updates, delete it and insert a new one under References.')
   assert.match(leftText(['citationStyle'], says('en-US'), 'en-US'), /^The citations are in a style.*References \u203A Style/)
   assert.match(leftText(['citationStyle', 'index'], says('zh-CN'), 'zh-CN'), /\u6837\u5F0F.*\u7D22\u5F15/)
+})
+
+test('the notice of a bibliography changed by hand says who changed it, and how it is written anew', () => {
+  const edited = leftText(['editedBibliography'], says('en-US'), 'en-US')
+  assert.match(edited, /changed by hand.*Update Field/)
+  assert.doesNotMatch(edited, /another program/)
+  assert.match(leftText(['editedBibliography', 'bibliography'], says('en-US'), 'en-US'), /changed by hand.*Not updated: the bibliography\. What another program made/)
+})
+
+test('of a table of figures the notice says that its page numbers were updated, where they were', () => {
+  const said = (word) => leftText(['index', word], says('en-US'), 'en-US')
+  assert.match(said('tableOfFiguresEntries'), /^Not updated: the index and the table of figures \(only its page numbers were\)\./)
+  assert.match(said('tableOfFigures'), /^Not updated: the index and the table of figures\./)
 })

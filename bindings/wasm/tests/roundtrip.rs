@@ -762,6 +762,34 @@ fn an_empty_list_is_filled_after_save_and_reopen() {
     }
 }
 
+/// Either file keeps the entries of a bibliography just as Kition wrote them, so one nobody changed follows a
+/// changed source once it is opened again, and one with a word in italics stays.
+#[test]
+fn a_bibliography_follows_after_save_and_reopen_unless_changed_by_hand() {
+    let source = |title: &str| json!({ "tag": "Riv19", "author": "Rivera, Alex", "title": title, "year": "2019", "publisher": "Harbor Books" });
+    for name in ["Offices.docx", "Offices.kdoc"] {
+        for by_hand in [false, true] {
+            let mut doc = new_document();
+            write_paragraphs(&mut doc, &["Ports grow", ""]);
+            caret_at_end(&mut doc, 0);
+            exec(&mut doc, "citation.insert", json!({ "source": source("Harbors") }));
+            caret_at_end(&mut doc, 1);
+            exec(&mut doc, "bibliography.insert", json!({}));
+            if by_hand {
+                exec(&mut doc, "select.text", json!({ "text": "Harbors" }));
+                exec(&mut doc, "format.italic", json!({}));
+            }
+            let mut again = DocDocument::open(name, &doc.save(Some(name)).unwrap()).unwrap();
+            let answer = exec(&mut again, "citation.sources", json!({ "add": source("Harbors and Ports") }));
+            let left = if by_hand { json!(["editedBibliography"]) } else { Value::Null };
+            assert_eq!(answer[0]["left"], left, "{name}");
+            let title = if by_hand { "Harbors" } else { "Harbors and Ports" };
+            let entry = format!("Rivera, A. (2019). {title}. Harbor Books.");
+            assert!(texts(&mut again).contains(&entry), "{name}: {:?}", texts(&mut again));
+        }
+    }
+}
+
 /// `file.encrypt`'s password is the file's: saved with nothing else changed, the document opens
 /// only with it; another password takes its place; and with none again the file opens as before,
 /// though it was opened with its KDM state and those bytes were kept to be written again.

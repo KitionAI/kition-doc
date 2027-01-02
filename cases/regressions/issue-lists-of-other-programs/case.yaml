@@ -3,11 +3,14 @@ id: regressions/issue-lists-of-other-programs
 feature: doc.references.citations-index
 intent: >-
   A source that is changed changes its citations and Kition's own bibliography, and nothing else: no other
-  citation's number, no index, no table. Sent back as it was it changes nothing. A bibliography, an index or a
+  citation's number, no index, no table. Sent back as it was it changes nothing. A bibliography that a person
+  changed by hand (words, looks, a comment, a line or an entry more or less) stays when a source changes; the
+  answer and the editor say so, and an update of the fields writes it anew. A bibliography, an index or a
   table of figures that another program made is never changed, by a changed source, a new citation style, an
   update or another list beside it: not a letter, a look or the order of its entries, and words written after it
-  stay. The answer and the editor name it and say what to do, and a saved file has its field. Kition's own lists
-  are written anew once, also after the file was saved and opened again.
+  stay. Only its page numbers that are fields follow when the fields are updated. The answer and the editor name
+  it and say what to do, and a saved file has its field. Kition's own lists are written anew once, also after
+  the file was saved and opened again.
 layer: gate
 dimension: function
 source:
@@ -18,8 +21,9 @@ input: []
 steps:
   - cargo-test: { package: kition-doc-engine, test: lists_of_other_programs }
   - cargo-test: { package: kition-doc-kit, test: roundtrip, filter: an_empty_list_is_filled_after_save_and_reopen }
+  - cargo-test: { package: kition-doc-kit, test: roundtrip, filter: a_bibliography_follows_after_save_and_reopen_unless_changed_by_hand }
   - exec:
-      cmd: [node, web/tests/hand/asks.mjs, chromium, lists-of-another-program]
+      cmd: [node, web/tests/hand/asks.mjs, chromium, lists-of-another-program, bibliography-changed-by-hand]
 expected:
   - actual: out:exit
     compare: exit

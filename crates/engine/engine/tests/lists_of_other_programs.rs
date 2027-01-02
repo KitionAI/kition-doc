@@ -1,13 +1,14 @@
 //! The lists another office program made from fields (a bibliography, an index, a table of figures): no
-//! command changes them or the words beside them, and the answer names them. Kition's own are written anew,
-//! also in a file that was saved and opened again (`regressions/issue-lists-of-other-programs`).
+//! command changes them or the words beside them but the page numbers that are fields, and the answer names
+//! them. Kition's own are written anew, also in a file that was saved and opened again; a bibliography that a
+//! person changed by hand only when asked (`regressions/issue-lists-of-other-programs`).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::io::{Read, Write};
 use std::sync::Arc;
 
-use kition_doc_doc::Block;
+use kition_doc_doc::{Block, InlineObject};
 use kition_doc_engine::Session;
 use serde_json::{Value, json};
 
@@ -183,6 +184,28 @@ fn lines(s: &Session) -> Vec<String> {
     s.doc.body.iter().filter_map(|b| b.as_para()).map(|p| p.plain_text()).collect()
 }
 
+/// `lines` without the page numbers that end them.
+fn unpaged(lines: &[String]) -> Vec<&str> {
+    lines.iter().map(|line| line.rsplit_once('\t').filter(|(_, page)| page.parse::<u32>().is_ok()).map_or(line.as_str(), |(text, _)| text)).collect()
+}
+
+/// The results of the fields in `block` that show a page number.
+fn pages<'a>(block: &'a mut Block) -> Vec<&'a mut String> {
+    let Block::Para(p) = block else { return Vec::new() };
+    let field = |object: &'a mut InlineObject| match object {
+        InlineObject::Field { instr, result, .. } if instr.trim_start().starts_with("PAGEREF") => Some(result),
+        _ => None,
+    };
+    p.objects.iter_mut().filter_map(field).collect()
+}
+
+/// `block` with no page number in such a field.
+fn without_pages(block: &Block) -> Block {
+    let mut block = block.clone();
+    pages(&mut block).into_iter().for_each(String::clear);
+    block
+}
+
 /// The paragraphs in the style `id`, as they read.
 fn styled(s: &Session, id: &str) -> Vec<String> {
     s.doc.body.iter().filter_map(|b| b.as_para()).filter(|p| p.props.style.as_deref() == Some(id)).map(|p| p.plain_text()).collect()
@@ -241,6 +264,12 @@ fn untouched(s: &Session, before: &[Arc<Block>]) -> bool {
     before.iter().all(|was| now.any(|is| Arc::ptr_eq(was, is)))
 }
 
+/// The same but for the page numbers that are fields, which a run that updates the fields writes again.
+fn untouched_but_pages(s: &Session, before: &[Arc<Block>]) -> bool {
+    let mut now = s.doc.body.iter();
+    before.iter().all(|was| now.any(|is| without_pages(was) == without_pages(is)))
+}
+
 /// A changed source is changed in its citations, and nowhere else: each other paragraph is the very same.
 #[test]
 fn a_changed_source_changes_its_citations_alone() {
@@ -275,8 +304,9 @@ fn numbers_lead_to_the_list_that_stays() {
     }
 }
 
-/// No command changes a list another program made: not a letter, not its looks, not its order. The answer
-/// names those it is about and says what a person can do.
+/// No command changes a list another program made: not a letter, not its looks, not its order. Only the page
+/// numbers that are fields follow where the fields are updated. The answer names those it is about and says
+/// what a person can do.
 #[test]
 fn a_list_of_another_program_is_never_changed() {
     for (id, params) in steps() {
@@ -292,19 +322,63 @@ fn a_list_of_another_program_is_never_changed() {
                 "citation.sources" | "citation.style" | "bibliography.insert" => &["bibliography"],
                 "index.insert" | "field.insert" => &["index"],
                 "tableOfFigures.insert" => &["tableOfFigures"],
+                "field.updateAll" => &["bibliography", "index", "tableOfFiguresEntries"],
                 _ => &["bibliography", "index", "tableOfFigures"],
             };
             assert_eq!(left(&answer), named, "{id}");
-            assert!(untouched(&s, &before), "{id}: {:#?}", lines(&s));
             let text = lines(&s);
-            assert!(text.ends_with(&entries), "{id}: nothing among them: {text:#?}");
+            if id.starts_with("field.") {
+                assert!(untouched_but_pages(&s, &before), "{id}: {text:#?}");
+                assert!(unpaged(&text).ends_with(&unpaged(&entries)), "{id}: nothing among them: {text:#?}");
+            } else {
+                assert!(untouched(&s, &before), "{id}: {text:#?}");
+                assert!(text.ends_with(&entries), "{id}: nothing among them: {text:#?}");
+            }
         }
         let note = run(&mut s, "field.updateAll", json!({}))["note"].as_str().unwrap().to_string();
         assert!(note.contains("delete it and insert a new one"), "{note}");
         // Nor does saving it.
         let text = lines(&reopened(&s));
-        assert!(text.ends_with(&entries), "{id}: {text:#?}");
+        assert!(unpaged(&text).ends_with(&unpaged(&entries)), "{id}: {text:#?}");
     }
+}
+
+/// Update Fields writes the page numbers again that are fields in another program's table of figures, as it does
+/// any other such field, and nothing else of the list: with them as they were, each paragraph is the one it
+/// was, also in the saved file. The answer says so; of a list whose page numbers are words it does not.
+#[test]
+fn page_numbers_in_a_table_of_figures_of_another_program_follow() {
+    let mut s = whole(&APA);
+    let before = s.doc.body[4..].to_vec();
+    let tail = |s: &Session| {
+        let xml = document(&kition_doc_docx::write(&s.doc).unwrap());
+        xml[xml.find("BIBLIOGRAPHY").unwrap()..].to_string()
+    };
+    let saved = tail(&s);
+    for page in ["1", "2", "3"] {
+        if page != "1" {
+            run(&mut s, "caret.docStart", json!({}));
+            run(&mut s, "page.insertBreak", json!({}));
+        }
+        let answer = run(&mut s, "field.updateAll", json!({}));
+        assert_eq!(left(&answer), ["bibliography", "index", "tableOfFiguresEntries"]);
+        assert!(answer["note"].as_str().unwrap().contains("Only the page numbers of the table of figures were updated"), "{answer}");
+        let now = s.doc.body[s.doc.body.len() - before.len()..].to_vec();
+        for (was, is) in before.iter().zip(now) {
+            let mut is = Block::clone(&is);
+            for number in pages(&mut is) {
+                assert_eq!(number, page);
+                *number = "7".into();
+            }
+            assert_eq!(**was, is);
+        }
+        assert_eq!(tail(&s), saved.replace(">7</w:t>", &format!(">{page}</w:t>")));
+    }
+    let mut s = open(&APA, &(words(&APA) + &figures().replace(&field("PAGEREF _Toc1 \\h", "7"), &text("7"))));
+    let before = s.doc.body[4..].to_vec();
+    let answer = run(&mut s, "field.updateAll", json!({}));
+    assert_eq!(left(&answer), ["tableOfFigures"]);
+    assert!(untouched(&s, &before) && !answer["note"].as_str().unwrap().contains("Only"), "{answer}");
 }
 
 /// Wherever a file has such a list, and whatever its field shows, it stays, and the answer says so: in one
@@ -374,7 +448,7 @@ fn words_written_after_a_list_stay() {
             step(&mut s, id, &params);
             for s in [&s, &reopened(&s)] {
                 let text = lines(s);
-                assert!(text.ends_with(&before), "{word}: {id}: {text:#?}");
+                assert!(unpaged(&text).ends_with(&unpaged(&before)), "{word}: {id}: {text:#?}");
             }
         }
     }
@@ -438,11 +512,12 @@ fn an_unknown_style_keeps_what_is_shown_and_the_answer_says_so() {
     assert_eq!((lines(&s), left(&answer)), (before.clone(), vec!["citationStyle", "bibliography"]));
     assert!(answer[0]["note"].as_str().unwrap().contains("citation.style"), "{answer}");
     let answer = run(&mut s, "field.updateAll", json!({}));
-    assert_eq!((lines(&s), left(&answer)), (before.clone(), vec!["citationStyle", "bibliography", "index", "tableOfFigures"]));
+    let text = lines(&s);
+    assert_eq!((unpaged(&text), left(&answer)), (unpaged(&before), vec!["citationStyle", "bibliography", "index", "tableOfFiguresEntries"]));
     let answer = run(&mut s, "citation.style", json!({"style": "mla"}));
     assert_eq!(left(&answer), ["bibliography"]);
     assert!(lines(&s)[1].contains("(Rivera)"), "{:?}", lines(&s));
-    assert_eq!(lines(&s)[3..], before[3..]);
+    assert_eq!(lines(&s)[3..], text[3..]);
 }
 
 /// The entries of the lists Kition wrote.
@@ -527,6 +602,139 @@ fn each_list_is_known_beside_the_other() {
         assert_eq!(entries(&s), ["Chen, M. (2021). Shared Spaces. Harbor Books.", "Rivera, A. (2019). Harbors and Ports. Harbor Books."]);
         assert!(untouched(&s, &before[..before.len() - 1]), "{:#?}", lines(&s));
     }
+}
+
+/// A text with two citations and, at its end, the bibliography Kition writes of them in this style.
+fn with_bibliography(made: &Made<'_>, style: &str) -> Session {
+    let mut s = open(made, &(words(made) + &para("Normal", "")));
+    if style != "ieee" || made.shown[0].starts_with('(') {
+        run(&mut s, "citation.style", json!({ "style": style }));
+    }
+    run(&mut s, "caret.docEnd", json!({}));
+    run(&mut s, "bibliography.insert", json!({}));
+    s
+}
+
+/// A bibliography Kition wrote that nobody changed follows a changed source, in every style and also after the
+/// file was saved and opened again. Its numbers are those the citations show.
+#[test]
+fn an_untouched_bibliography_follows_its_sources() {
+    for (made, style) in [(&APA, "apa"), (&APA, "mla"), (&APA, "chicago"), (&APA, "ieee"), (&IEEE, "ieee")] {
+        for saved in [false, true] {
+            let mut s = with_bibliography(made, style);
+            if saved {
+                s = reopened(&s);
+            }
+            let was = entries(&s);
+            run(&mut s, "index.update", json!({}));
+            assert_eq!(entries(&s), was, "{style}");
+            for title in ["Harbors and Ports", "Harbors Once More"] {
+                let answer = step(&mut s, "citation.sources", &json!({ "title": title }));
+                assert_eq!(left(&answer), [""; 0], "{style}");
+                let shown = was.iter().map(|line| line.replace("Harbors", title)).collect::<Vec<_>>();
+                assert_eq!(entries(&s), shown, "{style}");
+            }
+            if made.shown[0] == "[2]" {
+                assert!(was[0].starts_with("[1] M. Chen") && was[1].starts_with("[2] A. Rivera"), "{was:?}");
+            }
+        }
+    }
+}
+
+/// Which paragraph is the last entry of a list Kition wrote.
+fn last_entry(s: &Session) -> usize {
+    s.doc.body.iter().rposition(|b| b.as_para().is_some_and(|p| p.props.style.as_deref() == Some("ListEntry"))).unwrap()
+}
+
+/// The end of body paragraph `n`, as the caret takes it.
+fn end_of(s: &Session, n: usize) -> Value {
+    json!({"story": "body", "path": [n], "off": s.doc.body[n].as_para().unwrap().text.chars().count()})
+}
+
+/// What a person changed in the entries of such a bibliography stays when a source changes: not a paragraph of
+/// it is another one, and the answer says so. An update asks for it, and writes it anew.
+#[test]
+fn a_bibliography_changed_by_hand_stays_until_it_is_updated() {
+    type Edit = fn(&mut Session);
+    let edits: [(&str, Edit); 5] = [
+        ("words in italics", |s| {
+            run(s, "select.text", json!({"text": "Shared Spaces"}));
+            run(s, "format.italic", json!({}));
+        }),
+        ("a word put right", |s| {
+            run(s, "select.text", json!({"text": "Spaces"}));
+            run(s, "text.insert", json!({"text": "Places"}));
+        }),
+        ("a comment", |s| {
+            run(s, "select.text", json!({"text": "Spaces"}));
+            run(s, "comment.add", json!({"body": "Check", "name": "Ann"}));
+        }),
+        ("a line under the last entry", |s| {
+            let end = end_of(s, last_entry(s));
+            run(s, "caret.set", json!({ "pos": end }));
+            run(s, "text.newParagraph", json!({}));
+            run(s, "text.insert", json!({"text": "Read in spring."}));
+        }),
+        ("an entry taken out", |s| {
+            let last = last_entry(s);
+            let range = json!({"anchor": end_of(s, last - 1), "focus": end_of(s, last)});
+            run(s, "select.range", range);
+            run(s, "text.delete", json!({}));
+        }),
+    ];
+    for style in ["apa", "ieee"] {
+        for (what, edit) in edits {
+            for saved in [false, true] {
+                let mut s = with_bibliography(&APA, style);
+                let was = entries(&s);
+                let written = s.doc.body.clone();
+                edit(&mut s);
+                assert_ne!(s.doc.body, written, "setup: {what}");
+                if saved {
+                    s = reopened(&s);
+                }
+                let before = s.doc.body[3..].to_vec();
+                let comments = s.doc.comments.len();
+                let answer = step(&mut s, "citation.sources", &json!({"title": "Harbors and Ports"}));
+                assert!(untouched(&s, &before) && s.doc.body.len() == before.len() + 3, "{style}, {what}: {:#?}", lines(&s));
+                assert_eq!((left(&answer), s.doc.comments.len()), (vec!["editedBibliography"], comments), "{style}, {what}");
+                let note = answer[0]["note"].as_str().unwrap();
+                assert!(note.contains("changed by hand") && note.contains("field.updateAll"), "{note}");
+                // The same as it was is no change, and says nothing.
+                let answer = step(&mut s, "citation.sources", &json!({"title": "Harbors and Ports"}));
+                assert_eq!(left(&answer), [""; 0], "{style}, {what}");
+                let answer = run(&mut s, "field.updateAll", json!({}));
+                assert_eq!(left(&answer), [""; 0], "{style}, {what}");
+                assert_eq!(entries(&s), was.iter().map(|line| line.replace("Harbors", "Harbors and Ports")).collect::<Vec<_>>(), "{style}, {what}");
+            }
+        }
+    }
+    // Of a source that is not in it there is nothing to follow.
+    let mut s = with_bibliography(&APA, "apa");
+    edits[0].1(&mut s);
+    run(&mut s, "citation.sources", json!({"add": {"tag": "Mos18", "author": "Moss, Ann", "title": "Tides", "year": "2018"}}));
+    let before = s.doc.body.clone();
+    let changed = sent_back(&mut s, "Mos18", json!({"title": "High Tides"}));
+    let answer = run(&mut s, "citation.sources", changed);
+    assert!(untouched(&s, &before) && left(&answer).is_empty(), "{answer}");
+    // One that was out of date before stays too: the entry it lacks may be one that a person took out.
+    let mut s = with_bibliography(&APA, "apa");
+    let was = entries(&s);
+    run(&mut s, "caret.docStart", json!({}));
+    run(&mut s, "citation.insert", json!({"source": {"tag": "Mos18", "author": "Moss, Ann", "title": "Tides", "year": "2018"}}));
+    let answer = step(&mut s, "citation.sources", &json!({"title": "Harbors and Ports"}));
+    assert_eq!((left(&answer), entries(&s)), (vec!["editedBibliography"], was));
+    // Of two each is taken for itself.
+    let mut s = with_bibliography(&APA, "apa");
+    edits[0].1(&mut s);
+    let before = s.doc.body[3..=last_entry(&s)].to_vec();
+    run(&mut s, "caret.docEnd", json!({}));
+    run(&mut s, "text.newParagraph", json!({}));
+    run(&mut s, "bibliography.insert", json!({"title": "Further Reading"}));
+    let answer = step(&mut s, "citation.sources", &json!({"title": "Harbors and Ports"}));
+    assert_eq!(left(&answer), ["editedBibliography"]);
+    assert!(untouched(&s, &before), "{:#?}", lines(&s));
+    assert_eq!(entries(&s).iter().filter(|line| line.contains("Harbors and Ports")).count(), 1, "{:#?}", lines(&s));
 }
 
 /// What a person wrote in the entries of an index stays when a source or the citation style changes, or

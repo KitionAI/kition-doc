@@ -68,7 +68,8 @@
 - A new source stays beside the others: with the author and year another one has, or with none, it gets a tag of its
   own. It took the other's place, and the citations of both showed it. A source that is changed keeps its place in the
   list, and its own citations and the bibliography that Kition Doc made follow: no other citation, no index and no
-  table. One sent back as it was changes nothing.
+  table. A bibliography that you changed by hand, in its words or its looks, stays until you choose Update Field, and
+  the editor says so. One sent back as it was changes nothing.
 - A cross-reference goes to the heading you choose, of two with the same words too: the first one that began with them
   was taken. “Above” and “below” are written in the language of the text, and Update Field writes them again. It put
   the heading's text in their place.
@@ -93,8 +94,9 @@
   .docx that has both keeps the contents' entries inside their field.
 - A bibliography, an index, a table of figures or of authorities that another program made stays as it is, with the
   words beside it: an update, a changed source, a new citation style and another list put a second one among its
-  entries. The editor says which one it left, and that it can be deleted and a new one inserted. The citations of such
-  a file follow their sources. What you wrote in an index by hand stays until you ask for an update.
+  entries. Update Field updates the page numbers in such a table of figures, and nothing else of it. The editor says
+  which one it left, and that it can be deleted and a new one inserted. The citations of such a file follow their
+  sources. What you wrote in an index by hand stays until you ask for an update.
 - Corrections with nothing filled in leaves the picture as it is: it was saved again, often as a larger file.
 
 ## 0.2.2027010117

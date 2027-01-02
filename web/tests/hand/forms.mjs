@@ -148,8 +148,8 @@ const list = [
     assert(await e.until(async () => /Ellis/.test(await shownText(e)), 30), `the citation is in the text (${await shownText(e)})`)
     await press(e, 'doc-cmd-citation.insert')
     await opens(e, 'Insert Citation again')
-    const sources = await e.kit.getByTestId('doc-sources-source').locator('option').allTextContents()
-    assert(sources.some((source) => source.includes('Northern Rivers')), `the source written before is offered (${sources})`)
+    const sources = () => e.kit.getByTestId('doc-sources-source').locator('option').allTextContents()
+    assert(await e.until(async () => (await sources()).some((source) => source.includes('Northern Rivers')), 30), `the source written before is offered (${await sources()})`)
     await cancel(e)
   }],
   ['cross-reference', async (e) => {

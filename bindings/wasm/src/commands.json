@@ -1186,7 +1186,7 @@
   }
  },
  "citation.sources": {
-  "description": "Adds a bibliography source, changes the one that has its `tag` (its citations and the bibliography follow, no other list) or removes one, and answers the source list. A bibliography another program made stays as it is: `left` and `note` on the changed source say so.",
+  "description": "Adds a bibliography source, changes the one that has its `tag` (its citations and the bibliography follow, no other list) or removes one, and answers the source list. A bibliography that was changed by hand or that another program made stays as it is: `left` and `note` on the changed source say so.",
   "params": {
    "add": {
     "additionalProperties": true,
@@ -2654,7 +2654,7 @@
   "description": "Inserts a document property (`title`, `author`, `subject`…) as a field at the caret."
  },
  "field.updateAll": {
-  "description": "Updates the fields in the selection (or the whole document): page numbers, dates, cross-references, citations, tables of contents, and the lists Kition made. A list another program made stays as it is: `left` names it, and `note` says what to do."
+  "description": "Updates the fields in the selection (or the whole document): page numbers, dates, cross-references, citations, tables of contents, and the lists Kition made, without what was changed in them by hand. A list another program made stays as it is, but for page numbers that are fields: `left` names it, and `note` says what to do."
  },
  "file.accessibility": {
   "description": "Answers accessibility issues in the document (missing alt text, heading order, table headers…) with where they are.",
