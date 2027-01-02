@@ -45,6 +45,8 @@
   arrows, Home and End work in it, Right at its end leaves it, and Undo takes the typing back step by step. Typing put
   plain text in its place. A click goes into an equation that is there, and what an input method chose or the clipboard's
   text is typed into it. An empty equation shows a box on the screen, never in a saved, printed or exported file.
+- A web address becomes a link once it is finished, with a space, Enter, Tab or a break, and the link is the whole
+  address. A full stop, colon or question mark inside it linked what was typed so far, and the rest stood behind the link.
 
 ## 0.2.2027010117
 

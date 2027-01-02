@@ -408,7 +408,9 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// Apply AutoCorrect to the word just before the caret (called after typing a space/punctuation):
-/// replacements, then ordinal superscripts, web addresses as links and sentence capitals.
+/// replacements, then ordinal superscripts, web addresses as links and sentence capitals. An address
+/// has punctuation inside it, so only a space finishes one; typed in it, a full stop or a colon
+/// changes nothing.
 pub fn autocorrect(s: &mut Session) -> Result<(), CmdError> {
     autocorrect_word(s, false)
 }
@@ -472,7 +474,10 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
         s.doc.format_range(&at(end - n), &at(end), &|c| c.vert_align = Some(kition_doc_doc::props::VertAlign::Superscript))?;
         return Ok(());
     }
-    if link_address(s, &f, start, caret, &word)? {
+    if is_address(&word) {
+        if on_enter || last == ' ' {
+            link_address(s, &f, start, caret, &word)?;
+        }
         return Ok(());
     }
     if starts_sentence(text.get(..start).unwrap_or("")) && should_capitalize(&word, if on_enter { '\n' } else { last }) {
@@ -489,20 +494,28 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
     Ok(())
 }
 
-/// Makes `word`, which begins at byte `start` of the paragraph of `f`, a link when it is a web address
-/// (trailing punctuation stays outside). Answers whether it is one; the caret is at `caret`.
-fn link_address(s: &mut Session, f: &Pos, start: usize, caret: usize, word: &str) -> Result<bool, CmdError> {
+/// Is `word` a web address?
+fn is_address(word: &str) -> bool {
     let lower = word.to_ascii_lowercase();
-    if !(lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("www.")) || word.len() <= 8 {
-        return Ok(false);
-    }
+    (lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("www.")) && word.len() > 8
+}
+
+/// What of the web address `word` is the link (the punctuation after it is not), and where it leads.
+fn address_link(word: &str) -> (&str, String) {
+    let url = word.trim_end_matches(|c: char| ".,;:!?)]\"'”’".contains(c));
+    let href = if word.to_ascii_lowercase().starts_with("www.") { format!("http://{url}") } else { url.to_string() };
+    (url, href)
+}
+
+/// Makes the web address `word`, which begins at byte `start` of the paragraph of `f`, a link
+/// (trailing punctuation stays outside); the caret is at `caret`.
+fn link_address(s: &mut Session, f: &Pos, start: usize, caret: usize, word: &str) -> Result<(), CmdError> {
     // A link that goes on after the caret is divided here, not finished: its address stays.
     let linked = |off: usize| s.doc.para_at(f).filter(|p| off < p.len()).and_then(|p| p.props_of_char(off).link.as_ref());
     if linked(caret).is_some() && linked(caret) == linked(start) {
-        return Ok(true);
+        return Ok(());
     }
-    let url = word.trim_end_matches(|c: char| ".,;:!?)]\"'”’".contains(c));
-    let href = if lower.starts_with("www.") { format!("http://{url}") } else { url.to_string() };
+    let (url, href) = address_link(word);
     let at = |off: usize| Pos { off, ..f.clone() };
     s.doc.format_range(&at(start), &at(start + url.len()), &|c| {
         c.link = Some(href.clone());
@@ -513,25 +526,39 @@ fn link_address(s: &mut Session, f: &Pos, start: usize, caret: usize, word: &str
     after.link = None;
     after.style = None;
     s.pending = Some(after);
-    Ok(true)
+    Ok(())
 }
 
-/// A page or column break a person puts in after a web address ends it: all of it is the link, where
-/// it has none or the one made as its first part was typed. The other corrections of a word wait for a
-/// space or Enter.
-pub(super) fn end_address(s: &mut Session) -> Result<(), CmdError> {
+/// The web address a person's caret stands right after: where it begins, and its text. None when it
+/// is a link to another address somebody gave it.
+fn address_before(s: &Session) -> Option<(usize, String)> {
     if !s.autocorrect_on || !s.by_person() || !s.sel.is_collapsed() {
-        return Ok(());
+        return None;
     }
-    let f = s.sel.focus.clone();
-    let Some((para, before)) = s.doc.para_at(&f).and_then(|p| Some((p, p.text.get(..f.off)?))) else { return Ok(()) };
+    let f = &s.sel.focus;
+    let para = s.doc.para_at(f)?;
+    let before = para.text.get(..f.off)?;
     let start = before.trim_end_matches(|c: char| !between_words(c)).len();
-    let word = before.get(start..).unwrap_or_default().to_string();
+    let word = before.get(start..)?;
     let typed = |to: &String| word.starts_with(to) || format!("http://{word}").starts_with(to);
-    if word.is_empty() || para.props_of_char(start).link.as_ref().is_some_and(|to| !typed(to)) {
-        return Ok(());
-    }
-    link_address(s, &f, start, f.off, &word).map(|_| ())
+    (is_address(word) && para.props_of_char(start).link.as_ref().is_none_or(typed)).then(|| (start, word.to_string()))
+}
+
+/// Whether the caret stands right after a web address that is not a link, all of it, yet
+/// ([`end_address`] changes something).
+pub(super) fn address_waits(s: &Session) -> bool {
+    let Some((start, word)) = address_before(s) else { return false };
+    let Some(para) = s.doc.para_at(&s.sel.focus) else { return false };
+    let (url, href) = address_link(&word);
+    para.run_ranges().any(|(range, c)| range.start < start + url.len() && range.end > start && c.link.as_deref() != Some(href.as_str()))
+}
+
+/// A tab or a break a person puts in after a web address ends it: all of it is the link. The other
+/// corrections of a word wait for a space or Enter.
+pub(super) fn end_address(s: &mut Session) -> Result<(), CmdError> {
+    let Some((start, word)) = address_before(s) else { return Ok(()) };
+    let f = s.sel.focus.clone();
+    link_address(s, &f, start, f.off, &word)
 }
 
 /// Does `c` stand between two words? A page break is white space to Unicode, a column break is not.

@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-address-is-linked-whole
+feature: doc.text.typing
+intent: >-
+  A web address becomes a link once it is finished, with a space, Enter, Tab, or a page or column
+  break, and the link leads to all of it. A full stop, colon or question mark inside the address linked what
+  was typed so far, and the rest of it stood behind the link. The punctuation after an address stays out of
+  the link, and the other corrections a punctuation mark sets off are as they were.
+layer: gate
+source:
+  kind: issue
+  from: a typed address with only its first half a link (2027-01-01)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: an_address_is_linked_whole_when_it_is_finished }
+  - cargo-test: { package: kition-doc-engine, filter: tab_in_a_cell_finishes_an_address }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2027-01-01"

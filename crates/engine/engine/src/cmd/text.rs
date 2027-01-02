@@ -16,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"to": Pos, "copy"?: bool}"#)
             .when(|s| if s.sel.is_collapsed() { Some("nothing is selected") } else { None }),
         CommandSpec::new("text.newParagraph", "New Paragraph", "Editing", new_paragraph).key("Enter"),
-        CommandSpec::new("text.lineBreak", "Line Break", "Editing", |s, _| ins_char(s, '\n')).key("Shift+Enter"),
+        CommandSpec::new("text.lineBreak", "Line Break", "Editing", |s, _| ins_break(s, '\n')).key("Shift+Enter"),
         CommandSpec::new("text.pageBreak", "Page Break", "Insert › Pages", |s, _| ins_break(s, PAGE_BREAK)).key("Mod+Enter"),
         CommandSpec::new("text.columnBreak", "Column Break", "Layout › Breaks", |s, _| ins_break(s, COLUMN_BREAK)).key("Mod+Shift+Enter"),
         // Tab and Shift+Tab that only go to another table cell are no undo step:
@@ -265,8 +265,11 @@ fn split_at(s: &mut Session, at: &Pos) -> CmdResult {
 
 /// In a table: next cell (adds a row at the end). At the start of a list item: demote. Else a tab.
 /// Whether Tab only goes to the next cell: the caret in a table cell that is not the table's last
-/// (where Tab adds a row), with no column block.
+/// (where Tab adds a row), with no column block, and not after a web address it finishes.
 fn tab_moves_only(s: &Session, _: &Value) -> bool {
+    if super::tools::address_waits(s) {
+        return false;
+    }
     let Some((tpath, r, c)) = s.sel.focus.path.cell() else { return false };
     let Some(t) = s.doc.table(s.sel.focus.story, &tpath) else { return false };
     let row_len = t.rows.get(r).map_or(0, |x| x.cells.len());
@@ -279,7 +282,11 @@ fn back_tab_moves_only(s: &Session, _: &Value) -> bool {
 }
 
 fn tab(s: &mut Session, _: &Value) -> CmdResult {
+    let pending = s.pending.clone();
+    super::tools::end_address(s)?;
     if let Some((tpath, r, c)) = s.sel.focus.path.cell() {
+        // What the address left for the typing after it is for its own cell.
+        s.pending = pending;
         let story = s.sel.focus.story;
         let Some(t) = s.doc.table(story, &tpath) else { return ins_char(s, '\t') };
         let row_len = t.rows.get(r).map(|x| x.cells.len()).unwrap_or(0);

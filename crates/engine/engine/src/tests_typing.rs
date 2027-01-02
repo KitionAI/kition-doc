@@ -203,6 +203,61 @@ fn ordinals_become_superscript() {
     assert!(!sup("1th"));
 }
 
+/// The linked text of body paragraph `block` and where each piece leads.
+fn links(s: &Session, block: usize) -> Vec<(String, String)> {
+    let Some(p) = s.doc.body.get(block).and_then(|b| b.as_para()) else { return Vec::new() };
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (range, c) in p.run_ranges() {
+        let Some(to) = c.link.clone() else { continue };
+        match out.last_mut() {
+            Some((text, last)) if *last == to => text.push_str(&p.text[range]),
+            _ => out.push((p.text[range].to_string(), to)),
+        }
+    }
+    out
+}
+
+/// An address is a link once it is finished (regressions/issue-address-is-linked-whole): the full stops,
+/// colons and question marks inside it link nothing yet.
+#[test]
+fn an_address_is_linked_whole_when_it_is_finished() {
+    let whole = |address: &str| {
+        let to = if address.starts_with("www.") { format!("http://{address}") } else { address.to_string() };
+        vec![(address.to_string(), to)]
+    };
+    for address in ["http://www.example.com/a", "www.example.com", "https://example.org:8080/find?q=1,2;3!4"] {
+        let mut s = typed(&format!("See {address}"));
+        assert_eq!(links(&s, 0), [], "{address}: not finished yet");
+        run(&mut s, "caret.docStart", json!({}));
+        assert_eq!(links(&s, 0), [], "{address}: left unfinished, none of it is a link");
+        for end in [" ", "\n", "\t", ", ", "? "] {
+            assert_eq!(links(&typed(&format!("See {address}{end}")), 0), whole(address), "{address} then {end:?}");
+        }
+        let mut s = typed(&format!("See {address}"));
+        run(&mut s, "text.lineBreak", json!({}));
+        typ(&mut s, "x ");
+        assert_eq!(links(&s, 0), whole(address), "{address} then a line break");
+    }
+    // Punctuation still corrects the other words.
+    assert_eq!(typed("teh, wait....").doc.plain_text(StoryRef::Body), "The, wait….");
+}
+
+/// Tab after an address in a table's cell finishes it and goes on; the next cell's text is no link,
+/// and where there is nothing to finish Tab is no step to undo.
+#[test]
+fn tab_in_a_cell_finishes_an_address() {
+    let mut s = s();
+    run(&mut s, "table.insert", json!({"rows": 1, "columns": 3}));
+    typ(&mut s, "www.example.com\tnext");
+    let cell = |s: &Session, c: u32| s.doc.para(StoryRef::Body, &kition_doc_doc::Path(vec![0, 0, c, 0])).unwrap().clone();
+    assert_eq!(cell(&s, 0).props_of_char(4).link.as_deref(), Some("http://www.example.com"));
+    assert_eq!((cell(&s, 1).text.as_str(), cell(&s, 1).props_of_char(0).link.as_deref()), ("next", None));
+    run(&mut s, "text.backTab", json!({}));
+    let steps = s.undo_step();
+    run(&mut s, "text.tab", json!({}));
+    assert_eq!(s.undo_step(), steps);
+}
+
 #[test]
 fn web_addresses_become_links() {
     let mut s = typed("see https://example.org/log, then ");
