@@ -874,6 +874,33 @@ fn toc_field_wraps_its_entries() {
     assert_eq!(ps[1].props.style.as_deref(), Some("TOC1"));
 }
 
+/// A table of figures before the table of contents is a field of its own: the contents' field is around
+/// their entries all the same.
+#[test]
+fn toc_field_wraps_its_entries_after_a_table_of_figures() {
+    let list = |words: &str, style: &str, code: &str| {
+        let mut p = Paragraph::with_text(words, CharProps::default()).styled(style);
+        let field = InlineObject::Field { instr: code.into(), result: String::new(), locked: false, code_runs: Vec::new(), code_fields: Vec::new() };
+        p.insert_object(p.len(), field, &CharProps::default()).unwrap();
+        p
+    };
+    let entry = |words: &str, style: &str| Paragraph::with_text(words, CharProps::default()).styled(style);
+    let d = doc_with(vec![
+        list("", "Normal", "TOC \\c \"Figure\""),
+        entry("Figure 1: A quay\t1", "ListEntry"),
+        list("Contents", "TOCHeading", "TOC \\o \"1-3\" \\h \\z \\u"),
+        entry("Intro\t1", "TOC1"),
+    ]);
+    let bytes = kition_doc_docx::write(&d).expect("write");
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml).unwrap();
+    let intro = xml.find("Intro").unwrap();
+    assert!(xml[..intro].rfind(r#"fldCharType="begin""#) > xml[..intro].rfind(r#"fldCharType="end""#), "the entries are in the field: {xml}");
+    let r = kition_doc_docx::read(&bytes).expect("read");
+    assert_eq!(paras(&r).iter().map(|p| p.plain_text()).collect::<Vec<_>>(), ["", "Figure 1: A quay\t1", "Contents", "Intro\t1"]);
+}
+
 /// Table Layout › Text Direction: each direction is written as `w:textDirection`
 /// value and read back.
 #[test]

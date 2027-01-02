@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-contents-and-figures-apart
+feature: doc.references.notes-toc
+intent: >-
+  An update does not take a table of figures for the table of contents, in a document that has only the first or
+  has it before the other, and a saved .docx has the contents' field around their entries.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: Update Fields that wrote the headings into a table of figures (2027-01-02)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_table_of_figures_is_no_table_of_contents }
+  - cargo-test: { package: kition-doc-docx, test: roundtrip, filter: toc_field_wraps_its_entries_after_a_table_of_figures }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2027-01-02"

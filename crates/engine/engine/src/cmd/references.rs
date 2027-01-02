@@ -2,7 +2,7 @@
 
 use kition_doc_doc::para::{InlineObject, NoteKind};
 use kition_doc_doc::props::{CharProps, NumRef, TabAlign, TabLeader, TabStop};
-use kition_doc_doc::{Block, Paragraph, PartKind, Path, Pos, StoryRef, para_block};
+use kition_doc_doc::{Block, ListField, Paragraph, PartKind, Path, Pos, StoryRef, para_block};
 use serde_json::{Value, json};
 
 use super::{delete_selection, sel_result};
@@ -127,13 +127,14 @@ pub fn outline(s: &Session) -> Value {
     })
 }
 
+/// Whether `o` is the field of a table of contents: a `TOC` that makes no table of figures.
+fn is_toc(o: &InlineObject) -> bool {
+    matches!(o, InlineObject::Field { instr, .. } if instr.trim_start().to_ascii_uppercase().starts_with("TOC") && ListField::of(instr).is_none())
+}
+
 /// The TOC block range in the body: the paragraph holding the TOC field and the TOC entries after it.
 fn toc_range(s: &Session) -> Option<(usize, usize)> {
-    let start = s.doc.body.iter().position(|b| {
-        b.as_para().is_some_and(|p| {
-            p.objects.iter().any(|o| matches!(o, InlineObject::Field { instr, .. } if instr.trim_start().to_ascii_uppercase().starts_with("TOC")))
-        })
-    })?;
+    let start = s.doc.body.iter().position(|b| b.as_para().is_some_and(|p| p.objects.iter().any(is_toc)))?;
     let mut end = start;
     while let Some(Block::Para(p)) = s.doc.body.get(end + 1).map(|b| &**b) {
         if p.props.style.as_deref().is_some_and(|st| s.doc.styles.is_toc_entry(st)) {

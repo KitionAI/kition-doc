@@ -1539,6 +1539,29 @@ fn toc_page_number_for_heading_above_toc() {
     }
 }
 
+/// A table of figures is made by a `TOC` field too: an update does not write the headings into it, and a
+/// table of contents stands beside it.
+#[test]
+fn a_table_of_figures_is_no_table_of_contents() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Ports"}));
+    run(&mut s, "paragraph.heading1", json!({}));
+    run(&mut s, "text.newParagraph", json!({}));
+    run(&mut s, "caption.insert", json!({"text": "A quay"}));
+    run(&mut s, "caret.docEnd", json!({}));
+    run(&mut s, "text.newParagraph", json!({}));
+    run(&mut s, "tableOfFigures.insert", json!({}));
+    let before = text(&s);
+    for id in ["field.updateAll", "toc.update"] {
+        run(&mut s, id, json!({}));
+        assert_eq!(text(&s), before, "{id}");
+    }
+    run(&mut s, "toc.insert", json!({}));
+    let t = text(&s);
+    let count = |line: &str| t.matches(line).count();
+    assert_eq!((count("Ports\t"), count("Figure 1: A quay\t")), (1, 1), "{t:?}");
+}
+
 #[test]
 fn failed_command_leaves_document_unchanged() {
     let mut s = s();

@@ -43,7 +43,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 pub use color::{Color, ColorKept, Palette};
-pub use fields::FieldRange;
+pub use fields::{FieldRange, ListField};
 pub use numbering::{ListKind, Numbering};
 pub use para::{InlineObject, Paragraph, Run, field_code_runs};
 pub use props::{Align, CharProps, ContentControl, ControlKind, ControlOption, ParaProps, Rgb, Wrapper, WrapperKind};

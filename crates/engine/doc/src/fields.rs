@@ -44,6 +44,33 @@ pub fn is_ref_instr(instr: &str) -> bool {
     instr.split_whitespace().next().is_some_and(|word| ["REF", "PAGEREF", "NOTEREF"].iter().any(|key| word.eq_ignore_ascii_case(key)))
 }
 
+/// A list that a field makes from the document: its saved result is the entries, paragraphs of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListField {
+    /// The sources cited (`BIBLIOGRAPHY`).
+    Bibliography,
+    /// The entries marked with `XE` (`INDEX`).
+    Index,
+    /// The captions with one label (`TOC` with a `\c` switch).
+    Figures,
+    /// The citations marked with `TA` (`TOA`).
+    Authorities,
+}
+
+impl ListField {
+    /// The list `instr` makes; `None` for any other field, a table of contents too.
+    pub fn of(instr: &str) -> Option<Self> {
+        let mut words = instr.split_whitespace();
+        match words.next()?.to_ascii_uppercase().as_str() {
+            "BIBLIOGRAPHY" => Some(Self::Bibliography),
+            "INDEX" => Some(Self::Index),
+            "TOA" => Some(Self::Authorities),
+            "TOC" if words.any(|word| word.get(..2).is_some_and(|switch| switch.eq_ignore_ascii_case("\\c"))) => Some(Self::Figures),
+            _ => None,
+        }
+    }
+}
+
 impl Marker {
     /// The block list it is in.
     fn list(&self) -> &[u32] {

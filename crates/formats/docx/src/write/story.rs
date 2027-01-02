@@ -1779,8 +1779,9 @@ fn is_chunk(o: &InlineObject) -> bool {
     matches!(o, InlineObject::Opaque { xml, .. } if xml.starts_with("<w:altChunk"))
 }
 
+/// Whether `instr` makes a table of contents; a `TOC` of captions makes a table of figures.
 fn is_toc(instr: &str) -> bool {
-    instr.trim_start().get(..3).is_some_and(|k| k.eq_ignore_ascii_case("TOC"))
+    instr.trim_start().get(..3).is_some_and(|k| k.eq_ignore_ascii_case("TOC")) && kition_doc_doc::ListField::of(instr).is_none()
 }
 
 /// The engine's TOC: a paragraph holding an empty `TOC` field, then its TOC-styled entries.

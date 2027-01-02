@@ -88,6 +88,8 @@
 - Field takes any field code you write, beside the kinds it lists, and Quick Parts › Delete a Saved Part deletes one.
 - The link of a web address ends before the full-width punctuation after it, and a closing bracket belongs to it when
   the address opened that bracket. Tab behind an address goes to the next cell in a protected document too.
+- An update no longer takes a table of figures for the table of contents and writes the headings into it, and a saved
+  .docx that has both keeps the contents' entries inside their field.
 
 ## 0.2.2027010117
 
