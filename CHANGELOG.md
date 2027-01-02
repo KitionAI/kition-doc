@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2027010117
+
 - A document with a column break right after a web address, and Enter after that, can be saved: the break was taken into the
   link's address, which no .docx can hold, and every save was refused. The address before a page or column break becomes
   the link, all of it, whatever is typed next. A page or column break, a space or Enter inside a link leaves its address
