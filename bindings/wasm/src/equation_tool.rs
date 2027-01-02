@@ -40,13 +40,20 @@ impl DocDocument {
         if !self.in_equation() {
             return Ok(false);
         }
+        if self.closed_to_typing() {
+            return Ok(true);
+        }
         self.equation("equation.type", json!({ "text": text }))?;
         Ok(true)
     }
 
     /// Puts the caret in the equation at `at`, at `pos` in it (its end by default).
     fn go_into_equation(&self, at: &Pos, pos: Option<Value>) -> Result<(), String> {
-        self.equation("caret.set", json!({ "pos": self.pos_value(at) }))?;
+        self.text_tool.told_closed.set(false);
+        // A place in the equation the caret is in already is a move inside it.
+        if self.session.borrow().math.as_ref().is_none_or(|math| math.at != *at) {
+            self.equation("caret.set", json!({ "pos": self.pos_value(at) }))?;
+        }
         self.equation("equation.edit", pos.map_or_else(|| json!({}), |pos| json!({ "pos": pos })))
     }
 
@@ -54,6 +61,22 @@ impl DocDocument {
     fn equations_closed(&self) -> bool {
         let session = self.session.borrow();
         session.comment_only() || session.read_mode_refuses("equation.type")
+    }
+
+    /// Whether the document's protection keeps the equation the caret is in as it is. The person is told,
+    /// at the first key that would change it and not again while the caret is in it; the caret goes on
+    /// moving, and out of it.
+    fn closed_to_typing(&self) -> bool {
+        let session = self.session.borrow();
+        if !equation::closed(&session) {
+            return false;
+        }
+        let tracked = session.doc.settings.protection.as_deref() == Some("trackedChanges");
+        drop(session);
+        if !self.text_tool.told_closed.replace(true) {
+            self.session.borrow_mut().ui_requests.push(json!({ "open": "equationClosed", "tracked": tracked }));
+        }
+        true
     }
 
     /// A press on an equation of the flow the press is in: the caret goes into it, at the place
@@ -95,6 +118,7 @@ impl DocDocument {
     /// A key with the caret in an equation, or next to one. Answers whether it was the equation's.
     pub(crate) fn equation_key(&mut self, name: &str, mods: ToolMods) -> Result<bool, String> {
         if !self.in_equation() {
+            self.text_tool.told_closed.set(false);
             return self.arrow_into_equation(name, mods);
         }
         let held = mods.command || mods.control || mods.alt;
@@ -105,7 +129,7 @@ impl DocDocument {
             "Enter" if !held && !mods.shift => Some("equation.enter"),
             _ => None,
         } {
-            if !self.equations_closed() {
+            if !self.equations_closed() && !self.closed_to_typing() {
                 self.equation(command, json!({}))?;
             }
             return Ok(true);

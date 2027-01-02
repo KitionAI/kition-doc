@@ -90,6 +90,8 @@ pub(crate) struct TextTool {
     clicks: u8,
     /// The pointer's last place (document pixels), its keys and the zoom.
     pub(crate) at: Option<(f64, f64, ToolMods, f64)>,
+    /// Whether the person was told that the equation the caret is in takes no typing (`equation_tool`).
+    pub(crate) told_closed: std::cell::Cell<bool>,
 }
 
 impl Gesture {

@@ -47,6 +47,9 @@
   text is typed into it. An empty equation shows a box on the screen, never in a saved, printed or exported file.
 - Looking at an equation changes nothing, and typing in one leaves the rest of it alone: only what is typed is built up.
   The text `km/h`, plain brackets, a bold letter, a sum's limits above and below and a line break put in by hand stay.
+- In a protected document the caret goes into an equation and out of it, and typing there is refused once, in words. Each
+  arrow and click showed an error and the caret stayed inside. Where only tracked changes are allowed, an equation that is
+  put in is tracked and can be typed, and one that was there is closed to typing. A tracked equation stays one in a .docx.
 - A web address becomes a link once it is finished, with a space, Enter, Tab or a break, and the link is the whole
   address. A full stop, colon or question mark inside it linked what was typed so far, and the rest stood behind the link.
 - The ribbon's buttons ask for what they need: Vertical Alignment, Line Numbers, Watermark, Page Color, Citation Style

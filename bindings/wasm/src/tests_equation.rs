@@ -539,3 +539,71 @@ fn keys_and_pastes_that_put_nothing_in_change_nothing() {
     doc.execute("edit.paste", json!({ "text": "x+".repeat(5_000) })).unwrap();
     assert!(equations(&doc)[0].matches("x+").count() == 5_000);
 }
+
+/// The notices a response asks the editor to show.
+fn notices(response: &ToolResponse) -> Vec<Value> {
+    let asked = response.requests.iter();
+    asked
+        .filter_map(|request| match request {
+            ToolRequest::Dialog { name, params } if name == "equationClosed" => Some(params.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// In a protected document the caret goes through an equation and out of it; what is typed there changes
+/// nothing, and the person is told so once.
+#[test]
+fn a_protected_equation_is_looked_at_and_left() {
+    for mode in ["readOnly", "comments", "forms", "trackedChanges"] {
+        let mut doc = DocDocument::open("Equation.docx", &written_elsewhere(BRACKETS)).unwrap();
+        doc.set_editing(true);
+        // Something typed still waits to be built up when the protection comes.
+        doc.execute("caret.set", json!({ "pos": { "story": "body", "path": [0], "off": 5 } })).unwrap();
+        key(&mut doc, "ArrowLeft");
+        typed(&mut doc, "+1/2");
+        doc.execute("file.restrictEditing", json!({ "mode": mode })).unwrap();
+        let before = (equations(&doc), doc.version().unwrap());
+        assert_eq!(doc.inspect().unwrap()["equation"], json!(true), "{mode}");
+        let mut told = Vec::new();
+        for text in ["1", "^", "2"] {
+            told.extend(notices(&KitTools::text(&mut doc, text, 1.0).unwrap()));
+        }
+        for name in ["Backspace", "Delete", "Enter"] {
+            told.extend(notices(&doc.key(name, ToolMods::default(), 1.0).unwrap()));
+        }
+        assert_eq!(told, [json!({ "tracked": mode == "trackedChanges" })], "{mode}: told once");
+        for name in ["ArrowLeft", "Home", "End", "ArrowRight"] {
+            key(&mut doc, name);
+        }
+        assert_eq!(doc.inspect().unwrap()["equation"], json!(false), "{mode}: the caret is out of it");
+        // In again by an arrow: told again at the next key, and out by a click.
+        key(&mut doc, "ArrowLeft");
+        assert_eq!(notices(&KitTools::text(&mut doc, "1", 1.0).unwrap()).len(), 1, "{mode}");
+        let inside = caret(&doc);
+        click(&mut doc, (inside.0 + 60.0, inside.1 + inside.2 / 2.0));
+        assert_eq!(doc.inspect().unwrap()["equation"], json!(false), "{mode}");
+        assert!((equations(&doc), doc.version().unwrap()) == before, "{mode}: nothing changed");
+    }
+}
+
+/// Where only tracked changes are allowed, an equation that is put in is one, and is typed in; a change to
+/// one that was there before is refused, an agent's too.
+#[test]
+fn a_new_equation_is_a_tracked_insertion() {
+    let mut doc = DocDocument::open("Equation.docx", &written_elsewhere(BRACKETS)).unwrap();
+    doc.set_editing(true);
+    doc.execute("file.restrictEditing", json!({ "mode": "trackedChanges" })).unwrap();
+    doc.execute("caret.docEnd", json!({})).unwrap();
+    doc.execute("equation.insert", json!({})).unwrap();
+    typed(&mut doc, "x^2 ");
+    assert_eq!(equations(&doc), ["f(x)=x/2", "x^2"]);
+    doc.execute("caret.set", json!({ "pos": { "story": "body", "path": [0], "off": 4 } })).unwrap();
+    let refused = doc.execute("equation.set", json!({ "linear": "y" })).unwrap_err();
+    assert!(refused.contains("cannot be tracked"), "{refused}");
+    let bytes = doc.save(Some("Equation.docx")).unwrap();
+    let mut doc = DocDocument::open("Equation.docx", &bytes).unwrap();
+    doc.execute("file.restrictEditing", json!({ "mode": "none" })).unwrap();
+    doc.execute("change.rejectAll", json!({})).unwrap();
+    assert_eq!((text(&doc).as_str(), equations(&doc)), ("See # here", vec!["f(x)=x/2".to_owned()]), "the insertion is taken back");
+}

@@ -559,11 +559,14 @@ impl Writer<'_> {
                 }
             }
             InlineObject::Equation { linear, display, math, .. } => {
+                // Put in or deleted with changes tracked, it stands in the change as a run does.
+                self.rev_open(w, props);
                 // Automatic equation numbers become text: Word numbers nothing by itself.
                 match kition_office_core::math::resolve_numbers(math, *display, &mut self.eq_number) {
                     Some(m) => super::math::write_equation(w, linear, *display, &m, props),
                     None => super::math::write_equation(w, linear, *display, math, props),
                 }
+                self.rev_close(w, props);
             }
             InlineObject::Field { instr, result, locked, code_runs, code_fields } => {
                 self.field(w, instr, code_runs, code_fields, result, *locked, props)

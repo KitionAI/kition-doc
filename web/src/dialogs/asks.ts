@@ -103,7 +103,9 @@ export const REQUESTS: Record<string, (context: AskContext, params: Record<strin
       entries: count(params.entries),
     })
   },
-  // Not the engine's commands': the binding asks for it when a person Cmd+clicks a link.
+  // Nor these two the engine's commands': a person types in an equation the document's protection keeps as it is, and
+  // Cmd+clicks a link.
+  equationClosed: (c, params) => c.tell(params.tracked === true ? 'equationUntracked' : 'equationProtected'),
   openUrl: (c, params) => {
     if (typeof params.url === 'string') c.openUrl(params.url)
   },

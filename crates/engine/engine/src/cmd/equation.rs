@@ -3,14 +3,14 @@
 //! form, inline/display, justification and equation numbers.
 
 use kition_doc_doc::para::OBJ;
-use kition_doc_doc::{InlineObject, Pos};
+use kition_doc_doc::{InlineObject, Pos, RevisionKind};
 use kition_office_core::math::edit::{self as me, MathPos, TypeStyle};
 use kition_office_core::math::latex::{parse_latex, to_latex};
 use kition_office_core::math::{Arg, MNode, Math, MathJc, parse_linear, to_linear};
 use serde_json::{Value, json};
 
 use super::equation_typing::{Typed, Typing};
-use super::{delete_selection, sel_result, split_para};
+use super::{delete_selection, new_revision, sel_result, split_para};
 use crate::{CmdError, CmdResult, CommandSpec, MathEdit, Selection, Session, p};
 
 fn editing(s: &Session) -> Option<&'static str> {
@@ -120,6 +120,11 @@ fn with_eq<R>(s: &mut Session, at: &Pos, f: impl FnOnce(&mut Math, &mut bool) ->
     if (&math, now_display) == (&before, was_display) {
         return Ok(r);
     }
+    if leaves_no_mark(s, at) {
+        return Err(CmdError::Disabled(
+            "only tracked changes are allowed in this document, and a change inside an equation cannot be tracked: insert the new equation beside it and delete this one".into(),
+        ));
+    }
     let para = s.doc.para_mut(at.story, &at.path)?;
     if let Some(InlineObject::Equation { linear, display, math: stored, .. }) = para.object_at_mut(at.off) {
         *linear = if math.linear { plain(&math.nodes) } else { to_linear(&math.nodes) };
@@ -153,6 +158,22 @@ fn would_change(s: &Session, f: impl FnOnce(&mut Typing)) -> bool {
     f(&mut typing);
     typing.end();
     math.nodes != before
+}
+
+/// Whether a change inside the equation at `at` breaks the document's Restrict Editing: only tracked
+/// changes are allowed, and one inside an equation leaves no mark unless the equation is itself one.
+fn leaves_no_mark(s: &Session, at: &Pos) -> bool {
+    s.doc.settings.protection.as_deref() == Some("trackedChanges") && s.doc.para_at(at).is_some_and(|para| para.props_of_char(at.off).ins.is_none())
+}
+
+/// Whether the equation the caret is in takes no typing: the document is protected (read only, comments
+/// or forms), or it takes tracked changes alone and this would be none.
+pub fn closed(s: &Session) -> bool {
+    match (s.doc.settings.protection.as_deref(), &s.math) {
+        (Some("trackedChanges"), Some(m)) => leaves_no_mark(s, &m.at),
+        (Some("trackedChanges") | None, _) => false,
+        _ => true,
+    }
 }
 
 /// All the text of an equation's runs (its linear form while shown linear).
@@ -207,7 +228,11 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
 
 fn insert_nodes_as_equation(s: &mut Session, nodes: Arg, v: &Value) -> CmdResult {
     s.math = None;
-    let props = s.typing_props();
+    let mut props = s.typing_props();
+    // New, as typed text is: a tracked insertion when changes are tracked.
+    props.fmt_change = None;
+    props.del = None;
+    props.ins = s.doc.settings.track_changes.then(|| new_revision(s, RevisionKind::Insert));
     let at = delete_selection(s)?;
     // On an empty line it's a display equation, in text an inline one.
     let empty_line = s.doc.para_at(&at).is_none_or(|p| p.text.trim().is_empty());
@@ -373,7 +398,7 @@ fn nodes_of(s: &Session, at: &Pos) -> Option<Arg> {
 /// an edit, a part of the typing before it (`equation.type` with nothing to type); nothing waiting,
 /// nothing changes.
 pub fn finish(s: &mut Session) -> Result<(), CmdError> {
-    if waits(s) && !s.read_mode_refuses("equation.type") && !s.comment_only() {
+    if waits(s) && !closed(s) && !s.read_mode_refuses("equation.type") && !s.comment_only() {
         s.run("equation.type", &json!({"text": ""}))?;
     }
     Ok(())

@@ -8,7 +8,9 @@ intent: >-
   caret, so the text `km/h` became a fraction, plain brackets became growing ones, a bold letter lost its weight and
   a sum its limits above and below. What a person types is built up where it is typed, with the operand it takes
   from its left, and the rest of the equation keeps its form. A Backspace or Delete that takes nothing away leaves
-  no undo step, and a pasted text too long for an equation is refused whole.
+  no undo step, and a pasted text too long for an equation is refused whole. In a protected document the
+  caret goes through an equation and out of it, typing there changes nothing, and the person is told once; where only
+  tracked changes are allowed the same holds for an equation that is no tracked insertion itself.
 layer: gate
 source:
   kind: issue
