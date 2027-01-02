@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-edit-comment-mentions
+feature: doc.review.comments
+intent: >-
+  Edit Comment asks for the new words of a comment of one's own, the last one written in the thread first and
+  any other of them by its words, and keeps whom it mentions where the name is still in the words. An edit took
+  every mention out, and only the thread's first comment could be reached.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: mentions lost when a comment was edited by hand (2027-01-01)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/asks.mjs, chromium, comment-words]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 240
+since: "2027-01-01"

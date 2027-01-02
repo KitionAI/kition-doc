@@ -50,14 +50,6 @@ const description = async (query: Query) => {
   return { text: paragraph?.objects?.[before]?.altText ?? '' }
 }
 
-/** The words of the comment a person edits: the first of the selected thread. */
-const commentWords = async (query: Query, thread: string | null) => {
-  if (!thread) return null
-  const threads = await query<Array<{ id: string; comments?: Array<{ body?: string }> }>>('comment.list')
-  const body = threads?.find(({ id }) => id === thread)?.comments?.[0]?.body
-  return body === undefined ? null : { id: thread, body }
-}
-
 export const FORMS: Readonly<Record<string, Form>> = {
   // Design
   'theme.set': { first: true, fields: { name: { label: 'field.theme', asked: true, choices: THEMES } } },
@@ -144,7 +136,6 @@ export const FORMS: Readonly<Record<string, Form>> = {
   'mailMerge.labels': { first: true, fields: { text: { label: 'field.labelText', asked: true }, rows: { label: 'field.labelRows' }, columns: { label: 'field.labelColumns' } }, values: async () => ({ rows: 10, columns: 3 }) },
 
   // Review
-  'comment.edit': { first: true, fields: { body: { label: 'field.comment', asked: true } }, values: (query, { thread }) => commentWords(query, thread) },
   'comment.reply': { first: true, fields: { body: { label: 'field.reply', asked: true } }, values: async (_, { thread }) => (thread ? { id: thread } : null) },
   'spelling.language': {
     first: true,

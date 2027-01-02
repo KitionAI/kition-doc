@@ -1,5 +1,6 @@
 import { type MutableRefObject } from 'react'
 import { usePickPicture, type PickPicture } from '../pickPicture'
+import { CommentText } from './CommentText'
 import { CrossReference } from './CrossReference'
 import { FontDialog } from './FontDialog'
 import { LinkDialog } from './LinkDialog'
@@ -42,6 +43,8 @@ export function DocDialogs({ pick }: { pick: MutableRefObject<PickPicture> }) {
       return <Sources key={count} cite={false} />
     case 'recipients':
       return <Recipients key={count} />
+    case 'comment':
+      return <CommentText key={count} />
     default:
       return null
   }

@@ -144,6 +144,8 @@ export const OWN_WINDOWS: Record<string, { open: (context: AskContext) => void; 
   'crossReference.insert': { open: (c) => c.dialog('crossReference'), fills: ['target'] },
   'citation.insert': { open: (c) => c.dialog('citation'), fills: ['tag', 'source'] },
   'citation.sources': { open: (c) => c.dialog('sources'), fills: ['add', 'remove'] },
+  // The selected thread's (the button is grey without one).
+  'comment.edit': { open: (c) => c.dialog('comment'), fills: ['body'] },
   'mailMerge.recipients': { open: (c) => c.dialog('recipients'), fills: ['csv', 'path', 'rows'] },
   'mailMerge.editRecipients': { open: (c) => c.dialog('recipients'), fills: ['csv', 'path', 'rows'] },
 }

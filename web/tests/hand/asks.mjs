@@ -114,6 +114,36 @@ const list = [
     assert(await e.until(async () => /2021[^]*2019/.test(await shown(e, 0)), 30), `the citation in the text follows (${await shown(e, 0)})`)
     assert.deepEqual(await titles(), ['Northern Rivers', 'Southern Rivers'], 'in its place')
   }],
+  ['comment-words', async (e) => {
+    await start(e)
+    await e.setup('select.range', { anchor: at([0], 0), focus: at([0], 5) })
+    const mention = (body) => [{ person: 'user:ann', name: 'Ann Lee', start: body.indexOf('@'), length: 8 }]
+    await e.setup('comment.add', { body: 'Ask @Ann Lee today', mentions: mention('Ask @Ann Lee today') })
+    const thread = async () => ((await e.read('comment.list')) ?? [])[0]
+    assert(await e.until(async () => (await thread())?.comments?.length === 1, 30), 'setup')
+    await e.setup('comment.reply', { id: (await thread()).id, body: 'Or @Ann Lee tomorrow', mentions: mention('Or @Ann Lee tomorrow') })
+    await tab(e, 'review')
+    const panel = e.kit.getByTestId('doc-comments-panel')
+    if (!(await panel.isVisible().catch(() => false))) await press(e, 'doc-cmd-view.comments').catch(() => e.kit.getByTestId('doc-comments').click())
+    await e.kit.getByTestId('doc-comments-panel-thread').first().click()
+    const button = await e.ribbon('doc-cmd-comment.edit')
+    assert(await e.until(async () => await button.isEnabled(), 30), 'one’s own comment can be written anew')
+    await button.click()
+    assert(await e.until(async () => (await dialog(e).count()) === 1, 40), 'Edit Comment opens a window')
+    const body = e.kit.getByTestId('doc-comment-body')
+    assert.equal(await body.inputValue(), 'Or @Ann Lee tomorrow', 'the last one written')
+    await body.fill('Or rather @Ann Lee on Friday')
+    await ok(e)
+    const said = async () => (await thread()).comments.map((comment) => [comment.body, (comment.mentions ?? []).map(({ name, start }) => `${name} ${start}`).join()])
+    assert(await e.until(async () => (await said())[1][0] === 'Or rather @Ann Lee on Friday', 30), `the reply has its new words (${JSON.stringify(await said())})`)
+    assert.deepEqual(await said(), [['Ask @Ann Lee today', 'Ann Lee 4'], ['Or rather @Ann Lee on Friday', 'Ann Lee 10']], 'and mentions whom it did')
+    // The first of the two, by its words.
+    await button.click()
+    await e.kit.getByTestId('doc-comment-which').selectOption({ index: 0 })
+    await body.fill('Ask somebody else')
+    await ok(e)
+    assert(await e.until(async () => (await said())[0].join('|') === 'Ask somebody else|', 30), `the first says and mentions nobody (${JSON.stringify(await said())})`)
+  }],
 ]
 
 await segments('asks', list, (which) => open({ which, width: 1900 }))

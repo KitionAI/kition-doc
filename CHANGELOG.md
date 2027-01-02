@@ -71,6 +71,8 @@
 - A cross-reference goes to the heading you choose, of two with the same words too: the first one that began with them
   was taken. “Above” and “below” are written in the language of the text, and Update Field writes them again. It put
   the heading's text in their place.
+- Edit Comment opens your last comment of the selected thread, lists your other ones there, and keeps the people a
+  comment mentions where their names are still in it.
 
 ## 0.2.2027010117
 
