@@ -14,21 +14,19 @@ import {
   useEngineQuery,
   useKitEditor,
 } from '@kition/base/editor'
+import { openDialog } from '../dialogs/store'
 import { PictureButton } from './PictureButton'
+import { savedParts, type PartName } from './savedParts'
 import { Gallery } from '@kition/tessera/ui'
-
-type PartName = { name: string; gallery?: string; category?: string }
 
 /**
  * Quick Parts' menu: the parts saved with the document, each put in at the caret (of several with one name, which of
- * them is meant goes with it), and keeping the selection as one. Asked for when the menu opens.
+ * them is meant goes with it), keeping the selection as one, and deleting one. Asked for when the menu opens.
  */
 function SavedParts() {
   const { ask, t } = useKitEditor()
-  const saved = useEngineQuery<{ parts?: string[]; sharedNames?: PartName[] }>('quickPart.insert')
+  const parts = savedParts(useEngineQuery<{ parts?: string[]; sharedNames?: PartName[] }>('quickPart.insert'))
   const selected = useEngineQuery<{ text?: string }>('file.selection')?.text
-  const shared = saved?.sharedNames ?? []
-  const parts: PartName[] = [...(saved?.parts ?? []).filter((name) => !shared.some((part) => part.name === name)).map((name) => ({ name })), ...shared]
   return (
     <>
       {parts.map(({ name, ...place }) => (
@@ -36,6 +34,7 @@ function SavedParts() {
       ))}
       {parts.length ? <MenuSeparator /> : null}
       <MenuItem label={t('savePart')} disabled={!selected} onSelect={() => ask('quickPart.insert')} testId="doc-save-part" />
+      {parts.length ? <MenuItem label={t('deletePart')} onSelect={() => openDialog('deletePart')} testId="doc-delete-saved-part" /> : null}
     </>
   )
 }

@@ -144,6 +144,7 @@ export const OWN_WINDOWS: Record<string, { open: (context: AskContext) => void; 
   'crossReference.insert': { open: (c) => c.dialog('crossReference'), fills: ['target'] },
   'citation.insert': { open: (c) => c.dialog('citation'), fills: ['tag', 'source'] },
   'citation.sources': { open: (c) => c.dialog('sources'), fills: ['add', 'remove'] },
+  'field.insert': { open: (c) => c.dialog('field'), fills: ['code'] },
   'mailMerge.labels': { open: (c) => c.dialog('labels'), fills: ['text', 'fromRecipients'] },
   // The selected thread's (the button is grey without one).
   'comment.edit': { open: (c) => c.dialog('comment'), fills: ['body'] },

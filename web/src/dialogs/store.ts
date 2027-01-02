@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
  * parameters; OK runs that one command (one undo step), Cancel and Escape run nothing. Only one is
  * open at a time.
  */
-export type DocDialogKind = 'font' | 'paragraph' | 'link' | 'wordCount' | 'tableProperties' | 'pictureSize' | 'crossReference' | 'citation' | 'sources' | 'recipients' | 'labels' | 'comment'
+export type DocDialogKind = 'font' | 'paragraph' | 'link' | 'wordCount' | 'tableProperties' | 'pictureSize' | 'crossReference' | 'citation' | 'sources' | 'recipients' | 'field' | 'labels' | 'comment' | 'deletePart'
 
 let open: DocDialogKind | null = null
 let opened = 0

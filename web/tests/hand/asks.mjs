@@ -289,6 +289,33 @@ const list = [
     await ok(e)
     assert(await e.until(async () => (await said())[0].join('|') === 'Ask somebody else|', 30), `the first says and mentions nobody (${JSON.stringify(await said())})`)
   }],
+  ['field-code', async (e) => {
+    await start(e)
+    await tab(e, 'insert')
+    await press(e, 'doc-quick-parts')
+    await rows(e).nth((await rows(e).count()) - 2).click()
+    assert(await e.until(async () => (await dialog(e).count()) === 1, 40), 'Field opens a window')
+    await e.kit.getByTestId('doc-field-kind').selectOption('written')
+    assert(await okButton(e).isDisabled(), 'a code has to be written')
+    await e.kit.getByTestId('doc-field-code').fill('SEQ Figure')
+    await ok(e)
+    assert(await e.until(async () => (await shown(e, 0)).endsWith('north1'), 30), `the field is in the text, and shows what it is (${await shown(e, 0)})`)
+  }],
+  ['delete-part', async (e) => {
+    await start(e)
+    await e.setup('edit.selectAll')
+    await e.setup('quickPart.insert', { save: 'Opening' })
+    await e.setup('quickPart.insert', { save: 'Closing' })
+    await e.setup('caret.docEnd')
+    const parts = async () => (await e.read('quickPart.insert'))?.parts
+    assert(await e.until(async () => (await parts())?.length === 2, 30), 'setup')
+    await tab(e, 'insert')
+    await press(e, 'doc-quick-parts')
+    await e.kit.getByTestId('doc-delete-saved-part').click()
+    await e.kit.getByTestId('doc-delete-part-name').selectOption({ label: 'Opening' })
+    await ok(e)
+    assert(await e.until(async () => JSON.stringify(await parts()) === '["Closing"]', 30), `the one chosen is gone (${JSON.stringify(await parts())})`)
+  }],
 ]
 
 await segments('asks', list, (which) => open({ which, width: 1900 }))

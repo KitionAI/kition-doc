@@ -3,6 +3,8 @@ import { usePickPicture, type PickPicture } from '../pickPicture'
 import type { PresentValues } from '../doc'
 import { CommentText } from './CommentText'
 import { CrossReference } from './CrossReference'
+import { DeletePart } from './DeletePart'
+import { FieldCode } from './FieldCode'
 import { FontDialog } from './FontDialog'
 import { Labels } from './Labels'
 import { LinkDialog } from './LinkDialog'
@@ -46,10 +48,14 @@ export function DocDialogs({ pick, now, readRecipients }: { pick: MutableRefObje
       return <Sources key={count} cite={false} />
     case 'recipients':
       return <Recipients key={count} read={readRecipients} />
+    case 'field':
+      return <FieldCode key={count} />
     case 'labels':
       return <Labels key={count} recipients={now?.recipients ?? 0} />
     case 'comment':
       return <CommentText key={count} />
+    case 'deletePart':
+      return <DeletePart key={count} />
     default:
       return null
   }

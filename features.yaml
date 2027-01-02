@@ -994,7 +994,7 @@ features:
     paths: [crates/engine/engine/src/cmd/insert.rs, web/src/ribbon/InsertTab.tsx, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/drawing.rs, crates/formats/docx/src/glossary.rs, crates/engine/engine/src/cmd/citations.rs, crates/engine/engine/src/cmd/above_below.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [regressions/issue-4, doc.insert.objects/save-reopen, regressions/issue-chart-insert-axes, regressions/issue-20, regressions/issue-saved-parts, regressions/issue-picture-room, regressions/issue-cross-reference-target]
+    cases: [regressions/issue-4, doc.insert.objects/save-reopen, regressions/issue-chart-insert-axes, regressions/issue-20, regressions/issue-saved-parts, regressions/issue-picture-room, regressions/issue-cross-reference-target, regressions/issue-codes-and-parts-by-hand]
     since: "2026-11-17"
   - id: doc.headers.footers
     title: "Headers, footers and page numbers"

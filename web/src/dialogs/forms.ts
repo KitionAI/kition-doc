@@ -142,16 +142,6 @@ export const FORMS: Readonly<Record<string, Form>> = {
 
   // Insert
   'bookmark.insert': { fields: { name: { label: 'field.bookmarkName', asked: true } } },
-  'field.insert': {
-    first: true,
-    fields: {
-      code: {
-        label: 'field.field',
-        asked: true,
-        choices: { PAGE: 'choice.fieldPage', NUMPAGES: 'choice.fieldPages', DATE: 'choice.fieldDate', TIME: 'choice.fieldTime', TITLE: 'choice.fieldTitle', AUTHOR: 'choice.fieldAuthor', NUMWORDS: 'choice.fieldWords' },
-      },
-    },
-  },
   'field.insertDocProperty': {
     first: true,
     fields: {
