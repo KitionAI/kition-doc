@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { FORMS, formSchema } from './dialogs/forms.ts'
-import { CATALOGS } from './strings.ts'
+import { CATALOGS, outlineEffect } from './strings.ts'
 
 const engine = new URL('../../crates/engine/engine/src/', import.meta.url)
 const rust = readdirSync(new URL('cmd/', engine)).filter((file) => file.endsWith('.rs')).map((file) => readFileSync(new URL(`cmd/${file}`, engine), 'utf8')).join('\n')
@@ -52,4 +52,16 @@ test('the dialog gets the fields of the form in its order, and nothing the schem
   const schema = { text: { type: 'string' }, html: { type: 'string' }, as: { type: 'string', enum: ['formatted', 'rtf', 'html', 'text'], description: 'how it goes in' } }
   assert.deepEqual(formSchema(schema, FORMS['edit.pasteSpecial']), { as: { type: 'string', enum: ['formatted', 'html', 'text'], required: true } })
   assert.deepEqual(formSchema({}, FORMS['edit.pasteSpecial']), {}, 'a field the engine no longer has is not asked for')
+})
+
+const english = (key) => CATALOGS['en-US'][key]
+test('the font effect Outline keeps the word a language without texts of the editor’s own has for it', () => {
+  const words = (file) => new Map(readFileSync(new URL(`./i18n/upstream/${file}.tsv`, import.meta.url), 'utf8').split('\n').map((line) => line.split('\t')).map(([, from, to]) => [from, to]))
+  for (const file of ['ja', 'es', 'pt-br', 'et', 'sr', 'sr-latn', 'uk']) {
+    const phrases = words(file)
+    assert(phrases.get('Outline') && phrases.get('Outline') !== 'Outline', file)
+    assert.equal(outlineEffect(english, (word) => phrases.get(word) ?? word), phrases.get('Outline'), file)
+  }
+  assert.equal(outlineEffect((key) => CATALOGS['zh-CN'][key], () => 'not this'), CATALOGS['zh-CN'].textOutline)
+  assert.equal(outlineEffect(english, (word) => word), 'Outline')
 })

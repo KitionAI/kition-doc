@@ -19,6 +19,7 @@ import { useDocQueries } from '../queries'
 import { FontBox } from '../FontBox'
 import { SizeBox } from '../SizeBox'
 import { ColorChoices, HighlightChoices } from '../ColorMenus'
+import { outlineEffect } from '../strings'
 
 /** What the clipboard's buttons do: the system clipboard (`clipboard.ts`), as the keys do. */
 export type ClipboardAction = 'copy' | 'cut' | 'paste' | 'pasteText' | 'pasteSpecial'
@@ -81,8 +82,7 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
             <CommandButton command="format.superscript" icon={Superscript} size="icon" pressed={format.superscript} label={p('Superscript')} title={p('Superscript')} />
             <CommandButton command="format.border" icon={SquareDashed} size="icon" pressed={format.border} label={p('Character Border')} title={p('Character Border')} />
             <RibbonMenu icon={Type} label={p('Text Effects and Typography')} size="icon">
-              {/* "Outline" alone is the outline view's name in the phrase catalogues. */}
-              <CommandItem command="format.outline" label={t('textOutline')} />
+              <CommandItem command="format.outline" label={outlineEffect(t, p)} />
               <CommandItem command="format.shadow" label={p('Shadow')} />
               <CommandItem command="format.smallCaps" label={p('Small Caps')} />
               <CommandItem command="format.allCaps" label={p('All Caps')} />

@@ -1265,4 +1265,10 @@ const zhCN: Catalog = {
   'choice.pasteText': '无格式文本',
 }
 
+/**
+ * The name of the font effect Outline. The phrase catalogues have the outline view's under that English word,
+ * and a language the editor has no text of its own in keeps that one rather than an English word.
+ */
+export const outlineEffect = (t: (key: string) => string, phrase: (english: string) => string) => (t('textOutline') === enUS.textOutline ? phrase(enUS.textOutline) : t('textOutline'))
+
 export const CATALOGS: Record<string, Catalog> = { 'en-US': enUS, 'zh-CN': zhCN }
