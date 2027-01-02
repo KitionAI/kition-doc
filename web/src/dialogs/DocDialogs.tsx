@@ -1,8 +1,10 @@
 import { type MutableRefObject } from 'react'
 import { usePickPicture, type PickPicture } from '../pickPicture'
+import type { PresentValues } from '../doc'
 import { CommentText } from './CommentText'
 import { CrossReference } from './CrossReference'
 import { FontDialog } from './FontDialog'
+import { Labels } from './Labels'
 import { LinkDialog } from './LinkDialog'
 import { ParagraphDialog } from './ParagraphDialog'
 import { PictureSize } from './PictureSize'
@@ -14,9 +16,10 @@ import { useDocDialog } from './store'
 
 /**
  * The editor's open dialog (`store.ts`), started again from the document at each opening; and
- * `pick`, the host's file picker for a picture, for the engine's request of it and Change Picture.
+ * `pick`, the host's file picker for a picture, for the engine's request of it and Change Picture. `now`:
+ * what the document has of what the dialogs set.
  */
-export function DocDialogs({ pick }: { pick: MutableRefObject<PickPicture> }) {
+export function DocDialogs({ pick, now }: { pick: MutableRefObject<PickPicture>; now: PresentValues | null }) {
   const { kind, count } = useDocDialog()
   const picture = usePickPicture()
   pick.current = (command) => {
@@ -43,6 +46,8 @@ export function DocDialogs({ pick }: { pick: MutableRefObject<PickPicture> }) {
       return <Sources key={count} cite={false} />
     case 'recipients':
       return <Recipients key={count} />
+    case 'labels':
+      return <Labels key={count} recipients={now?.recipients ?? 0} />
     case 'comment':
       return <CommentText key={count} />
     default:

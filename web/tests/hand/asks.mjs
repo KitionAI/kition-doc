@@ -192,6 +192,38 @@ const list = [
     assert(await e.until(async () => /2021[^]*2019/.test(await shown(e, 0)), 30), `the citation in the text follows (${await shown(e, 0)})`)
     assert.deepEqual(await titles(), ['Northern Rivers', 'Southern Rivers'], 'in its place')
   }],
+  ['labels', async (e) => {
+    await start(e)
+    await e.setup('mailMerge.recipients', { csv: 'First Name,City\nIris,Oslo\nNoor,Cairo' })
+    await asks(e, 'mailings', 'mailMerge.labels')
+    assert.equal(await e.kit.getByTestId('doc-labels-on').inputValue(), 'recipients', 'a label for each recipient, where there is a list')
+    await ok(e)
+    const text = async () => JSON.stringify((await e.ask('file.text', {})) ?? '')
+    assert(await e.until(async () => /Iris[^]*Oslo[^]*Noor[^]*Cairo/.test(await text()), 50), `each has one (${(await text()).slice(0, 200)})`)
+    await asks(e, 'mailings', 'mailMerge.labels')
+    await e.kit.getByTestId('doc-labels-on').selectOption('text')
+    assert(await okButton(e).isDisabled(), 'the same text has to be written')
+    await e.kit.getByTestId('doc-labels-text').fill('North hall')
+    await ok(e)
+    assert(await e.until(async () => (await text()).split('North hall').length === 31, 50), 'on each of the thirty labels')
+  }],
+  ['merge-kind', async (e) => {
+    const marked = async () => {
+      await tab(e, 'mailings')
+      await press(e, 'doc-merge-start')
+      assert(await e.until(async () => (await rows(e).count()) === 3, 30), 'the menu of kinds')
+      const states = await rows(e).evaluateAll((items) => items.map((item) => item.getAttribute('aria-checked') === 'true'))
+      await e.page.keyboard.press('Escape')
+      await e.until(async () => (await e.kit.locator('[role=menu]').count()) === 0, 30)
+      return states
+    }
+    await start(e)
+    assert.deepEqual(await marked(), [false, false, true], 'an ordinary document')
+    await e.setup('mailMerge.start', { kind: 'directory' })
+    assert.deepEqual(await marked(), [false, true, false], 'what anybody else chose shows')
+    await start(e, undefined, 'another.docx')
+    assert.deepEqual(await marked(), [false, false, true], 'another document has a merge of its own')
+  }],
   ['suggestion', async (e) => {
     await start(e, (run) => run('text.insert', { text: 'One two three' }))
     for (const [id, want] of [['comment.reject', 'One two three'], ['comment.accept', 'One 2 three']]) {

@@ -5639,7 +5639,7 @@
   "description": "Inserts a merge field for a recipient field at the caret."
  },
  "mailMerge.labels": {
-  "description": "Turns the document into a sheet of labels with text or the recipients, in rows and columns."
+  "description": "Turns the document into a sheet of labels in rows and columns, with the same text on each or one label for each recipient, on as many sheets as they need."
  },
  "mailMerge.matchFields": {
   "description": "Answers how the document's merge fields match the recipient fields.",

@@ -1013,7 +1013,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
     design: <DesignTab exclude={HIDDEN_FROM_RIBBON} />,
     layout: <LayoutTab />,
     references: <ReferencesTab exclude={HIDDEN_FROM_RIBBON} />,
-    mailings: <MailingsTab exclude={HIDDEN_FROM_RIBBON} />,
+    mailings: <MailingsTab exclude={HIDDEN_FROM_RIBBON} kind={state?.now?.merge ?? 'normal'} />,
     review: <ReviewTab />,
     view: <ViewTab zoom={zoomActions} />,
   }
@@ -1311,7 +1311,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
         />
         {!readOnly && <LayoutOptionsPanel at={layoutAt} wrap={picture?.wrap ?? null} onClose={closeLayout} />}
         <DocContextMenu menu={menu} onClose={closeMenu} onClipboard={clipboard} onNewComment={newComment} onSuggest={startSuggest} />
-        <DocDialogs pick={pickPicture} />
+        <DocDialogs pick={pickPicture} now={state?.now ?? null} />
       </DocFrame>
       </DocQueriesProvider>
     </KitEditorProvider>

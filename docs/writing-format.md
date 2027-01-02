@@ -908,7 +908,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `delivery` string
   - `return` string
   - `size` string, one of `envelope10` | `envelopeDl`, as page.size names them; default envelope10
-- `mailMerge.labels` (writes): Turns the document into a sheet of labels with text or the recipients, in rows and columns.
+- `mailMerge.labels` (writes): Turns the document into a sheet of labels in rows and columns, with the same text on each or one label for each recipient, on as many sheets as they need.
   - `columns` integer
   - `fromRecipients` boolean
   - `rows` integer

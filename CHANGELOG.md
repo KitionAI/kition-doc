@@ -80,6 +80,9 @@
   Special have all the choices there are, in the editor's language.
 - Accept and Reject of a suggestion, on the Review tab, decide the one the caret is in, and not only the one selected
   in the comments panel.
+- Labels asks whether each label is for a recipient of the mail merge or all have the same text, and makes one for
+  each recipient, on as many pages as they need: those after the first page were left out. Start Mail Merge marks the
+  kind of merge this document is.
 
 ## 0.2.2027010117
 

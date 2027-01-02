@@ -1054,9 +1054,11 @@ fn labels(s: &mut Session, v: &Value) -> CmdResult {
     if v.get("cols").is_some() {
         return Err(CmdError::Params("mailMerge.labels: the number of columns is `columns`, not `cols`: {\"rows\": 10, \"columns\": 3}".into()));
     }
-    let rows = p::u64(v, "rows").unwrap_or(10).clamp(1, 40) as usize;
     let cols = p::u64(v, "columns").unwrap_or(3).clamp(1, 10) as usize;
     let from_rec = p::bool(v, "fromRecipients").unwrap_or(!s.merge.rows.is_empty() && p::str(v, "text").is_none());
+    let rows = p::u64(v, "rows").unwrap_or(10).clamp(1, 40) as usize;
+    // Every recipient has a label: as many more rows, on the sheets after the first, as they need.
+    let rows = if from_rec { rows.max(s.merge.rows.len().div_ceil(cols)) } else { rows };
     let text = p::str(v, "text").unwrap_or("Name\nAddress\nCity, ST 00000").to_string();
     let mut d = Document::new();
     d.last_section.margin_top = 36.0;
@@ -1092,6 +1094,10 @@ fn labels(s: &mut Session, v: &Value) -> CmdResult {
         }
     }
     d.body = vec![Arc::new(Block::Table(t)), para_block(Paragraph::new())];
+    // A long list's sheets, as its letters, must fit a file before they take the document's place.
+    if from_rec {
+        crate::io::save_bytes("labels.docx", &d).map_err(CmdError::Failed)?;
+    }
     s.make_over(d);
     let _ = Pos::body(0, 0);
     Ok(json!({"labels": rows * cols}))
@@ -1633,5 +1639,20 @@ mod tests {
         assert!(s.doc.last_section.page_width > s.doc.last_section.page_height);
         s.run("mailMerge.labels", &json!({"text": "Hello"})).unwrap();
         assert!(s.doc.plain_text(StoryRef::Body).matches("Hello").count() == 30);
+    }
+
+    /// Labels from the recipients give each of them one, on as many sheets as they need.
+    #[test]
+    fn every_recipient_has_a_label() {
+        let mut s = Session::new(Document::new());
+        let rows: Vec<Value> = (1..=35).map(|n| json!([format!("Reader{n:02}"), "Oslo"])).collect();
+        s.run("mailMerge.recipients", &json!({"fields": ["First Name", "City"], "rows": rows})).unwrap();
+        // 35 on sheets of 30: two more rows of three.
+        assert_eq!(s.run("mailMerge.labels", &json!({"fromRecipients": true})).unwrap(), json!({"labels": 36}));
+        let text = s.doc.plain_text(StoryRef::Body);
+        for n in 1..=35 {
+            assert_eq!(text.matches(&format!("Reader{n:02}")).count(), 1, "{n}");
+        }
+        assert_eq!(s.layout().pages.len(), 2, "the two rows are on the second sheet");
     }
 }

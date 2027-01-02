@@ -197,7 +197,6 @@ export const FORMS: Readonly<Record<string, Form>> = {
     fields: { delivery: { label: 'field.delivery', asked: true }, return: { label: 'field.returnAddress' }, size: { label: 'field.envelopeSize', asked: true, choices: { envelope10: 'choice.envelope10', envelopeDl: 'choice.envelopeDl' } } },
     values: async () => ({ size: 'envelope10' }),
   },
-  'mailMerge.labels': { first: true, fields: { text: { label: 'field.labelText', asked: true }, rows: { label: 'field.labelRows' }, columns: { label: 'field.labelColumns' } }, values: async () => ({ rows: 10, columns: 3 }) },
 
   // Review
   'comment.reply': { first: true, fields: { body: { label: 'field.reply', asked: true } }, values: async (_, { thread }) => (thread ? { id: thread } : null) },
