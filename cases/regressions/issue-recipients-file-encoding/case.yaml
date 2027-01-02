@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-recipients-file-encoding
+feature: doc.mailings.merge
+intent: >-
+  A mail merge's list chosen as a file is read by the engine as every other text file is, a GBK and a UTF-16 one
+  too, when OK is pressed. The editor read it as UTF-8, and a list in Chinese saved by a spreadsheet had
+  unreadable names.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a recipients file with unreadable names (2027-01-01)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/asks.mjs, chromium, recipients-file]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 240
+since: "2027-01-01"

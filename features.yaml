@@ -1153,7 +1153,7 @@ features:
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
     since: "2026-11-17"
-    cases: [regressions/issue-merge-empty-range, doc.mailings.merge/save-reopen, regressions/issue-envelope-address-indent, regressions/issue-merge-skip-rule, regressions/issue-merge-comparisons, regressions/issue-merge-reading-limits, regressions/issue-merge-nested-fields, regressions/issue-merge-literal-values, regressions/issue-merge-decimal-order, regressions/issue-merge-list-limits, regressions/issue-merge-own-recipient, regressions/issue-merge-unfilled-field, regressions/issue-merge-unknown-rule, regressions/issue-merge-field-formats, regressions/issue-made-over, regressions/issue-labels-for-recipients]
+    cases: [regressions/issue-merge-empty-range, doc.mailings.merge/save-reopen, regressions/issue-envelope-address-indent, regressions/issue-merge-skip-rule, regressions/issue-merge-comparisons, regressions/issue-merge-reading-limits, regressions/issue-merge-nested-fields, regressions/issue-merge-literal-values, regressions/issue-merge-decimal-order, regressions/issue-merge-list-limits, regressions/issue-merge-own-recipient, regressions/issue-merge-unfilled-field, regressions/issue-merge-unknown-rule, regressions/issue-merge-field-formats, regressions/issue-made-over, regressions/issue-labels-for-recipients, regressions/issue-recipients-file-encoding]
   - id: doc.pictures.edit
     title: "Picture size, crop, alt text, effects, background removal, compression, styles and borders"
     dimension: [function, fidelity]

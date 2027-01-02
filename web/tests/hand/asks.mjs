@@ -207,6 +207,24 @@ const list = [
     await ok(e)
     assert(await e.until(async () => (await text()).split('North hall').length === 31, 50), 'on each of the thirty labels')
   }],
+  ['recipients-file', async (e) => {
+    await start(e)
+    // The same list of two people and their cities, in Chinese: as GBK, and as UTF-16.
+    const gbk = Buffer.from('d0d5c3fb2cb3c7cad00ac0eec0d72cc9cfbaa30abaabc3b7c3b72cb1b1bea90a', 'hex')
+    const want = { headers: ['\u59D3\u540D', '\u57CE\u5E02'], rows: [['\u674E\u96F7', '\u4E0A\u6D77'], ['\u97E9\u6885\u6885', '\u5317\u4EAC']] }
+    const utf16 = Buffer.from(`\uFEFF${[want.headers, ...want.rows].map((row) => row.join(',')).join('\n')}\n`, 'utf16le')
+    for (const [name, bytes] of [['people-gbk.csv', gbk], ['people-utf16.csv', utf16]]) {
+      await e.setup('mailMerge.recipients', { csv: 'Name\nNobody' })
+      await picks(e, name, bytes)
+      await asks(e, 'mailings', 'mailMerge.recipients')
+      await e.kit.getByTestId('doc-recipients-file').click()
+      assert(await e.until(async () => (await e.kit.getByTestId('doc-recipients-chosen').innerText()).includes(name), 30), `${name} is chosen`)
+      assert.deepEqual(((await e.read('mailMerge.editRecipients')) ?? {}).headers, ['Name'], 'the list there is stays until OK')
+      await ok(e)
+      assert(await e.until(async () => (await now(e)).recipients === 2, 30), `${name} has two recipients`)
+      assert.deepEqual(await e.read('mailMerge.editRecipients'), want, name)
+    }
+  }],
   ['merge-kind', async (e) => {
     const marked = async () => {
       await tab(e, 'mailings')

@@ -17,32 +17,44 @@ function Present({ onList }: { onList: (text: string) => void }) {
   return null
 }
 
+/** Has the engine read a file's list as the recipients: its answer, or null when it could not (the person was told). */
+export type ReadRecipients = (file: ArrayBuffer) => Promise<string | null>
+
 /**
  * The recipients of a mail merge (Mailings › Select Recipients, Edit Recipient List): a table as text, its first
  * line the fields' names, typed or pasted here or read from a file the person chooses. It starts from the list there
- * is. OK runs one `mailMerge.recipients`.
+ * is. OK runs one `mailMerge.recipients`; the engine reads the file (`read`), which knows the ways a text is written.
  */
-export function Recipients() {
+export function Recipients({ read }: { read: ReadRecipients }) {
   const { run, t, enabled } = useKitEditor()
   const picker = useHostPick()
   // Without a list there is none to read.
   const [listed] = useState(() => enabled('mailMerge.editRecipients'))
   const [text, setText] = useState<string | null>(listed ? null : '')
+  const [file, setFile] = useState<{ name: string; bytes: ArrayBuffer } | null>(null)
   const choose = async () => {
-    const file = await picker.pick('recipients', LISTS)
-    if (file) setText(new TextDecoder().decode(file.bytes).replace(/^\uFEFF/, ''))
+    const chosen = await picker.pick('recipients', LISTS)
+    if (chosen) setFile({ name: chosen.name, bytes: chosen.bytes })
   }
   const ok = async () => {
-    const answer = await run('mailMerge.recipients', { csv: text ?? '' })
+    // A copy: what the engine takes is gone here, and a list it refuses leaves the window open.
+    const answer = file ? await read(file.bytes.slice(0)) : await run('mailMerge.recipients', { csv: text ?? '' })
     if (answer == null) return false
     toast('success', t('recipientsRead', { count: (JSON.parse(answer) as { records?: number }).records ?? 0 }))
     return true
   }
   return (
-    <DialogShell title={t('recipientsTitle')} testId="doc-recipients" onOk={ok} okDisabled={!text?.trim()} wide>
+    <DialogShell title={t('recipientsTitle')} testId="doc-recipients" onOk={ok} okDisabled={!file && !text?.trim()} wide>
       <p>{t('recipientsHint')}</p>
       {listed ? <Present onList={(now) => setText((was) => was ?? now)} /> : null}
-      {text == null ? null : <textarea className="kui-field doc-recipients" value={text} rows={8} spellCheck={false} placeholder={t('recipientsExample')} aria-label={t('recipientsTitle')} onChange={(event) => setText(event.target.value)} data-first data-testid="doc-recipients-text" />}
+      {file ? (
+        <div data-testid="doc-recipients-chosen">
+          <p>{t('recipientsChosen', { name: file.name })}</p>
+          <Button variant="secondary" onClick={() => setFile(null)} data-testid="doc-recipients-write">
+            {t('recipientsWrite')}
+          </Button>
+        </div>
+      ) : text == null ? null : <textarea className="kui-field doc-recipients" value={text} rows={8} spellCheck={false} placeholder={t('recipientsExample')} aria-label={t('recipientsTitle')} onChange={(event) => setText(event.target.value)} data-first data-testid="doc-recipients-text" />}
       {picker.can ? (
         <div>
           <Button variant="secondary" onClick={() => void choose()} data-testid="doc-recipients-file">

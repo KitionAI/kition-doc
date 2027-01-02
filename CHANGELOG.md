@@ -83,6 +83,8 @@
 - Labels asks whether each label is for a recipient of the mail merge or all have the same text, and makes one for
   each recipient, on as many pages as they need: those after the first page were left out. Start Mail Merge marks the
   kind of merge this document is.
+- A mail merge's list chosen as a file is read whatever encoding its letters are in, GBK and UTF-16 among them, and
+  only when OK is pressed.
 
 ## 0.2.2027010117
 

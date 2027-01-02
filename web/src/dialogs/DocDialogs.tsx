@@ -8,7 +8,7 @@ import { Labels } from './Labels'
 import { LinkDialog } from './LinkDialog'
 import { ParagraphDialog } from './ParagraphDialog'
 import { PictureSize } from './PictureSize'
-import { Recipients } from './Recipients'
+import { Recipients, type ReadRecipients } from './Recipients'
 import { Sources } from './Sources'
 import { TableProperties } from './TableProperties'
 import { WordCount } from './WordCount'
@@ -17,9 +17,9 @@ import { useDocDialog } from './store'
 /**
  * The editor's open dialog (`store.ts`), started again from the document at each opening; and
  * `pick`, the host's file picker for a picture, for the engine's request of it and Change Picture. `now`:
- * what the document has of what the dialogs set.
+ * what the document has of what the dialogs set; `readRecipients`: has the engine read a file's list.
  */
-export function DocDialogs({ pick, now }: { pick: MutableRefObject<PickPicture>; now: PresentValues | null }) {
+export function DocDialogs({ pick, now, readRecipients }: { pick: MutableRefObject<PickPicture>; now: PresentValues | null; readRecipients: ReadRecipients }) {
   const { kind, count } = useDocDialog()
   const picture = usePickPicture()
   pick.current = (command) => {
@@ -45,7 +45,7 @@ export function DocDialogs({ pick, now }: { pick: MutableRefObject<PickPicture>;
     case 'sources':
       return <Sources key={count} cite={false} />
     case 'recipients':
-      return <Recipients key={count} />
+      return <Recipients key={count} read={readRecipients} />
     case 'labels':
       return <Labels key={count} recipients={now?.recipients ?? 0} />
     case 'comment':

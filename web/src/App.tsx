@@ -835,6 +835,21 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       return answer
     })
   }
+  /** The recipients of a mail merge from a file the person chose: the engine reads it, whatever its letters are written in, lent to it for the one run. */
+  const readRecipients = async (file: ArrayBuffer) => {
+    if (!doc) return null
+    // A granted file's name for the engine (contract E15) begins so.
+    const handle = 'fh_chosen-recipients'
+    try {
+      await doc.lendHandle(handle, file)
+      return await session.run('mailMerge.recipients', { path: handle })
+    } catch {
+      toast('error', t('recipientsUnread'), t('recipientsUnreadHelp'))
+      return null
+    } finally {
+      await doc.lendHandle(handle, null).catch(() => undefined)
+    }
+  }
   /** The document as a Word document: `file.export`, which also says what that does not hold. */
   const wordCopy = async () => {
     const answer = await session.run('file.export', { format: 'docx' })
@@ -1311,7 +1326,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
         />
         {!readOnly && <LayoutOptionsPanel at={layoutAt} wrap={picture?.wrap ?? null} onClose={closeLayout} />}
         <DocContextMenu menu={menu} onClose={closeMenu} onClipboard={clipboard} onNewComment={newComment} onSuggest={startSuggest} />
-        <DocDialogs pick={pickPicture} now={state?.now ?? null} />
+        <DocDialogs pick={pickPicture} now={state?.now ?? null} readRecipients={readRecipients} />
       </DocFrame>
       </DocQueriesProvider>
     </KitEditorProvider>
