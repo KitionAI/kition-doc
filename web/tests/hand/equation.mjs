@@ -42,33 +42,50 @@ async function insert(e) {
   await e.until(async () => (await e.details()).equation === true)
   assert.equal((await e.details()).equation, true, 'the caret is in the new equation')
 }
-/** How many pixels darker than the paper the canvas shows beside the caret (the box an empty equation shows). */
-const inkAtCaret = async (e) => {
-  const caret = await e.caretDrawn()
-  const box = await e.surface()
-  return e.frame().evaluate(([x, y, h]) => {
+/**
+ * The caret, and how many pixels darker than the paper the canvas shows right of it (the box an empty equation shows),
+ * read from one drawing. A font that comes late lays the line out again: the letters are drawn in their new widths
+ * before the caret follows, so a letter's end may stand where the line before had none.
+ */
+const inkAtCaret = (e) =>
+  e.frame().evaluate(() => {
+    const caret = window.__caret?.cur
+    if (!caret) return null
     const canvas = document.querySelector('[data-testid=kit-canvas-surface]')
     const d = window.devicePixelRatio || 1
-    const { data } = canvas.getContext('2d').getImageData((x + 4) * d, (y - 4) * d, 60 * d, (h + 8) * d)
+    const { data } = canvas.getContext('2d').getImageData((caret.x + 4) * d, (caret.y - 4) * d, 60 * d, (caret.height + 8) * d)
     let dark = 0
     for (let at = 0; at < data.length; at += 4) if (data[at] < 235 && data[at + 3] > 0) dark += 1
-    return dark
-  }, [caret.x - box.x, caret.y - box.y, caret.height])
+    return { x: caret.x, y: caret.y, dark }
+  })
+/** The same once the line stands still: two reads a while apart agree. */
+const inkAtRest = async (e) => {
+  let last = null
+  await e.until(async () => {
+    const now = await inkAtCaret(e)
+    const still = now !== null && JSON.stringify(now) === JSON.stringify(last)
+    last = now
+    return still
+  }, 30, 300)
+  return last?.dark ?? 0
 }
+/** About half of what the box draws (79), and several times what a letter’s end can. */
+const BOX_INK = 40
 
 const list = [
   ['typed', async (e) => {
     await start(e)
-    assert.equal(await inkAtCaret(e), 0, 'nothing beside the caret yet')
+    const before = await inkAtRest(e)
     await insert(e)
-    await e.until(async () => (await inkAtCaret(e)) > 10)
-    assert((await inkAtCaret(e)) > 10, 'the empty equation shows where to type')
+    const box = await inkAtRest(e)
+    console.log(`  ink right of the caret: ${before} before, ${box} with the empty equation's box`)
+    assert(box >= before + BOX_INK, `the empty equation shows where to type: ${before} dark pixels before, ${box} after`)
     await e.page.keyboard.type('x^2', { delay: 40 })
     await becomes(e, 'Area # | x^2', 'what is typed is in the equation')
-    const before = await e.caretDrawn()
+    const typedTo = await e.caretDrawn()
     await press(e, 'Space')
-    await e.until(async () => (await e.caretDrawn())?.x !== before.x)
-    assert((await e.caretDrawn()).x < before.x, 'the space built the power up: the caret moved back')
+    await e.until(async () => (await e.caretDrawn())?.x !== typedTo.x)
+    assert((await e.caretDrawn()).x < typedTo.x, 'the space built the power up: the caret moved back')
     await e.page.keyboard.type('+12', { delay: 40 })
     await becomes(e, 'Area # | x^2+12', 'typing goes on after the power')
     await press(e, 'Backspace')
