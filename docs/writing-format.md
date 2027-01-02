@@ -458,7 +458,8 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `url` string, read by the command beside its listed parameters
 - `bookmark.insert` (writes): Adds a named bookmark at the selection, for edit.goto and cross-references.
   - `name` string
-- `crossReference.insert` (writes): Inserts a cross-reference to a heading, bookmark, figure or table, showing its text, number or page.
+- `crossReference.insert` (writes): Inserts a cross-reference to a heading, bookmark, figure or table, showing its text, number or page, or whether it is above or below. Without a target it answers the targets there are.
+  - `index` integer, the target's place in the list of targets, from 0: which of several with the same text
   - `show` string, one of `text` | `page` | `number` | `aboveBelow`
   - `target` string, a heading's text, a bookmark's name or a caption's number; not an object
   - `to` string, one of `heading` | `bookmark` | `figure` | `table`

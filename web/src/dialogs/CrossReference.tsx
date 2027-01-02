@@ -6,20 +6,25 @@ const KINDS = ['heading', 'bookmark', 'figure', 'table'] as const
 const SHOWS = ['text', 'page', 'number', 'aboveBelow'] as const
 
 type Kind = (typeof KINDS)[number]
+/** A place by its text and where it is in the list of its kind. */
+type Place = { target: string; index: number }
 
-/** Which of the document's places of one kind is meant: the first until another is chosen. */
-function Target({ to, target, onTarget }: { to: Kind; target: string; onTarget: (target: string) => void }) {
+/** Which of the document's places of one kind is meant: the first until another is chosen. Two with the same text are two. */
+function Target({ to, place, onPlace }: { to: Kind; place: Place | null; onPlace: (place: Place | null) => void }) {
   const { t } = useKitEditor()
   const list = useEngineQuery<string[]>('crossReference.insert', { to })
-  const targets = list && [...new Set(list)]
+  const choose = (index: number) => onPlace(list?.[index] == null ? null : { target: list[index], index })
   useEffect(() => {
-    if (list && !list.includes(target)) onTarget(list[0] ?? '')
-  }, [list, onTarget, target])
+    if (list && (!place || list[place.index] !== place.target)) choose(0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- per list of places
+  }, [list])
+  // No line break is in a place's text: the second of two alike has a value of its own.
+  const value = (at: Place) => (list?.indexOf(at.target) === at.index ? at.target : `${at.target}\n${at.index}`)
   return (
-    <Select value={target} disabled={!targets?.length} onChange={(event) => onTarget(event.target.value)} data-testid="doc-cross-reference-target">
-      {targets?.length === 0 ? <option value="">{t(`crossReferenceNone.${to}`)}</option> : null}
-      {targets?.map((each) => (
-        <option key={each} value={each}>
+    <Select value={place ? value(place) : ''} disabled={!list?.length} onChange={(event) => choose(event.target.selectedIndex)} data-testid="doc-cross-reference-target">
+      {list?.length === 0 ? <option value="">{t(`crossReferenceNone.${to}`)}</option> : null}
+      {list?.map((each, index) => (
+        <option key={index} value={value({ target: each, index })}>
           {each}
         </option>
       ))}
@@ -35,18 +40,18 @@ function Target({ to, target, onTarget }: { to: Kind; target: string; onTarget: 
 export function CrossReference() {
   const { run, t } = useKitEditor()
   const [to, setTo] = useState<Kind>('heading')
-  const [target, setTarget] = useState('')
+  const [place, setPlace] = useState<Place | null>(null)
   const [show, setShow] = useState<(typeof SHOWS)[number]>('text')
   // Only a caption has a number of its own.
   const shows = SHOWS.filter((each) => each !== 'number' || to === 'figure' || to === 'table')
-  const ok = async () => (await run('crossReference.insert', { to, target, show: shows.includes(show) ? show : 'text' })) != null
+  const ok = async () => (await run('crossReference.insert', { to, ...place, show: shows.includes(show) ? show : 'text' })) != null
   return (
-    <DialogShell title={t('crossReferenceTitle')} testId="doc-cross-reference" onOk={ok} okDisabled={!target}>
+    <DialogShell title={t('crossReferenceTitle')} testId="doc-cross-reference" onOk={ok} okDisabled={!place}>
       <Row label={t('crossReferenceTo')}>
         <Select
           value={to}
           onChange={(event) => {
-            setTarget('')
+            setPlace(null)
             setTo(event.target.value as Kind)
           }}
           data-testid="doc-cross-reference-to"
@@ -59,7 +64,7 @@ export function CrossReference() {
         </Select>
       </Row>
       <Row label={t('crossReferenceTarget')}>
-        <Target key={to} to={to} target={target} onTarget={setTarget} />
+        <Target key={to} to={to} place={place} onPlace={setPlace} />
       </Row>
       <Row label={t('crossReferenceShow')}>
         <Select value={shows.includes(show) ? show : 'text'} onChange={(event) => setShow(event.target.value as (typeof SHOWS)[number])} data-testid="doc-cross-reference-show">

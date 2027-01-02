@@ -63,6 +63,34 @@ const picks = (e, name, bytes) => e.page.evaluate(([path, list]) => {
 }, [name, [...bytes]])
 
 const list = [
+  ['headings', async (e) => {
+    await start(e, (run) => {
+      for (const text of ['Results and discussion', 'Results', 'Results']) {
+        run('paragraph.heading1')
+        run('text.insert', { text })
+        run('text.newParagraph')
+        run('text.insert', { text: 'Words of the part.' })
+        run('page.insertBreak')
+        run('text.newParagraph')
+      }
+      run('text.insert', { text: 'See page ' })
+    })
+    const last = (await e.paragraphs()).length - 1
+    const refer = async (choose) => {
+      await asks(e, 'insert', 'crossReference.insert')
+      const target = e.kit.getByTestId('doc-cross-reference-target')
+      assert(await e.until(async () => (await target.locator('option').count()) === 3, 30), 'three headings, two of them alike')
+      await choose(target)
+      await e.kit.getByTestId('doc-cross-reference-show').selectOption('page')
+      await ok(e)
+      await e.setup('caret.docEnd')
+      await e.setup('text.insert', { text: ', ' })
+    }
+    await refer((target) => target.selectOption({ index: 1 }))
+    await refer((target) => target.selectOption({ index: 2 }))
+    await refer((target) => target.selectOption({ index: 0 }))
+    assert(await e.until(async () => (await shown(e, last)).includes('See page 2, 3, 1,'), 30), `each goes to the heading chosen (${await shown(e, last)})`)
+  }],
   ['sources', async (e) => {
     await start(e)
     for (const title of ['Northern Rivers', 'Southern Rivers']) {

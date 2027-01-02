@@ -1,0 +1,32 @@
+format: 1
+id: regressions/issue-cross-reference-target
+feature: doc.insert.objects
+intent: >-
+  A cross-reference goes to the heading that was chosen: one whose text is equal comes before one that begins
+  with it, and each of two headings with the same text is an entry of its own that leads to its place. Above and
+  below are written in the language of the text, and the field stays one of that kind when it is updated. The
+  first heading that began with the words was taken, and an update put the heading's text in the place of the
+  word.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a cross-reference that led to another heading (2027-01-01)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_cross_reference_goes_to_the_heading_that_was_chosen }
+  - cargo-test: { package: kition-doc-engine, filter: above_and_below }
+  - exec:
+      cmd: [node, web/tests/hand/asks.mjs, chromium, headings]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 240
+since: "2027-01-01"

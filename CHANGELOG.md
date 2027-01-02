@@ -68,6 +68,9 @@
 - A new source stays beside the others: with the author and year another one has, or with none, it gets a tag of its
   own. It took the other's place, and the citations of both showed it. A source that is changed keeps its place in the
   list, and its citations and the bibliography follow.
+- A cross-reference goes to the heading you choose, of two with the same words too: the first one that began with them
+  was taken. “Above” and “below” are written in the language of the text, and Update Field writes them again. It put
+  the heading's text in their place.
 
 ## 0.2.2027010117
 

@@ -382,7 +382,15 @@ pub fn update_fields(s: &mut Session) -> Result<(), CmdError> {
                 }
                 "REF" | "PAGEREF" => {
                     let target = instr.split_whitespace().nth(1).unwrap_or("");
-                    let r = if name == "REF" { bookmark_text(&s.doc, target) } else { pages.get(target).map(u32::to_string) };
+                    let r = match name.as_str() {
+                        "PAGEREF" => pages.get(target).map(u32::to_string),
+                        _ if super::above_below::asks(instr) => {
+                            let at = Pos { story: StoryRef::Body, path: path.clone(), off: p.object_offsets().get(k).copied().unwrap_or(0) };
+                            let marked = s.doc.bookmarks().into_iter().find(|(name, _)| name == target);
+                            marked.map(|(_, pos)| super::above_below::word(&s.doc, &at, p.props_of_char(at.off), &pos).to_string())
+                        }
+                        _ => bookmark_text(&s.doc, target),
+                    };
                     if let Some(r) = r {
                         updates.push((k, r));
                     }

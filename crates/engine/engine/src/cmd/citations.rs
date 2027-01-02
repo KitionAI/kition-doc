@@ -91,8 +91,8 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         }),
         CommandSpec::new("crossReference.insert", "Cross-reference", "Insert › Links", cross_ref)
-            .moves_only_when(|_, v| p::str(v, "target").is_none())
-            .params(r#"{"to": "heading|bookmark|figure|table", "target": string (a heading's text, a bookmark's name or a caption's number; not an object), "show"?: "text|page|number|aboveBelow"} or {} to list targets"#),
+            .moves_only_when(|_, v| p::str(v, "target").is_none() && p::u64(v, "index").is_none())
+            .params(r#"{"to": "heading|bookmark|figure|table", "target": string (a heading's text, a bookmark's name or a caption's number; not an object), "index"?: n (its place in the list of targets from 0: which of two with the same text), "show"?: "text|page|number|aboveBelow"} or {} to list targets"#),
         CommandSpec::new("footnote.options", "Footnote and Endnote", "References › Footnotes", |s, v| {
             let format = |name: &str| p::str(v, name).map(super::lists::number_format).transpose();
             let (footnotes, endnotes) = (format("footnoteFormat")?, format("endnoteFormat")?);
@@ -558,30 +558,40 @@ fn entries_for(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
 fn cross_ref(s: &mut Session, v: &Value) -> CmdResult {
     let to = p::str(v, "to").unwrap_or("heading");
     let targets = ref_targets(s, to);
-    let Some(target) = p::str(v, "target") else {
-        return Ok(Value::Array(targets.iter().map(|(t, _)| json!(t)).collect()));
+    let index = p::u64(v, "index").and_then(|n| usize::try_from(n).ok());
+    let target = match (p::str(v, "target"), index) {
+        (Some(target), _) => target.to_string(),
+        (None, Some(n)) => match targets.get(n) {
+            Some((text, _)) => text.clone(),
+            None => {
+                return Err(CmdError::Params(format!(
+                    "crossReference.insert: the document has {} of this kind, `index` counts from 0; got {n}",
+                    targets.len()
+                )));
+            }
+        },
+        (None, None) => return Ok(Value::Array(targets.iter().map(|(t, _)| json!(t)).collect())),
     };
-    let find = |ts: Vec<(String, Pos)>| ts.into_iter().find(|(t, _)| t == target || t.starts_with(target));
+    // The one at the place asked for; else the first with this very text, or the first that begins with it.
+    let find = |ts: Vec<(String, Pos)>| {
+        let at = |test: &dyn Fn(&str) -> bool| ts.iter().position(|(text, _)| test(text));
+        let placed = index.filter(|n| ts.get(*n).is_some_and(|(text, _)| *text == target));
+        let chosen = placed.or_else(|| at(&|text| text == target)).or_else(|| at(&|text| text.starts_with(&target)));
+        chosen.and_then(|n| ts.into_iter().nth(n))
+    };
     let (text, pos) = find(targets).ok_or_else(|| CmdError::Params(format!("no {to} `{target}`")))?;
     let show = p::str(v, "show").unwrap_or("text");
     if !["text", "page", "number", "aboveBelow"].contains(&show) {
         return Err(CmdError::Params(format!("crossReference.insert: `show` is one of text, page, number, aboveBelow; got `{show}`")));
     }
-    let page = page_of(s, &pos);
+    let props = s.typing_props();
     let result = match show {
-        "page" => page.to_string(),
+        "page" => page_of(s, &pos).to_string(),
         "number" => text.split(':').next().unwrap_or(&text).trim().to_string(),
-        "aboveBelow" => {
-            if pos < s.sel.focus {
-                "above".into()
-            } else {
-                "below".into()
-            }
-        }
+        "aboveBelow" => super::above_below::word(&s.doc, &s.sel.focus, &props, &pos).to_string(),
         _ if to == "bookmark" => super::references::bookmark_text(&s.doc, &text).unwrap_or_default(),
         _ => text.clone(),
     };
-    let props = s.typing_props();
     let at = delete_selection(s)?;
     // The field points at a bookmark: the named one, or a hidden `_Ref` bookmark on the target
     // paragraph, so Update Field and other readers of the file can resolve it.
@@ -592,7 +602,11 @@ fn cross_ref(s: &mut Session, v: &Value) -> CmdResult {
         let (_, pos) = find(ref_targets(s, to)).ok_or_else(|| CmdError::Params(format!("no {to} `{target}`")))?;
         ref_bookmark(s, &pos, show == "number", at)?
     };
-    let instr = format!("{} {name} \\h", if show == "page" { "PAGEREF" } else { "REF" });
+    let instr = match show {
+        "page" => format!("PAGEREF {name} \\h"),
+        "aboveBelow" => format!("REF {name} \\p \\h"),
+        _ => format!("REF {name} \\h"),
+    };
     let end = s.doc.insert_object(
         &at,
         InlineObject::Field { instr, result: result.clone(), locked: false, code_runs: Vec::new(), code_fields: Vec::new() },
@@ -833,6 +847,97 @@ mod tests {
         assert_eq!(shown(&s), ["(Chen, 2022)", "(Rivera, 2021)", "(Okoro, 2020)"]);
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(shown(&s), ["(Chen, 2022)", "(Rivera, 2020)", "(Okoro, 2020)"], "one step");
+    }
+
+    /// A document with these headings, and a last paragraph where the caret is.
+    fn headings(titles: &[&str], last: &str) -> Session {
+        let mut s = Session::new(kition_doc_doc::Document::from_text(&format!("{}\n{last}", titles.join("\n"))));
+        for n in 0..titles.len() {
+            let pos = json!({"story": "body", "path": [n], "off": 0});
+            s.run("caret.set", &json!({ "pos": pos })).unwrap();
+            s.run("paragraph.style", &json!({"style": "Heading 1"})).unwrap();
+        }
+        s.run("caret.docEnd", &json!({})).unwrap();
+        s
+    }
+
+    /// The paragraph each cross-reference in the text points at, and what it shows.
+    fn referred(s: &Session) -> Vec<(usize, String)> {
+        let marks = s.doc.bookmarks();
+        let codes = fields(s).into_iter().filter(|(code, _)| code.contains("_Ref"));
+        codes
+            .map(|(code, result)| {
+                let name = code.split_whitespace().nth(1).unwrap().to_string();
+                (marks.iter().find(|(mark, _)| *mark == name).unwrap().1.path.last(), result)
+            })
+            .collect()
+    }
+
+    /// A reference goes to the heading that has the very text, before one that only begins with it, and
+    /// to the one meant of two with the same text.
+    #[test]
+    fn a_cross_reference_goes_to_the_heading_that_was_chosen() {
+        let mut s = headings(&["Results and discussion", "Results", "Methods", "Results"], "See ");
+        let list = s.run("crossReference.insert", &json!({"to": "heading"})).unwrap();
+        assert_eq!(list, json!(["Results and discussion", "Results", "Methods", "Results"]));
+        for params in [
+            json!({"target": "Results"}),
+            json!({"target": "Results", "index": 3}),
+            json!({"index": 3}),
+            json!({"target": "Results and"}),
+            // The list changed since it was asked for: the text says which.
+            json!({"target": "Methods", "index": 1}),
+        ] {
+            s.run("crossReference.insert", &params).unwrap();
+        }
+        let told: Vec<(usize, String)> =
+            [(1, "Results"), (3, "Results"), (3, "Results"), (0, "Results and discussion"), (2, "Methods")].map(|(n, t)| (n, t.to_string())).to_vec();
+        assert_eq!(referred(&s), told);
+        let none = s.run("crossReference.insert", &json!({"index": 9})).unwrap_err().to_string();
+        assert!(none.contains("has 4"), "{none}");
+    }
+
+    /// Above and below are in the language of the text, and an update of the fields looks again where the
+    /// place is.
+    #[test]
+    fn above_and_below_are_in_the_texts_language_and_stay() {
+        let mut s = headings(&["Results"], "See ");
+        let insert = json!({"target": "Results", "show": "aboveBelow"});
+        s.run("crossReference.insert", &insert).unwrap();
+        for (language, word) in [("es-ES", "más arriba"), ("uk-UA", "вище"), ("sr-Latn-RS", "iznad"), ("sr-Cyrl-RS", "изнад"), ("fi-FI", "above")]
+        {
+            s.run("text.newParagraph", &json!({})).unwrap();
+            s.run("spelling.language", &json!({ "lang": language })).unwrap();
+            assert_eq!(s.run("crossReference.insert", &insert).unwrap(), json!({ "inserted": word }), "{language}");
+        }
+        let before = referred(&s);
+        assert!(fields(&s).iter().all(|(code, _)| code.ends_with("\\p \\h")), "{:?}", fields(&s));
+        s.run("field.updateAll", &json!({})).unwrap();
+        assert_eq!(referred(&s), before, "an update keeps what they show");
+        // The heading moves behind them.
+        s.run("caret.docEnd", &json!({})).unwrap();
+        s.run("text.newParagraph", &json!({})).unwrap();
+        let heading = s.doc.remove_block(StoryRef::Body, &Path::top(0)).unwrap();
+        let end = s.doc.body.len();
+        s.doc.insert_block(StoryRef::Body, &Path::top(end), heading).unwrap();
+        s.run("field.updateAll", &json!({})).unwrap();
+        let shown: Vec<String> = referred(&s).into_iter().map(|(_, shown)| shown).collect();
+        assert_eq!(shown, ["below", "más abajo", "нижче", "ispod", "испод", "below"]);
+    }
+
+    /// A text in East Asian letters says above and below in its own language, whatever its runs name for
+    /// their Latin letters.
+    #[test]
+    fn above_and_below_follow_the_letters_of_the_text() {
+        for (text, word) in [
+            ("\u{8BF7}\u{770B}\u{7ED3}\u{679C}", "\u{4E0A}\u{65B9}"),
+            ("\u{3053}\u{3061}\u{3089}", "\u{4E0A}"),
+            ("\u{BCF4}\u{C138}\u{C694}", "\u{C704}"),
+        ] {
+            let mut s = headings(&["Results"], text);
+            let shown = s.run("crossReference.insert", &json!({"target": "Results", "show": "aboveBelow"})).unwrap();
+            assert_eq!(shown, json!({ "inserted": word }), "{text}");
+        }
     }
 
     /// What a dialog asks before anything is chosen (the sources, the places a reference can point at, the notes'

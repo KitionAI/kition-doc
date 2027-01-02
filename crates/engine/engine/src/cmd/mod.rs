@@ -1,5 +1,6 @@
 //! Command implementations, one module per area. Each module exposes `specs()`.
 
+mod above_below;
 pub mod anchors;
 pub mod caret;
 pub mod cells;
