@@ -175,6 +175,24 @@ fn table_cell_spacing_round_trips() {
 }
 
 #[test]
+fn a_cell_spacing_of_nought_is_not_none() {
+    // Cells that touch, each with all of its borders, are not cells that share them.
+    let table = |spacing: &str| {
+        format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>{spacing}</w:tblPr><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>"#
+        )
+    };
+    for (spacing, read) in [(r#"<w:tblCellSpacing w:w="0" w:type="dxa"/>"#, Some(0.0)), ("", None)] {
+        let d = read_body(&table(spacing));
+        let again = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
+        for doc in [&d, &again] {
+            let Block::Table(t) = &*doc.body[0] else { panic!() };
+            assert_eq!(t.props.cell_spacing, read);
+        }
+    }
+}
+
+#[test]
 fn a_section_without_page_margins_takes_the_default_margins() {
     // A section whose w:sectPr has no w:pgMar is laid out with 1.25-inch left and right margins
     // and 1-inch top and bottom ones.
@@ -2390,10 +2408,62 @@ fn a_shape_keeps_its_text_frame() {
     };
     assert_eq!(frame_of(&read_body(&shape("<wps:bodyPr/>"))), None);
     let d = read_body(&shape(r#"<wps:bodyPr rot="0" lIns="0" tIns="45720" rIns="91440" bIns="45720" anchor="ctr"/>"#));
-    let want = TextFrame { vertical_align: VerticalAlign::Center, insets: [0.0, 3.6, 7.2, 3.6], wrap: true, resize: false, direction: None };
+    let want =
+        TextFrame { vertical_align: VerticalAlign::Center, insets: [0.0, 3.6, 7.2, 3.6], wrap: true, resize: false, direction: None, upright: false };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));
+}
+
+/// Text that stays level in a turned text box (`upright="1"`) is read and written back.
+#[test]
+fn a_turned_text_box_keeps_its_text_level() {
+    let shape = |body_pr: &str| {
+        format!(
+            r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="635000"/><wp:docPr id="1" name="S"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm rot="5400000"/><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>Hi</w:t></w:r></w:p></w:txbxContent></wps:txbx>{body_pr}</wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+        )
+    };
+    let upright = |d: &Document| match &paras(d)[0].objects[0] {
+        InlineObject::Shape { text: body, float, .. } => (body.is_some_and(|t| t.upright), float.rot),
+        other => panic!("{other:?}"),
+    };
+    for (body_pr, want) in [(r#"<wps:bodyPr upright="1"/>"#, true), (r#"<wps:bodyPr anchor="ctr"/>"#, false)] {
+        let d = read_body(&shape(body_pr));
+        assert_eq!(upright(&d), (want, 90.0), "{body_pr}");
+        let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
+        assert_eq!(upright(&back), (want, 90.0), "{body_pr} written back");
+    }
+}
+
+/// The borders of two and three lines and of a raised or sunk edge are read as what they are and written
+/// back by the same names.
+#[test]
+fn a_border_of_several_lines_is_written_back_as_it_was() {
+    let kinds = [
+        ("thinThickSmallGap", BorderStyle::ThinThick),
+        ("thickThinSmallGap", BorderStyle::ThickThin),
+        ("thinThickThinSmallGap", BorderStyle::ThinThickThin),
+        ("thinThickMediumGap", BorderStyle::ThinThickMediumGap),
+        ("thickThinMediumGap", BorderStyle::ThickThinMediumGap),
+        ("thinThickThinMediumGap", BorderStyle::ThinThickThinMediumGap),
+        ("thinThickLargeGap", BorderStyle::ThinThickLargeGap),
+        ("thickThinLargeGap", BorderStyle::ThickThinLargeGap),
+        ("thinThickThinLargeGap", BorderStyle::ThinThickThinLargeGap),
+        ("threeDEmboss", BorderStyle::Emboss),
+        ("threeDEngrave", BorderStyle::Engrave),
+    ];
+    let body: String = kinds
+        .iter()
+        .map(|(name, _)| {
+            format!(r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="{name}" w:sz="24" w:space="1" w:color="auto"/></w:pBdr></w:pPr><w:r><w:t>{name}</w:t></w:r></w:p>"#)
+        })
+        .collect();
+    let d = read_body(&body);
+    let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
+    for d in [&d, &back] {
+        let styles: Vec<_> = paras(d).iter().map(|p| p.props.borders.as_ref().and_then(|b| b.bottom.as_ref()).map(|b| (b.style, b.width))).collect();
+        assert_eq!(styles, kinds.iter().map(|(_, style)| Some((*style, 3.0))).collect::<Vec<_>>());
+    }
 }
 
 #[test]
@@ -2406,7 +2476,7 @@ fn a_text_box_that_fits_its_text_keeps_saying_so() {
         other => panic!("{other:?}"),
     };
     let d = read_body(body);
-    let want = TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true, direction: None };
+    let want = TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true, direction: None, upright: false };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));
@@ -2423,7 +2493,7 @@ fn a_text_box_that_grows_to_its_wrapped_text_keeps_saying_so() {
         other => panic!("{other:?}"),
     };
     let d = read_body(body);
-    let want = TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: true, resize: true, direction: None };
+    let want = TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: true, resize: true, direction: None, upright: false };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));
@@ -2440,7 +2510,7 @@ fn a_text_box_that_does_not_wrap_keeps_saying_so() {
         other => panic!("{other:?}"),
     };
     let d = read_body(body);
-    let want = TextFrame { vertical_align: VerticalAlign::Center, insets: [0.0; 4], wrap: false, resize: false, direction: None };
+    let want = TextFrame { vertical_align: VerticalAlign::Center, insets: [0.0; 4], wrap: false, resize: false, direction: None, upright: false };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));

@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+- Word files:
+  - Columns of a section that runs from right to left fill from the right, line numbers stand beside the column of their
+    line, a footnote is at the foot of the column that refers to it, and the line between columns stands beside text
+    only. A section that goes on below balanced columns starts below their lowest line. A note that goes on in a column
+    of another width fills that column.
+  - A table row or a merged cell that goes on over a page does so line by line, with its margins and borders on both
+    pages, and text in the middle or at the bottom of a cell is so in the part of the row that holds it. A picture or a
+    text box goes on whole, and the merged cells of a floating table go on with their rows. Text that runs up or down a
+    merged cell is set whole in its part on the page it starts on, or the next that has room for it across the cell, and
+    stands in the middle of the cell where the file says so. A floating table goes on at its place in the next column. A
+    row that may not be parted goes on over pages where none has room for all of it. Cells that a file sets side by side
+    with no space between them keep all of their own borders, and cells over several columns give each of them its
+    width. A table in a cell, floating or not, stays between the sides of the text of the cell. Chinese text that runs
+    down a cell wraps at the height of its row.
+  - Borders of several lines, thin and thick, raised or sunk, show each of their lines in tables, around paragraphs and
+    around the page.
+  - The text of a shape is in the area its outline has for text, turns with its shape unless the file keeps it upright,
+    and can be clicked and edited there, with the tables and pictures in it. A link in it can be clicked there in a PDF
+    too. Shapes of old drawings have the outline and the text margins their file gives them. A text box that fits its
+    text has room for it in any outline, in a line of text and turned too.
+  - The text of a smart graphic is bold, italic, underlined, struck through, raised or lowered where its file says so,
+    and Chinese text in it goes on on the next line.
+  - A drop cap has the height and the place its file gives it, in the margin too. It is whole on the page its text
+    starts on, and the paragraphs after a short one go on beside it. The other part of a paragraph divided in two has
+    nothing of it.
+  - Superscript and subscript text is as large and as far from the line as its font asks for, the text of lines spaced
+    below one stands a little lower in them, and a line has room for the whole reflection of its letters. Hidden
+    paragraphs take no room and no line number.
+  - The space between Chinese and Latin text is as wide as the file's layout options and the fonts ask for, also beside
+    a picture and at the end of a number.
+  - In a file that balances the widths of Latin and Chinese text and compresses punctuation, the spaces of a line narrow
+    evenly for its last word, as far as a quarter of a character.
+  - A soft hyphen that a file writes as a character of its text shows as a hyphen, and the line does not end at it.
+  - A word with no room before an object goes on behind it on the same line.
+  - A word with a link, a comment or a bookmark in it stays whole at the end of a line, and a centred or right aligned
+    line with tabs is centred or right aligned as a whole.
+  - An endnote longer than the room on its page goes on in the next column and page, with a line above it in each.
+  - The empty paragraph after a table that ends a cell takes no room, and a floating table at the right side has its
+    text end where the lines of the page do.
+
 ## 0.2.2027010117
 
 - A document with a column break right after a web address, and Enter after that, can be saved: the break was taken into the

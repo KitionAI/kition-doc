@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-table-in-a-cell
+feature: doc.layout.table-position
+intent: >-
+  A table in a cell is between the sides of the text of the cell, its borders with it.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_table_in_a_cell_is_between_the_sides_of_the_cells_text }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-text-box-last-line
+feature: doc.layout.float-position
+intent: >-
+  A line that starts at the foot of a text box does not show, one that starts above it does, and
+  one of an exact height wherever any of it is inside.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_text_box_shows_the_lines_that_have_room_in_it }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

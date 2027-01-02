@@ -1182,14 +1182,32 @@ pub enum BorderStyle {
     Wavy,
     /// A double wavy line (`.docx` `doubleWave`), named as the double wavy underline is.
     WavyDouble,
-    /// Two lines, a thin one outside and a thick one inside (`.docx` `thinThickSmallGap`).
+    /// Two lines: from the top or the left of any edge, a thick one and a thin one (`.docx` `thinThickSmallGap`).
     ThinThick,
-    /// Two lines, a thick one outside and a thin one inside (`.docx` `thickThinSmallGap`).
+    /// The same two the other way round, the thin one first (`.docx` `thickThinSmallGap`).
     ThickThin,
+    /// Three lines, a thick one between two thin ones (`.docx` `thinThickThinSmallGap`).
+    ThinThickThin,
+    /// Two lines, the thick one first: the thin one and the gap are half as wide (`.docx` `thinThickMediumGap`).
+    ThinThickMediumGap,
+    /// The same two the other way round (`.docx` `thickThinMediumGap`).
+    ThickThinMediumGap,
+    /// A thick line between two half as wide (`.docx` `thinThickThinMediumGap`).
+    ThinThickThinMediumGap,
+    /// Two fine lines, the thicker one first, the border's width apart (`.docx` `thinThickLargeGap`).
+    ThinThickLargeGap,
+    /// The same two the other way round (`.docx` `thickThinLargeGap`).
+    ThickThinLargeGap,
+    /// Three fine lines, the middle one thicker, the border's width apart (`.docx` `thinThickThinLargeGap`).
+    ThinThickThinLargeGap,
+    /// A raised edge: lighter on one side and darker on the other (`.docx` `threeDEmboss`).
+    Emboss,
+    /// A sunk edge: darker on one side and lighter on the other (`.docx` `threeDEngrave`).
+    Engrave,
 }
 
 impl BorderStyle {
-    pub const ALL: [BorderStyle; 12] = [
+    pub const ALL: [BorderStyle; 21] = [
         BorderStyle::None,
         BorderStyle::Single,
         BorderStyle::Double,
@@ -1202,6 +1220,15 @@ impl BorderStyle {
         BorderStyle::WavyDouble,
         BorderStyle::ThinThick,
         BorderStyle::ThickThin,
+        BorderStyle::ThinThickThin,
+        BorderStyle::ThinThickMediumGap,
+        BorderStyle::ThickThinMediumGap,
+        BorderStyle::ThinThickThinMediumGap,
+        BorderStyle::ThinThickLargeGap,
+        BorderStyle::ThickThinLargeGap,
+        BorderStyle::ThinThickThinLargeGap,
+        BorderStyle::Emboss,
+        BorderStyle::Engrave,
     ];
     /// Its name, as stored and as commands take it (`dotDash`, `wavy`, `wavyDouble`…).
     pub fn name(self) -> &'static str {
@@ -1218,6 +1245,15 @@ impl BorderStyle {
             BorderStyle::WavyDouble => "wavyDouble",
             BorderStyle::ThinThick => "thinThick",
             BorderStyle::ThickThin => "thickThin",
+            BorderStyle::ThinThickThin => "thinThickThin",
+            BorderStyle::ThinThickMediumGap => "thinThickMediumGap",
+            BorderStyle::ThickThinMediumGap => "thickThinMediumGap",
+            BorderStyle::ThinThickThinMediumGap => "thinThickThinMediumGap",
+            BorderStyle::ThinThickLargeGap => "thinThickLargeGap",
+            BorderStyle::ThickThinLargeGap => "thickThinLargeGap",
+            BorderStyle::ThinThickThinLargeGap => "thinThickThinLargeGap",
+            BorderStyle::Emboss => "emboss",
+            BorderStyle::Engrave => "engrave",
         }
     }
     /// The border style named `name` ([`BorderStyle::name`]).
@@ -1238,6 +1274,15 @@ impl BorderStyle {
             BorderStyle::WavyDouble => "doubleWave",
             BorderStyle::ThinThick => "thinThickSmallGap",
             BorderStyle::ThickThin => "thickThinSmallGap",
+            BorderStyle::ThinThickThin => "thinThickThinSmallGap",
+            BorderStyle::ThinThickMediumGap => "thinThickMediumGap",
+            BorderStyle::ThickThinMediumGap => "thickThinMediumGap",
+            BorderStyle::ThinThickThinMediumGap => "thinThickThinMediumGap",
+            BorderStyle::ThinThickLargeGap => "thinThickLargeGap",
+            BorderStyle::ThickThinLargeGap => "thickThinLargeGap",
+            BorderStyle::ThinThickThinLargeGap => "thinThickThinLargeGap",
+            BorderStyle::Emboss => "threeDEmboss",
+            BorderStyle::Engrave => "threeDEngrave",
         }
     }
     pub fn from_ooxml(s: &str) -> BorderStyle {
@@ -1253,6 +1298,15 @@ impl BorderStyle {
             "doubleWave" => BorderStyle::WavyDouble,
             "thinThickSmallGap" => BorderStyle::ThinThick,
             "thickThinSmallGap" => BorderStyle::ThickThin,
+            "thinThickThinSmallGap" => BorderStyle::ThinThickThin,
+            "thinThickMediumGap" => BorderStyle::ThinThickMediumGap,
+            "thickThinMediumGap" => BorderStyle::ThickThinMediumGap,
+            "thinThickThinMediumGap" => BorderStyle::ThinThickThinMediumGap,
+            "thinThickLargeGap" => BorderStyle::ThinThickLargeGap,
+            "thickThinLargeGap" => BorderStyle::ThickThinLargeGap,
+            "thinThickThinLargeGap" => BorderStyle::ThinThickThinLargeGap,
+            "threeDEmboss" => BorderStyle::Emboss,
+            "threeDEngrave" => BorderStyle::Engrave,
             _ => BorderStyle::Single,
         }
     }
@@ -1440,6 +1494,17 @@ pub struct ParaProps {
     /// The drop cap's distance from the text beside it (`w:framePr/@w:hSpace`), points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drop_cap_space: Option<f32>,
+    /// The exact height of the drop cap's line (`w:spacing/@w:line` of its frame), points: the text
+    /// whose lines start above its bottom stands beside the letter. Unset: as high as its lines.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_cap_height: Option<f32>,
+    /// The space above the line of a drop cap with a height of its own, points.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_cap_space_before: Option<f32>,
+    /// How far from the text's edge a drop cap stands, points, or one in the margin with no room there
+    /// from the paper's edge. Unset: where its paragraph's first line starts, or at the paper's edge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_cap_indent: Option<f32>,
     /// The drop cap stands in the margin, beside the text, which keeps its own edge
     /// (`w:framePr/@w:dropCap="margin"`). Unset = off: the text starts beside the letter.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1513,7 +1578,7 @@ impl ParaProps {
         overlay_fields!(self, patch; style, align_last, justify_by, indent_left, indent_right, indent_first, space_before, space_after,
             space_before_lines, space_after_lines, space_before_auto, space_after_auto, line_spacing,
             contextual_spacing, keep_next, keep_lines, page_break_before, widow_control, outline_level, numbering, tabs, shading, borders,
-            suppress_hyphens, suppress_line_numbers, bidi, drop_cap, drop_cap_space, drop_cap_in_margin, kinsoku, word_wrap, overflow_punct, top_line_punct, auto_space_de, auto_space_dn,
+            suppress_hyphens, suppress_line_numbers, bidi, drop_cap, drop_cap_space, drop_cap_height, drop_cap_space_before, drop_cap_indent, drop_cap_in_margin, kinsoku, word_wrap, overflow_punct, top_line_punct, auto_space_de, auto_space_dn,
             adjust_right_ind, snap_to_grid, text_alignment);
         if patch.shading.is_some() {
             self.shading_kept = patch.shading_kept.clone();
@@ -1529,6 +1594,22 @@ impl ParaProps {
         self.align = Some(align);
         self.align_last = None;
         self.justify_by = None;
+    }
+    /// Takes away the drop cap, and all that says where its letter stands.
+    pub fn clear_drop_cap(&mut self) {
+        self.drop_cap = None;
+        self.drop_cap_space = None;
+        self.drop_cap_height = None;
+        self.drop_cap_space_before = None;
+        self.drop_cap_indent = None;
+        self.drop_cap_in_margin = None;
+    }
+    /// The drop cap is as high as its lines and starts where its paragraph does: what was measured for a
+    /// letter of another height is no longer its.
+    pub fn plain_drop_cap(&mut self) {
+        self.drop_cap_height = None;
+        self.drop_cap_space_before = None;
+        self.drop_cap_indent = None;
     }
     pub fn is_empty(&self) -> bool {
         *self == ParaProps::default()
@@ -1619,7 +1700,8 @@ pub struct TableProps {
     /// stored as `office.Sides`.
     #[serde(with = "crate::stored::insets_opt", skip_serializing_if = "Option::is_none")]
     pub cell_insets: Option<[f32; 4]>,
-    /// Spacing between cells (`w:tblCellSpacing`, as stored: half the gap between cells), points.
+    /// Spacing between cells (`w:tblCellSpacing`, as stored: half the gap between cells), points. At 0
+    /// the cells touch, each with all of its borders; unset, they share them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cell_spacing: Option<f32>,
     /// Fixed column widths (no auto-fit).

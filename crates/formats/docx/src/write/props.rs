@@ -592,7 +592,7 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
     if let Some(a) = t.align {
         w.val("w:jc", align_val(if a == Align::Justify { Align::Left } else { a }));
     }
-    if let Some(s) = t.cell_spacing.filter(|s| s.is_finite() && *s > 0.0) {
+    if let Some(s) = t.cell_spacing.filter(|s| s.is_finite() && *s >= 0.0) {
         w.empty("w:tblCellSpacing", &[("w:w", &twips(s)), ("w:type", "dxa")]);
     }
     if let Some(i) = t.indent {

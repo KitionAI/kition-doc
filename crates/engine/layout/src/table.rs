@@ -2,27 +2,182 @@
 //! table-style conditional formatting. Rows are laid out as free-standing boxes; pagination
 //! moves whole rows or splits them between lines (`split_row`).
 
+use std::borrow::Cow;
+use std::sync::Arc;
+
 use kition_doc_doc::numbering::Counters;
-use kition_doc_doc::props::{Align, Border, BorderStyle, Borders, HeightRule, Rgb, TextDirection, VAlign, VMerge};
+use kition_doc_doc::props::{Align, Border, Borders, HeightRule, Rgb, TextDirection, VAlign, VMerge};
 use kition_doc_doc::styles::{TableStyleParts, TableStyleProps};
 use kition_doc_doc::table::Cell;
 use kition_doc_doc::{Block, Blocks, Paragraph, StoryRef, Table};
 use kition_doc_geom::Rect;
 
+use crate::borders::{self, Edge};
 use crate::para::{CellText, ClKind, ParaLayout};
 use crate::{BoxLayout, Ctx, Placed, layout_box};
 
+#[derive(Clone, Default)]
 pub struct RowLayout {
     pub height: f32,
+    /// What a part of the row has above its text, and below it: the cells' widest margins and their borders.
+    pub edges: (f32, f32),
+    /// How tall it is without what a cell merged over the rows before adds to it.
+    pub own: f32,
+    /// Its cells merged with cells below.
+    pub merged: Vec<Merged>,
+    /// Its cells with their text in the middle or at the bottom.
+    pub aligned: Vec<Aligned>,
+    /// Which of its items are its cells themselves, not what is in them, in their order.
+    pub frame: Vec<(usize, Frame)>,
     /// Items relative to the table's top-left (x) and the row's top (y).
     pub items: Vec<Placed>,
+}
+
+/// An item of a row that belongs to a cell itself. Where the row goes on on another page, each part has its
+/// cells closed: the item is in both.
+#[derive(Clone, Copy)]
+pub enum Frame {
+    /// The cell's shading or its area: as tall as the part.
+    Area,
+    /// A line of its top border.
+    Top,
+    /// A line of its bottom border, this far below the foot of a part that is not the row's last.
+    Foot(f32),
+    /// A line of its left or right border, which ends this far above the foot of such a part.
+    Side(f32),
+}
+
+impl Frame {
+    /// `item` in a part of its row that is not the last, which ends at `end`.
+    fn above(self, item: &Placed, end: f32) -> Placed {
+        let mut item = item.clone();
+        match (&mut item, self) {
+            (Placed::Fill { rect, .. } | Placed::Cell { rect, .. }, _) => rect.h = (end - rect.y).max(0.0),
+            (Placed::Rule { y0, y1, .. }, Frame::Foot(below)) => (*y0, *y1) = (end + below, end + below),
+            (Placed::Rule { y0, y1, .. }, Frame::Side(above)) => *y1 = (end - above).max(*y0),
+            _ => {}
+        }
+        item
+    }
+    /// `item` in a row that is `by` taller.
+    fn grown(self, item: &mut Placed, by: f32) {
+        match (item, self) {
+            (Placed::Fill { rect, .. } | Placed::Cell { rect, .. }, _) => rect.h = (rect.h + by).max(0.0),
+            (Placed::Rule { y0, y1, .. }, Frame::Foot(_)) => (*y0, *y1) = (*y0 + by, *y1 + by),
+            (Placed::Rule { y0, y1, .. }, Frame::Side(_)) => *y1 = (*y1 + by).max(*y0),
+            _ => {}
+        }
+    }
+}
+
+/// How far a cell reaches past its text, to the left, to the right and above.
+#[derive(Clone, Copy)]
+pub(crate) struct CellEdges {
+    pub left: f32,
+    pub right: f32,
+    pub top: f32,
+}
+
+/// A cell with its text in the middle or at the bottom of a row: where the row goes on on the next page, the
+/// text is shared out from the top of the cell.
+#[derive(Clone)]
+pub struct Aligned {
+    /// Its text among the row's items.
+    pub items: std::ops::Range<usize>,
+    /// How tall it is with its margins and borders, and how far its alignment moved it down.
+    pub height: f32,
+    pub down: f32,
+    pub align: VAlign,
+}
+
+/// How far down text `height` tall stands in `room`.
+pub(crate) fn lowered(align: VAlign, room: f32, height: f32) -> f32 {
+    match align {
+        VAlign::Top => 0.0,
+        VAlign::Center => ((room - height) / 2.0).max(0.0),
+        VAlign::Bottom => (room - height).max(0.0),
+    }
+}
+
+/// A cell merged with cells below it: what of a row is its text, to share out where the rows run over pages.
+#[derive(Clone)]
+pub struct Merged {
+    /// How many rows it is merged over, and which cell of the first it is.
+    pub rows: usize,
+    pub cell: usize,
+    /// Its text among the row's items, the shading behind it one before when `filled`.
+    pub items: std::ops::Range<usize>,
+    pub filled: bool,
+    /// How tall it is with its margins and borders, how far its alignment moved it down, and the alignment.
+    pub height: f32,
+    pub down: f32,
+    pub align: VAlign,
+    /// See [`RowLayout::edges`].
+    pub edges: (f32, f32),
+    /// Its top and bottom border, at 0.
+    pub rules: [Vec<Placed>; 2],
+    /// Its text when that runs up or down the cell: it is not shared out.
+    pub sideways: Option<Arc<Sideways>>,
+}
+
+impl RowLayout {
+    /// The row `by` taller (or lower, below 0): its foot moves, and with it the text in the middle or at the
+    /// bottom of its cells.
+    pub fn grown(&self, by: f32) -> RowLayout {
+        let mut row = self.clone();
+        row.height += by;
+        for (item, frame) in &row.frame {
+            if let Some(item) = row.items.get_mut(*item) {
+                frame.grown(item, by);
+            }
+        }
+        for cell in &mut row.aligned {
+            let down = lowered(cell.align, row.height, cell.height);
+            let more = down - std::mem::replace(&mut cell.down, down);
+            row.items.get_mut(cell.items.clone()).unwrap_or_default().iter_mut().for_each(|it| it.translate(0.0, more));
+        }
+        row
+    }
+
+    /// Its cells without what is in them, `height` tall.
+    pub fn bare(&self, height: f32) -> RowLayout {
+        let mut row = RowLayout { height, own: height, edges: self.edges, ..Default::default() };
+        for (item, frame) in &self.frame {
+            let Some(mut item) = self.items.get(*item).cloned() else { continue };
+            frame.grown(&mut item, height - self.height);
+            row.frame.push((row.items.len(), *frame));
+            row.items.push(item);
+        }
+        row
+    }
+
+    /// The row with the text of all its cells at their tops.
+    pub fn topped(&self) -> Cow<'_, RowLayout> {
+        if self.aligned.iter().all(|cell| cell.down == 0.0) {
+            return Cow::Borrowed(self);
+        }
+        let mut row = self.clone();
+        for cell in &mut row.aligned {
+            let down = std::mem::take(&mut cell.down);
+            row.items.get_mut(cell.items.clone()).unwrap_or_default().iter_mut().for_each(|it| it.translate(0.0, -down));
+        }
+        Cow::Owned(row)
+    }
 }
 
 pub struct TableLayout {
     /// Table x offset within the column.
     pub x: f32,
     pub width: f32,
+    /// How far the borders on its left and right side reach past it.
+    pub beyond: (f32, f32),
     pub rows: Vec<RowLayout>,
+}
+
+/// Whether every character of a cell's text is East Asian: its lines may end after any of them.
+fn is_all_east_asian(cell: &Cell) -> bool {
+    let paras = || cell.blocks.iter().map(|block| block.as_para());
+    paras().all(|p| p.is_some_and(|p| p.text.chars().all(crate::kinsoku::is_east_asian))) && paras().flatten().any(|p| !p.text.is_empty())
 }
 
 /// The longest line turned text gets when its row height isn't exact (a Letter page's body
@@ -45,6 +200,73 @@ struct Turned {
     ci: usize,
     /// Top margin plus top border band.
     top: f32,
+}
+
+/// Text that runs up or down a cell: what it takes to set it in a part of the cell of any height.
+pub struct Sideways {
+    story: StoryRef,
+    path: Vec<u32>,
+    blocks: Blocks,
+    text: Option<CellText>,
+    depth: usize,
+    turn: TextDirection,
+    /// List counters and equation count before the cell, to lay it out again the same way.
+    before: (Counters, u32),
+    /// The side its lines are set from, the room they have from there, and where in it they are.
+    x: f32,
+    room: f32,
+    align: VAlign,
+    /// Where its lines start below the cell's top, and how much shorter than the cell they are.
+    top: f32,
+    insets: f32,
+    /// The size of the cell it was set in first.
+    width: f32,
+    pub(crate) height: f32,
+    /// The line grid of the table's text.
+    grid: Option<f32>,
+}
+
+impl Sideways {
+    /// How long its lines may be in a cell `height` tall: they run the cell's whole height.
+    fn length(&self, height: f32) -> f32 {
+        (height - self.insets).clamp(4.0, TURNED_LIMIT)
+    }
+
+    /// Its lines, `len` long, and how far they reach across the cell.
+    fn lay(&self, ctx: &mut Ctx, len: f32) -> (Vec<Placed>, f32) {
+        // Same list numbers as the first layout: lay it out from the same counters.
+        let now = (std::mem::replace(&mut ctx.counters, self.before.0.clone()), std::mem::replace(&mut ctx.eq_count, self.before.1));
+        let grid = std::mem::replace(&mut ctx.grid_pitch, self.grid);
+        let laid = layout_box(ctx, self.story, &self.blocks, &self.path, len, self.text.as_ref(), self.depth, None, None);
+        ctx.grid_pitch = grid;
+        (ctx.counters, ctx.eq_count) = now;
+        (laid.items, laid.height.max(laid.floats_bottom))
+    }
+
+    /// Whether its lines stand side by side between the cell's sides in a part of it `height` tall.
+    pub(crate) fn fits(&self, ctx: &mut Ctx, height: f32) -> bool {
+        self.lay(ctx, self.length(height)).1 <= self.width + 0.01
+    }
+
+    /// The text in a cell, or a part of one, `height` tall, its top at 0. `laid`: as laid out before, how far
+    /// its lines reach across the cell, and how long they may be.
+    pub(crate) fn set(&self, ctx: &mut Ctx, height: f32, laid: Option<(Vec<Placed>, f32, f32)>) -> Vec<Placed> {
+        let len = self.length(height);
+        let (mut items, across) = match laid {
+            Some((items, across, was)) if (len - was).abs() <= 0.01 => (items, across),
+            _ => self.lay(ctx, len),
+        };
+        // Lines stack across the cell from its start edge (right for top-to-bottom text, left for
+        // bottom-to-top); the vertical alignment moves them across it. In the middle they are also where
+        // there is not enough room for them.
+        let off = if self.align == VAlign::Center { (self.room - across) / 2.0 } else { lowered(self.align, self.room, across) };
+        let (x, y) = match self.turn {
+            TextDirection::Up => (self.x + off, self.top + len),
+            _ => (self.x + self.room - off, self.top),
+        };
+        items.iter_mut().for_each(|it| it.turn(self.turn, x, y));
+        items
+    }
 }
 
 /// How long the lines laid out in `items` are without the room they didn't use: the length
@@ -198,6 +420,7 @@ pub fn measure_table_columns(doc: &kition_doc_doc::Document, t: &Table) -> Vec<(
                 kern_marks,
                 held: crate::para::Held::Cell,
                 widths: &[],
+                fitted: &[],
             };
             let (mut min, mut max) = (EMPTY_TEXT, EMPTY_TEXT);
             if cell.props.vmerge != VMerge::Continue && !cell.props.text_direction.is_turned() {
@@ -274,10 +497,10 @@ pub fn autofit_widths(cols: &[(f32, f32)], avail: f32) -> Vec<f32> {
     cols.iter().map(|c| c.0 + (c.1 - c.0) * k).collect()
 }
 
-/// How far the first cell's text sits inside the table's left edge.
-pub(crate) fn first_cell_inset(ctx: &Ctx, t: &Table) -> f32 {
+/// How far the first cell's text sits inside the table's left edge, and the last one's inside its right edge.
+pub(crate) fn side_text_insets(ctx: &Ctx, t: &Table) -> (f32, f32) {
     let style = table_style(ctx, t);
-    side_insets(t, style.as_ref()).0
+    side_insets(t, style.as_ref())
 }
 
 /// How far the first row's text sits inside the table's edges: the first cell's left margin and the
@@ -296,9 +519,9 @@ fn side_insets(t: &Table, style: Option<&TableStyleProps>) -> (f32, f32) {
 }
 
 /// The space on each side of a cell (`w:tblCellSpacing`), points: two cells stand twice as far
-/// apart. `None` when they share their borders.
+/// apart, and with a space of 0 they touch, each with all of its borders. `None` when they share their borders.
 fn cell_spacing(t: &Table) -> Option<f32> {
-    t.props.cell_spacing.filter(|s| s.is_finite() && *s > 0.0).map(|s| s.min(1584.0))
+    t.props.cell_spacing.filter(|s| s.is_finite() && *s >= 0.0).map(|s| s.min(1584.0))
 }
 
 /// How far the spaced-out cells of `t` stand from the edges of their columns, left and right. The
@@ -381,57 +604,24 @@ pub fn layout_table(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], ava
     result
 }
 
-/// Which edge of its cell a border is on.
-#[derive(Clone, Copy)]
-enum Edge {
-    Top,
-    Bottom,
-    Left,
-    Right,
-}
-
-/// The gap between the two lines of a thin and thick border, and the thin line's width, points.
-const THIN_LINE: f32 = 0.75;
-
-/// How much room a cell border takes across: a thin and a thick line both of theirs and the gap.
-fn edge_extent(border: &Border) -> f32 {
-    match border.style {
-        BorderStyle::ThinThick | BorderStyle::ThickThin => border.width.max(0.0) + 2.0 * THIN_LINE,
-        _ => crate::border_extent(border),
-    }
-}
-
 /// The most room a border takes, points: that of a triple line of the widest `.docx` border, 12 pt.
 const MAX_EXTENT: f32 = 60.0;
 
-/// [`edge_extent`] of a border that shows, else nothing.
+/// [`borders::extent`] of a border that shows, else nothing.
 fn visible_extent(border: Option<&Border>) -> f32 {
-    border.filter(|b| b.is_visible()).map_or(0.0, |b| edge_extent(b).clamp(0.0, MAX_EXTENT))
+    border.filter(|b| b.is_visible()).map_or(0.0, |b| borders::extent(b).clamp(0.0, MAX_EXTENT))
 }
 
-/// The lines a cell's border draws along its edge from `a` to `b`: one, or a thick line of the
-/// border's width and a thin one beside it, in the same order on every edge. The two start on a
-/// horizontal edge and stand about a vertical one.
+/// The lines a cell's border draws along its edge from `a` to `b`: one about it, or several, which start
+/// on a horizontal edge and stand about a vertical one. A wave starts on a horizontal edge too.
 fn edge_rules(edge: Edge, a: (f32, f32), b: (f32, f32), border: Border) -> Vec<Placed> {
-    let thick = border.width.max(0.25);
-    // The widths from the top (or the left) on.
-    let widths = match border.style {
-        BorderStyle::ThinThick => [thick, THIN_LINE],
-        BorderStyle::ThickThin => [THIN_LINE, thick],
-        _ => return vec![Placed::Rule { x0: a.0, y0: a.1, x1: b.0, y1: b.1, border }],
-    };
     let flat = matches!(edge, Edge::Top | Edge::Bottom);
-    let mut from = if flat { 0.0 } else { -edge_extent(&border) / 2.0 };
-    widths
-        .into_iter()
-        .map(|width| {
-            let d = from + width / 2.0;
-            from += width + THIN_LINE;
-            let (dx, dy) = if flat { (0.0, d) } else { (d, 0.0) };
-            let border = Border { style: BorderStyle::Single, width, ..border.clone() };
-            Placed::Rule { x0: a.0 + dx, y0: a.1 + dy, x1: b.0 + dx, y1: b.1 + dy, border }
-        })
-        .collect()
+    if borders::several(&border) {
+        let (side, along) = if flat { (a.1, (a.0, b.0)) } else { (a.0 - borders::extent(&border) / 2.0, (a.1, b.1)) };
+        return borders::rules(edge, side, along, (None, None), &border);
+    }
+    let down = if flat { crate::wave_height(&border) / 2.0 } else { 0.0 };
+    vec![Placed::Rule { x0: a.0, y0: a.1 + down, x1: b.0, y1: b.1 + down, border }]
 }
 
 fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], avail: f32, depth: usize) -> TableLayout {
@@ -462,7 +652,11 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
     // it from its indent.
     let (inset_left, inset_right) = side_insets(t, style.as_ref());
     let outside = inset_left.max(0.0) + inset_right.max(0.0);
-    let room = avail + outside;
+    // A table in a cell is between the sides of the cell's text, its borders with it.
+    let tborders = table_borders(t, style.as_ref());
+    let in_cell = ctx.held == crate::para::Held::Cell;
+    let sides = (borders::half(tborders.left.as_ref()), borders::half(tborders.right.as_ref()));
+    let room = if in_cell { avail - sides.0 - sides.1 } else { avail + outside };
     let target = match (t.props.width_pct, t.props.width) {
         (Some(p), _) if p > 0.0 => Some(room * p / 100.0),
         (_, Some(w)) if w > 0.0 => Some(w),
@@ -479,7 +673,13 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
         let eq_count = ctx.eq_count;
         let content = column_content(ctx, t, style.as_ref(), depth);
         ctx.eq_count = eq_count;
-        if is_automatic(t) {
+        if is_automatic(t) && in_cell && t.grid.len() == ncols {
+            // In a cell it has the columns the file stores, each with room for its longest word.
+            for (w, (lo, _)) in grid.iter_mut().zip(content.unwrap_or_default()) {
+                *w = w.max(lo);
+            }
+            narrow(&mut grid, (room - indent).max(total), outside);
+        } else if is_automatic(t) {
             if let Some(content) = content {
                 share_room(&mut grid, &content, avail);
                 // Never wider than the room it had, however long an unbreakable word.
@@ -498,17 +698,19 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
         acc += w;
     }
     colx.push(acc);
-    // The first cell's text lines up with the margin (plus the table's indent) in every
-    // compatibility mode, the border a cell margin outside it.
-    let tborders = table_borders(t, style.as_ref());
     // With space between them, the cells have all their borders to themselves, and the table one of
     // its own around them.
     let spaced = cell_spacing(t).is_some();
     let gap = cell_spacing(t).unwrap_or(0.0) * 2.0;
     let pal = ctx.doc.palette();
+    // The first cell's text lines up with the margin (plus the table's indent) in every
+    // compatibility mode, the border a cell margin outside it. In a cell it is the border that is at the
+    // side of the cell's text, and a cell margin past it at the right side.
     let x = match t.props.align {
         Some(Align::Center) => (avail - total) / 2.0,
+        Some(Align::Right) if in_cell => avail - total + inset_right.max(sides.1),
         Some(Align::Right) => avail - total,
+        _ if in_cell => indent + sides.0,
         _ => indent - inset_left,
     };
     let nrows = t.rows.len();
@@ -528,11 +730,17 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
         span: usize,
         /// Turned text: `items` are still in the turned frame (placed in the second pass).
         turned: Option<Turned>,
+        /// See [`RowLayout::edges`].
+        edges: (f32, f32),
     }
     let mut rows: Vec<Vec<CellBox>> = Vec::with_capacity(nrows);
     let mut heights: Vec<f32> = Vec::with_capacity(nrows);
     // The room each row's bottom borders take at its foot (without space between rows, the last row's).
     let mut ends = vec![0.0f32; nrows];
+    // See [`RowLayout::edges`].
+    let mut parted = vec![(0.0f32, 0.0f32); nrows];
+    // See [`TableLayout::beyond`].
+    let mut beyond = if spaced { (borders::half(tborders.left.as_ref()), borders::half(tborders.right.as_ref())) } else { (0.0, 0.0) };
     // The room the bottom borders of the row above take: the grid columns each runs from and to.
     let mut borders_above: Vec<(usize, usize, f32)> = Vec::new();
     for (ri, row) in t.rows.iter().enumerate() {
@@ -550,6 +758,9 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
         let mut row_insets = 0.0f32;
         // The bottom border, below the row's text.
         let mut row_end = 0.0f32;
+        // Cells of turned text that take the height the others give the row.
+        let mut waiting = Vec::new();
+        let mut edges = (0.0f32, 0.0f32);
         let is_header = header_rows && ri == 0;
         let is_total = t.props.look.total_row && ri + 1 == nrows && nrows > 1;
         let band = banded(t, style.as_ref(), ri);
@@ -625,6 +836,12 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             }
             // A cell of its own stands inside its columns, its borders inside it.
             let halves = [borders.left.as_ref(), borders.right.as_ref()].map(|b| visible_extent(b) / 2.0);
+            if outer[2] {
+                beyond.0 = beyond.0.max(halves[0]);
+            }
+            if outer[3] {
+                beyond.1 = beyond.1.max(halves[1]);
+            }
             let (x0, x1, margins) = if spaced {
                 let (left, right) = column_spacing(t, (first_g, last_g));
                 let (left, right) = (left + halves[0], right + halves[1]);
@@ -657,17 +874,19 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
                 let len = match (row.props.height, row.props.height_rule) {
                     (Some(h), HeightRule::Exact | HeightRule::AtLeast) if h > 0.0 => (h - insets).clamp(4.0, TURNED_LIMIT),
                     _ => {
-                        let probe = layout_box(ctx, story, &cell.blocks, &cpath, TURNED_MAX, text, depth, None).items;
+                        let probe = layout_box(ctx, story, &cell.blocks, &cpath, TURNED_MAX, text, depth, None, None).items;
                         (ctx.counters, ctx.eq_count) = (snap.0.clone(), snap.1);
                         natural_length(&probe).clamp(4.0, TURNED_MAX)
                     }
                 };
-                let BoxLayout { items, height, floats_bottom, .. } = layout_box(ctx, story, &cell.blocks, &cpath, len, text, depth, None);
+                let BoxLayout { items, height, floats_bottom, .. } = layout_box(ctx, story, &cell.blocks, &cpath, len, text, depth, None, None);
                 let across = height.max(floats_bottom);
                 turned = Some(Turned { turn, len, across, snap, region, ci, top: top + band_t });
                 (items, len)
             } else {
-                let BoxLayout { mut items, height, floats_bottom, .. } = layout_box(ctx, story, &cell.blocks, &cpath, cw, text, depth, None);
+                let reach = CellEdges { left: margins[1], right: margins[3], top: top + band_t };
+                let BoxLayout { mut items, height, floats_bottom, .. } =
+                    layout_box(ctx, story, &cell.blocks, &cpath, cw, text, depth, None, Some(reach));
                 for it in &mut items {
                     it.translate(x0 + margins[1], top + band_t);
                 }
@@ -675,11 +894,17 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
                 (items, height.max(floats_bottom))
             };
             let h = h + insets;
-            if cell.props.vmerge != VMerge::Restart {
+            let sets_height = row.props.height.is_some_and(|height| height > 0.0);
+            if turned.is_some() && !sets_height && cell.props.vmerge == VMerge::None && is_all_east_asian(cell) {
+                waiting.push(cells.len());
+            } else if cell.props.vmerge != VMerge::Restart {
                 rh = rh.max(h);
             }
             row_insets = row_insets.max(insets);
             row_end = row_end.max(band_b);
+            // A part of the row that ends on a page has its bottom border inside it.
+            let cell_edges = (top + band_t, margins[2] + visible_extent(borders.bottom.as_ref()));
+            edges = (edges.0.max(cell_edges.0), edges.1.max(cell_edges.1));
             if !spaced {
                 borders_below.push((g, g + span, visible_extent(borders.bottom.as_ref())));
             }
@@ -696,8 +921,36 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
                 g,
                 span,
                 turned,
+                edges: cell_edges,
             });
             g += span;
+        }
+        // Turned East Asian text wraps at the height the row's other cells give it; the row is higher only
+        // where that is too low for the text to fit across the cell.
+        let others = rh;
+        for at in waiting {
+            let Some(c) = cells.get_mut(at) else { continue };
+            let Some((tn, cell)) = c.turned.as_mut().and_then(|tn| row.cells.get(tn.ci).map(|cell| (tn, cell))) else { continue };
+            let (natural, insets) = (tn.len, c.h - tn.len);
+            let room = (c.w - c.margins[1] - c.margins[3]).max(0.0);
+            let mut cpath = path.to_vec();
+            cpath.extend([ri as u32, tn.ci as u32]);
+            let text = cell_text.iter().find(|(region, _)| *region == tn.region).map(|(_, text)| text);
+            let mut len = if others > 0.0 { (others - insets).clamp(4.0, natural.max(4.0)) } else { natural };
+            while len < natural {
+                let now = (std::mem::replace(&mut ctx.counters, tn.snap.0.clone()), std::mem::replace(&mut ctx.eq_count, tn.snap.1));
+                let b = layout_box(ctx, story, &cell.blocks, &cpath, len, text, depth, None, None);
+                (ctx.counters, ctx.eq_count) = now;
+                let across = b.height.max(b.floats_bottom);
+                if across <= room + 0.01 {
+                    (c.items, tn.len, tn.across) = (b.items, len, across);
+                    break;
+                }
+                // As much longer as its lines are too many, and a little: a few rounds at most.
+                len = (len * (across / room.max(1.0)).max(1.1)).min(natural);
+            }
+            c.h = tn.len + insets;
+            rh = rh.max(c.h);
         }
         // The cells' top and bottom margins and border bands add to an at-least row height:
         // a 30pt row with 5pt margins and 0.5pt borders is 40.5pt tall even when its text needs less.
@@ -708,9 +961,11 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
         };
         heights.push(rh);
         ends[ri] = row_end;
+        parted[ri] = edges;
         rows.push(cells);
         borders_above = borders_below;
     }
+    let mut own = heights.clone();
     // Vertically merged cells: grow the last row of the merge if the content is taller.
     for ri in 0..rows.len() {
         let restarts: Vec<(usize, f32, usize)> =
@@ -725,6 +980,19 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
                 && let Some(last) = heights.get_mut(end)
             {
                 *last += h - have;
+            }
+        }
+    }
+    // A row is as tall of its own as the merged cells whose text is not shared out over their rows need it.
+    for (ri, row) in rows.iter().enumerate() {
+        for c in row.iter().filter(|c| spaced && c.vmerge == VMerge::Restart) {
+            let mut end = ri;
+            while rows.get(end + 1).is_some_and(|r| r.iter().any(|below| below.g == c.g && below.vmerge == VMerge::Continue)) {
+                end += 1;
+            }
+            let above: f32 = heights.get(ri..end).map_or(0.0, |above| above.iter().sum::<f32>()) + gap * (end - ri) as f32;
+            if let (Some(own), Some(height)) = (own.get_mut(end), heights.get(end)) {
+                *own = own.max(c.h - above).min(*height);
             }
         }
     }
@@ -749,11 +1017,12 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
     for (ri, cells) in rows.into_iter().enumerate() {
         let rh = heights.get(ri).copied().unwrap_or(0.0);
         let mut items = Vec::new();
+        let (mut merged, mut aligned, mut frame) = (Vec::new(), Vec::new(), Vec::new());
         for (ci, c) in cells.into_iter().enumerate() {
             // A restart cell spans several rows: its height is their sum.
             let mut span_h = rh;
+            let mut k = ri + 1;
             if c.vmerge == VMerge::Restart {
-                let mut k = ri + 1;
                 while cont.get(k).is_some_and(|v| v.contains(&c.g)) {
                     span_h += gap + heights.get(k).copied().unwrap_or(0.0);
                     k += 1;
@@ -763,88 +1032,105 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             if c.vmerge != VMerge::Continue
                 && let Some(f) = c.fill
             {
+                frame.push((items.len(), Frame::Area));
                 items.push(Placed::Fill { rect, color: f });
             }
-            let mut dy = match c.vertical_align {
-                VAlign::Top => 0.0,
-                VAlign::Center => ((span_h - c.h) / 2.0).max(0.0),
-                VAlign::Bottom => (span_h - c.h).max(0.0),
-            };
+            let mut dy = lowered(c.vertical_align, span_h, c.h);
             let mut cell_items = c.items;
+            let mut sideways = None;
             if let Some(tn) = c.turned {
                 dy = 0.0;
-                let m = c.margins;
-                // The lines run the cell's whole height (laid out again if the row grew).
-                let len = (span_h - (c.h - tn.len)).clamp(4.0, TURNED_LIMIT);
-                let mut across = tn.across;
-                if (len - tn.len).abs() > 0.01
-                    && let Some(cell) = t.rows.get(ri).and_then(|r| r.cells.get(tn.ci))
-                {
-                    let mut cpath = path.to_vec();
-                    cpath.extend([ri as u32, tn.ci as u32]);
-                    let text = cell_text.iter().find(|(r, _)| *r == tn.region).map(|(_, c)| c);
-                    // Same list numbers as the first layout: lay it out from the same counters.
-                    let now = (std::mem::replace(&mut ctx.counters, tn.snap.0), std::mem::replace(&mut ctx.eq_count, tn.snap.1));
-                    let b = layout_box(ctx, story, &cell.blocks, &cpath, len, text, depth, None);
-                    (cell_items, across) = (b.items, b.height.max(b.floats_bottom));
-                    (ctx.counters, ctx.eq_count) = now;
-                }
-                // Lines stack across the cell from its start edge (right for top-to-bottom text,
-                // left for bottom-to-top); the vertical alignment moves them across it.
-                let cw = (c.w - m[1] - m[3]).max(0.0);
-                let off = match c.vertical_align {
-                    VAlign::Top => 0.0,
-                    VAlign::Center => ((cw - across) / 2.0).max(0.0),
-                    VAlign::Bottom => (cw - across).max(0.0),
+                let text = Sideways {
+                    story,
+                    path: path.iter().copied().chain([ri as u32, tn.ci as u32]).collect(),
+                    blocks: t.rows.get(ri).and_then(|r| r.cells.get(tn.ci)).map(|cell| cell.blocks.clone()).unwrap_or_default(),
+                    text: cell_text.iter().find(|(r, _)| *r == tn.region).map(|(_, c)| c.clone()),
+                    depth,
+                    turn: tn.turn,
+                    before: tn.snap,
+                    x: c.x + c.margins[1],
+                    room: (c.w - c.margins[1] - c.margins[3]).max(0.0),
+                    align: c.vertical_align,
+                    top: tn.top,
+                    insets: c.h - tn.len,
+                    width: c.w,
+                    height: span_h,
+                    grid: ctx.grid_pitch,
                 };
-                let (ox, oy) = match tn.turn {
-                    TextDirection::Up => (c.x + m[1] + off, tn.top + len),
-                    _ => (c.x + m[1] + cw - off, tn.top),
-                };
-                for it in &mut cell_items {
-                    it.turn(tn.turn, ox, oy);
-                }
+                // (Laid out again if the row grew.)
+                cell_items = text.set(ctx, span_h, Some((cell_items, tn.across, tn.len)));
+                sideways = Some(Arc::new(text));
             }
+            let first = items.len();
             for mut it in cell_items {
                 it.translate(0.0, dy);
                 items.push(it);
+            }
+            if sideways.is_none() && c.vertical_align != VAlign::Top {
+                aligned.push(Aligned { items: first..items.len(), height: c.h, down: dy, align: c.vertical_align });
             }
             let b = &c.borders;
             let (x0, x1, y0, y1) = (c.x, c.x + c.w, 0.0, rh);
             // Lines have flat ends: a horizontal one runs on to the far side of the vertical line it
             // meets, so the corner between them is closed, and ends at the edge where there is none.
-            let (from, to) = (x0 - crate::half_width(b.left.as_ref()), x1 + crate::half_width(b.right.as_ref()));
-            // The upright ones stop at the inner side of a thin and thick line.
-            let two = |b: Option<&Border>| {
-                b.filter(|b| b.is_visible() && matches!(b.style, BorderStyle::ThinThick | BorderStyle::ThickThin)).map_or(0.0, edge_extent)
-            };
+            let (from, to) = (x0 - borders::half(b.left.as_ref()), x1 + borders::half(b.right.as_ref()));
+            // The upright ones stop at the inner side of several lines and of a wave.
+            let several = |b: Option<&Border>| visible_extent(b.filter(|b| borders::several(b) || crate::wave_height(b) > 0.0));
+            let below = several(b.bottom.as_ref());
+            if !spaced && k > ri + 1 {
+                let edge = |edge: Edge, b: &Option<Border>, y: f32| {
+                    b.clone().filter(Border::is_visible).map_or_else(Vec::new, |b| edge_rules(edge, (from, y), (to, y), b))
+                };
+                merged.push(Merged {
+                    rows: k - ri,
+                    cell: ci,
+                    items: first..items.len(),
+                    filled: c.fill.is_some(),
+                    height: c.h,
+                    down: dy,
+                    align: c.vertical_align,
+                    edges: c.edges,
+                    rules: [edge(Edge::Top, &b.top, 0.0), edge(Edge::Bottom, &b.bottom, -below)],
+                    sideways,
+                });
+            }
             let top_vis = c.vmerge != VMerge::Continue;
-            let above = if top_vis { two(b.top.as_ref()) } else { 0.0 };
-            // (The last row holds its bottom border's two lines; another row's stand in the row below.)
+            let above = if top_vis { several(b.top.as_ref()) } else { 0.0 };
+            // (The last row holds its bottom border's lines; another row's stand in the row below.)
             let last_of_merge = c.vmerge == VMerge::None || !cont.get(ri + 1).is_some_and(|v| v.contains(&c.g));
             let foot = match ends.get(ri) {
                 _ if !last_of_merge => y1,
                 Some(end) if spaced => y1 - end,
-                _ if ri + 1 == nrows => y1 - two(b.bottom.as_ref()),
+                _ if ri + 1 == nrows => y1 - below,
                 _ => y1,
             };
             // A cell merged with the one above runs on through the space between them.
             let y0 = if top_vis { y0 } else { y0 - gap };
-            if top_vis && let Some(e) = b.top.clone().filter(Border::is_visible) {
-                items.extend(edge_rules(Edge::Top, (from, y0), (to, y0), e));
+            let mut edge = |edge: Edge, a: (f32, f32), z: (f32, f32), border: &Option<Border>| {
+                let Some(border) = border.clone().filter(Border::is_visible) else { return };
+                for line in edge_rules(edge, a, z, border) {
+                    let part = match (edge, &line) {
+                        (Edge::Top, _) => Frame::Top,
+                        (Edge::Bottom, Placed::Rule { y0, .. }) => Frame::Foot(y0 - foot - below),
+                        _ => Frame::Side(below),
+                    };
+                    frame.push((items.len(), part));
+                    items.push(line);
+                }
+            };
+            if top_vis {
+                edge(Edge::Top, (from, y0), (to, y0), &b.top);
             }
-            if last_of_merge && let Some(e) = b.bottom.clone().filter(Border::is_visible) {
-                items.extend(edge_rules(Edge::Bottom, (from, foot), (to, foot), e));
+            if last_of_merge {
+                edge(Edge::Bottom, (from, foot), (to, foot), &b.bottom);
             }
-            if let Some(e) = b.left.clone().filter(Border::is_visible) {
-                items.extend(edge_rules(Edge::Left, (x0, y0 + above), (x0, foot), e));
-            }
-            if let Some(e) = b.right.clone().filter(Border::is_visible) {
-                items.extend(edge_rules(Edge::Right, (x1, y0 + above), (x1, foot), e));
-            }
+            edge(Edge::Left, (x0, y0 + above), (x0, foot), &b.left);
+            edge(Edge::Right, (x1, y0 + above), (x1, foot), &b.right);
+            frame.push((items.len(), Frame::Area));
             items.push(Placed::Cell { rect: Rect::new(c.x, 0.0, c.w, rh), table: kition_doc_doc::Path(path.to_vec()), row: ri, cell: ci, story });
         }
-        out.push(RowLayout { height: rh, items });
+        let (edges, own) = (parted.get(ri).copied().unwrap_or_default(), own.get(ri).copied().unwrap_or(rh));
+        out.push(RowLayout { height: rh, edges, own, merged, aligned, frame, items });
     }
     // The space between the cells opens above every row and below the last, inside the table's border.
     if spaced {
@@ -855,8 +1141,11 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             for it in &mut row.items {
                 it.translate(0.0, lead);
             }
+            row.aligned.iter_mut().for_each(|cell| cell.height += lead);
             row.height += lead + if ri == last { gap + below } else { 0.0 };
-            let (from, to) = (-crate::half_width(tborders.left.as_ref()), total + crate::half_width(tborders.right.as_ref()));
+            row.own = row.height;
+            row.edges.0 += lead;
+            let (from, to) = (-borders::half(tborders.left.as_ref()), total + borders::half(tborders.right.as_ref()));
             let foot = row.height - if ri == last { below } else { 0.0 };
             let edges = [
                 (Edge::Top, (from, 0.0), (to, 0.0), &tborders.top, ri == 0),
@@ -871,186 +1160,280 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             }
         }
     }
-    TableLayout { x, width: total, rows: out }
+    TableLayout { x, width: total, beyond, rows: out }
 }
 
-/// Split a row at `cut` (points below the row's top) so the part above fits on this page.
+/// Split a row at `end` (points below the row's top) so the part above fits on this page.
 /// Paragraph lines break between lines; fills, vertical rules and cell areas are cut; the
-/// rest moves up to the top of the continuation. `None` when no line fits above the cut.
-pub fn split_row(row: &RowLayout, cut: f32) -> Option<(RowLayout, RowLayout)> {
-    if cut <= 0.0 || cut >= row.height {
+/// rest moves up to the top of the continuation. The text of a cell aligned to the middle or the bottom is
+/// in the middle or at the bottom of the part above where all of it is there, and from the top on in both
+/// parts where it is not. `None` when no line fits above the cut.
+pub fn split_row(row: &RowLayout, end: f32) -> Option<(RowLayout, RowLayout)> {
+    part_row(row, end, false)
+}
+
+/// [`split_row`]. `fresh`: no page has more room for the row than this one, which takes at least its first line
+/// or object.
+pub(crate) fn part_row(row: &RowLayout, end: f32, fresh: bool) -> Option<(RowLayout, RowLayout)> {
+    let row = &*row.topped();
+    if end <= 0.0 || end >= row.height {
         return None;
     }
-    // Where each paragraph splits, and how far up the continuation moves.
-    let mut first_moved = f32::MAX;
-    let mut kept_any = false;
-    for it in &row.items {
-        // Turned text moves as a whole, like a picture.
-        if let Some(r) = it.turned_bounds() {
-            if r.bottom() <= cut + 0.01 {
-                kept_any = true;
-            } else {
-                first_moved = first_moved.min(r.y);
-            }
-            continue;
-        }
-        match it {
-            Placed::Lines { para, l0, l1, y, .. } => {
-                let base = para.lines.get(*l0).map(|l| l.top).unwrap_or(0.0);
-                for k in *l0..*l1 {
-                    let Some(l) = para.lines.get(k) else { continue };
-                    let (top, bottom) = (y + l.top - base, y + l.top - base + l.height);
-                    if bottom <= cut + 0.01 {
-                        kept_any = true;
-                    } else {
-                        first_moved = first_moved.min(top);
-                        break;
-                    }
-                }
-            }
-            Placed::Image { rect, .. } | Placed::Shape { rect, .. } | Placed::Graphic { rect, .. } => {
-                if rect.bottom() <= cut + 0.01 {
-                    kept_any = true;
-                } else {
-                    first_moved = first_moved.min(rect.y);
-                }
-            }
-            _ => {}
-        }
-    }
-    if !kept_any {
-        return None;
-    }
+    // The part above ends below its text with the margins and borders a row ends with.
+    let cut = Cut::new(&row.items, end - row.edges.1, fresh);
+    let (kept, mut first_moved) = measure_cut(&row.items, cut);
     // Every cell with text keeps at least its first line above the cut, or the row moves on
-    // whole: one cell's text is not left alone on the next page. (A cell's paragraphs share
-    // its left edge; its first line is the topmost.)
-    let mut firsts: Vec<(i32, f32, f32)> = Vec::new();
-    for it in &row.items {
-        if let Placed::Lines { para, l0, l1, x, y, turn, .. } = it
-            && l1 > l0
-            && !turn.is_turned()
-            && let Some(l) = para.lines.get(*l0)
-        {
-            let key = (*x * 10.0).round() as i32;
-            match firsts.iter_mut().find(|f| f.0 == key) {
-                Some(f) if *y < f.1 => *f = (key, *y, *y + l.height),
-                Some(_) => {}
-                None => firsts.push((key, *y, *y + l.height)),
-            }
-        }
-    }
-    if firsts.iter().any(|f| f.2 > cut + 0.01) {
+    // whole: one cell's text is not left alone on the next page.
+    if kept.is_none() || (!fresh && !starts_above(row, cut)) {
         return None;
     }
     // Every line fits and only a nested table's cell runs past the cut (a floating table's
     // fixed-height row, say): split there rather than move the whole row on. A row that is just
     // taller than its text moves on whole.
-    let own_depth = row.items.iter().filter_map(|it| if let Placed::Cell { table, .. } = it { Some(table.0.len()) } else { None }).min();
-    let nested_past_cut =
-        row.items.iter().any(|it| matches!(it, Placed::Cell { rect, table, .. } if Some(table.0.len()) > own_depth && rect.bottom() > cut + 0.01));
+    let own_depth = cell_depth(&row.items);
+    let nested_past_cut = firsts(&row.items)
+        .any(|(_, it)| matches!(it, Placed::Cell { rect, table, .. } if Some(table.0.len()) > own_depth && rect.bottom() > cut.at + 0.01));
     if first_moved == f32::MAX && nested_past_cut {
-        first_moved = cut;
+        first_moved = cut.at;
     }
     if first_moved == f32::MAX {
         return None;
     }
-    // Keep a little of the cell's top margin on the continuation.
-    let shift = (first_moved - 2.0).max(0.0);
+    // The continuation starts as the row does, with its top margins and borders.
+    let shift = (first_moved - row.edges.0).max(0.0);
+    Some(divide_row(row, cut, end, shift))
+}
+
+/// Whether the first line of every cell of `row` is above the cut.
+fn starts_above(row: &RowLayout, cut: Cut) -> bool {
+    let own_depth = cell_depth(&row.items);
+    // Where each cell's items end: its area is the last of them.
+    let areas = firsts(&row.items).filter(|(_, it)| matches!(it, Placed::Cell { table, .. } if Some(table.0.len()) == own_depth));
+    let ends: Vec<usize> = areas.map(|(k, _)| k + 1).chain([row.items.len()]).collect();
+    std::iter::once(&0).chain(&ends).zip(&ends).all(|(start, end)| {
+        let lines = pieces(row.items.get(*start..*end).unwrap_or(&[])).filter_map(|piece| match piece.first()? {
+            Placed::Lines { para, l0, l1, y, turn, .. } if l1 > l0 && !turn.is_turned() => Some((*y, y + para.lines.get(*l0)?.height)),
+            _ => None,
+        });
+        lines.reduce(|a, b| if b.0 < a.0 { b } else { a }).is_none_or(|(_, bottom)| bottom <= cut.at + 0.01)
+    })
+}
+
+/// `row`, whose cells all have their text at their tops, above and below a page's foot (see [`divide`]), the
+/// text that is all above it aligned in its cell there. What is below starts `shift` higher.
+fn divide_row(row: &RowLayout, cut: Cut, end: f32, shift: f32) -> (RowLayout, RowLayout) {
+    let part = |height: f32| RowLayout { height, own: height, edges: row.edges, ..Default::default() };
+    let (mut a, mut b) = (part(end), part((row.height - shift).max(4.0)));
+    let (mut frame, mut aligned) = (row.frame.iter().peekable(), row.aligned.iter().filter(|cell| !cell.items.is_empty()).peekable());
+    let mut from = 0;
+    while let Some(first) = row.items.get(from) {
+        if let Some((_, edge)) = frame.next_if(|(item, _)| *item == from) {
+            a.frame.push((a.items.len(), *edge));
+            a.items.push(edge.above(first, end));
+            b.frame.push((b.items.len(), *edge));
+            let mut rest = first.clone();
+            edge.grown(&mut rest, b.height - row.height);
+            b.items.push(rest);
+            from += 1;
+            continue;
+        }
+        let cell = aligned.next_if(|cell| cell.items.start == from);
+        let next = frame.peek().map_or(row.items.len(), |(item, _)| *item);
+        let next = cell.map_or_else(|| aligned.peek().map_or(next, |cell| cell.items.start.min(next)), |cell| cell.items.end);
+        let next = next.clamp(from + 1, row.items.len());
+        let (mut above, below) = divide(row.items.get(from..next).unwrap_or(&[]), cut, end, shift);
+        if let Some(cell) = cell.filter(|_| below.is_empty()) {
+            let down = lowered(cell.align, end, cell.height);
+            above.iter_mut().for_each(|it| it.translate(0.0, down));
+        }
+        a.items.extend(above);
+        b.items.extend(below);
+        from = next;
+    }
+    (a, b)
+}
+
+/// The pieces `items` are shared out by where a row goes on on another page: the lines of a paragraph, a shading,
+/// a border, a cell's area, or an object with all that is drawn for it and its text.
+fn pieces(items: &[Placed]) -> impl Iterator<Item = &[Placed]> {
+    let mut rest = items;
+    std::iter::from_fn(move || {
+        let (piece, after) = rest.split_at(rest.first()?.inside().saturating_add(1).min(rest.len()));
+        rest = after;
+        Some(piece)
+    })
+}
+
+/// The first item of each piece of `items`, and where it is among them: not what is in an object.
+fn firsts(items: &[Placed]) -> impl Iterator<Item = (usize, &Placed)> {
+    let mut next = 0;
+    pieces(items).filter_map(move |piece| {
+        let at = next;
+        next += piece.len();
+        Some((at, piece.first()?))
+    })
+}
+
+/// From where to where down a cell `it` reaches, when it stays in one piece: an object, or turned text.
+fn extent(it: &Placed) -> Option<(f32, f32)> {
+    let rect = match it {
+        Placed::Lines { .. } => it.turned_bounds()?,
+        Placed::Whole { rect, .. }
+        | Placed::Image { rect, .. }
+        | Placed::Shape { rect, .. }
+        | Placed::Graphic { rect, .. }
+        | Placed::Object { rect, .. }
+        | Placed::Warp { rect, .. }
+        | Placed::Flat { rect, .. }
+        | Placed::Spun { rect, .. }
+        | Placed::Clip { rect, .. } => *rect,
+        Placed::Fill { .. } | Placed::Rule { .. } | Placed::Cell { .. } => return None,
+    };
+    Some((rect.y, rect.bottom()))
+}
+
+/// Where the items of a row or of a merged cell are parted: what ends above `at` stays.
+#[derive(Clone, Copy)]
+pub(crate) struct Cut {
+    at: f32,
+    /// Where the first of them starts, on a page no other has more room than: it stays however tall it is.
+    first: Option<f32>,
+}
+
+impl Cut {
+    /// `fresh`: no page has more room for `items` than this one.
+    pub(crate) fn new(items: &[Placed], at: f32, fresh: bool) -> Cut {
+        let starts = pieces(items).filter_map(|piece| match piece.first()? {
+            it @ Placed::Lines { y, .. } => Some(it.turned_bounds().map_or(*y, |r| r.y)),
+            it => extent(it).map(|(top, _)| top),
+        });
+        Cut { at, first: starts.filter(|_| fresh).reduce(f32::min) }
+    }
+    fn keeps(self, top: f32, bottom: f32) -> bool {
+        bottom <= self.at + 0.01 || self.first.is_some_and(|first| top <= first + 0.01)
+    }
+}
+
+/// The lowest bottom of the lines and objects of `items` that stay above `cut`, and the top of the first
+/// that do not (`f32::MAX`: all do).
+pub(crate) fn measure_cut(items: &[Placed], cut: Cut) -> (Option<f32>, f32) {
+    let mut first_moved = f32::MAX;
+    let mut kept: Option<f32> = None;
+    // Whether it stays.
+    let mut share = |top: f32, bottom: f32| {
+        let stays = cut.keeps(top, bottom);
+        if stays {
+            kept = Some(kept.map_or(bottom, |kept| kept.max(bottom)));
+        } else {
+            first_moved = first_moved.min(top);
+        }
+        stays
+    };
+    for (_, it) in firsts(items) {
+        if let Some((top, bottom)) = extent(it) {
+            share(top, bottom);
+        } else if let Placed::Lines { para, l0, l1, y, .. } = it {
+            let lines = para.lines.get(*l0..*l1).unwrap_or(&[]);
+            let from = y - lines.first().map_or(0.0, |line| line.top);
+            // One that does not stay takes those after it along.
+            let _ = lines.iter().all(|line| share(from + line.top, from + line.top + line.height));
+        }
+    }
+    (kept, first_moved)
+}
+
+/// How tall the part of `row` is that stays above `end`: down to its last line there, with the margins and
+/// borders a row ends with, and no lower than `end`.
+pub(crate) fn part_height(row: &RowLayout, end: f32, fresh: bool) -> f32 {
+    let row = &*row.topped();
+    let cut = end - row.edges.1;
+    let own_depth = cell_depth(&row.items);
+    let nested = firsts(&row.items).filter_map(|(_, it)| match it {
+        Placed::Cell { rect, table, .. } if Some(table.0.len()) > own_depth && rect.y < cut => Some(rect.bottom().min(cut)),
+        _ => None,
+    });
+    let kept = measure_cut(&row.items, Cut::new(&row.items, cut, fresh)).0;
+    nested.chain(kept).reduce(f32::max).map_or(end, |bottom| (bottom + row.edges.1).min(end))
+}
+
+/// How deep the table of the cells among `items` is, of those nested in them the outermost.
+fn cell_depth(items: &[Placed]) -> Option<usize> {
+    firsts(items).filter_map(|(_, it)| if let Placed::Cell { table, .. } = it { Some(table.0.len()) } else { None }).min()
+}
+
+/// `items` above and below a page's foot: the lines and objects that do not stay above `cut` are in the second
+/// part, moved up by `shift`, and what has a height of its own ends at `end` and goes on there.
+pub(crate) fn divide(items: &[Placed], cut: Cut, end: f32, shift: f32) -> (Vec<Placed>, Vec<Placed>) {
     let (mut a, mut b) = (Vec::new(), Vec::new());
-    for it in &row.items {
-        if let Some(r) = it.turned_bounds() {
-            let mut it = it.clone();
-            if r.bottom() <= cut + 0.01 {
-                a.push(it);
+    let moved = |it: &Placed| {
+        let mut it = it.clone();
+        it.translate(0.0, -shift);
+        it
+    };
+    for piece in pieces(items) {
+        let Some(it) = piece.first() else { continue };
+        if let Some((top, bottom)) = extent(it) {
+            if cut.keeps(top, bottom) {
+                a.extend_from_slice(piece);
             } else {
-                it.translate(0.0, -shift);
-                b.push(it);
+                b.extend(piece.iter().map(moved));
             }
             continue;
         }
         match it {
-            Placed::Lines { story, path, para, l0, l1, x, y, turn } => {
-                let base = para.lines.get(*l0).map(|l| l.top).unwrap_or(0.0);
-                let mut split = *l1;
-                for k in *l0..*l1 {
-                    let Some(l) = para.lines.get(k) else { continue };
-                    if y + l.top - base + l.height > cut + 0.01 {
-                        split = k;
-                        break;
-                    }
-                }
-                if split > *l0 {
-                    a.push(Placed::Lines { story: *story, path: path.clone(), para: para.clone(), l0: *l0, l1: split, x: *x, y: *y, turn: *turn });
-                }
-                if split < *l1 {
-                    let top = para.lines.get(split).map(|l| y + l.top - base).unwrap_or(*y);
-                    b.push(Placed::Lines {
-                        story: *story,
-                        path: path.clone(),
-                        para: para.clone(),
-                        l0: split,
-                        l1: *l1,
-                        x: *x,
-                        y: top - shift,
-                        turn: *turn,
-                    });
-                }
-            }
-            Placed::Image { rect, .. }
-            | Placed::Shape { rect, .. }
-            | Placed::Graphic { rect, .. }
-            | Placed::Object { rect, .. }
-            | Placed::Warp { rect, .. }
-            | Placed::Flat { rect, .. }
-            | Placed::Clip { rect, .. } => {
-                if rect.bottom() <= cut + 0.01 {
-                    a.push(it.clone());
-                } else {
+            Placed::Lines { para, l0, l1, y, .. } => {
+                let lines = para.lines.get(*l0..*l1).unwrap_or(&[]);
+                let from = y - lines.first().map_or(0.0, |line| line.top);
+                let here = lines.iter().take_while(|line| cut.keeps(from + line.top, from + line.top + line.height)).count();
+                let split = l0 + here;
+                let part = |from: usize, to: usize, top: f32| {
                     let mut it = it.clone();
-                    it.translate(0.0, -shift);
-                    b.push(it);
+                    if let Placed::Lines { l0, l1, y, .. } = &mut it {
+                        (*l0, *l1, *y) = (from, to, top);
+                    }
+                    it
+                };
+                if here > 0 {
+                    a.push(part(*l0, split, *y));
+                }
+                if let Some(next) = lines.get(here) {
+                    b.push(part(split, *l1, from + next.top - shift));
                 }
             }
             // Shading and cell areas: the part above the cut stays, the rest moves up with the
             // continuation (a nested table's cell below the cut moves whole).
             Placed::Fill { rect, color } => {
-                let (above, below) = split_rect(*rect, cut, shift);
+                let (above, below) = split_rect(*rect, end, shift);
                 a.extend(above.map(|rect| Placed::Fill { rect, color: *color }));
                 b.extend(below.map(|rect| Placed::Fill { rect, color: *color }));
             }
             Placed::Cell { rect, table, row: r, cell, story } => {
-                let (above, below) = split_rect(*rect, cut, shift);
+                let (above, below) = split_rect(*rect, end, shift);
                 let cell_at = |rect| Placed::Cell { rect, table: table.clone(), row: *r, cell: *cell, story: *story };
                 a.extend(above.map(cell_at));
                 b.extend(below.map(cell_at));
             }
             Placed::Rule { x0, y0, x1, y1, border } => {
                 if (y0 - y1).abs() < 0.01 {
-                    // Horizontal: the top edge stays, the bottom edge moves; both fragments close.
-                    if *y0 <= 0.01 {
-                        a.push(it.clone());
-                        b.push(Placed::Rule { x0: *x0, y0: 0.0, x1: *x1, y1: 0.0, border: border.clone() });
-                    } else if *y0 >= row.height - 0.01 {
-                        a.push(Placed::Rule { x0: *x0, y0: cut, x1: *x1, y1: cut, border: border.clone() });
-                        b.push(Placed::Rule { x0: *x0, y0: y0 - shift, x1: *x1, y1: y1 - shift, border: border.clone() });
-                    } else if *y0 <= cut {
+                    if *y0 <= end {
                         a.push(it.clone());
                     } else {
-                        b.push(Placed::Rule { x0: *x0, y0: y0 - shift, x1: *x1, y1: y1 - shift, border: border.clone() });
+                        b.push(moved(it));
                     }
                 } else {
                     let (t, bt) = (y0.min(*y1), y0.max(*y1));
-                    if t < cut {
-                        a.push(Placed::Rule { x0: *x0, y0: t, x1: *x1, y1: bt.min(cut), border: border.clone() });
+                    if t < end {
+                        a.push(Placed::Rule { x0: *x0, y0: t, x1: *x1, y1: bt.min(end), border: border.clone() });
                     }
-                    if bt > cut {
+                    if bt > end {
                         b.push(Placed::Rule { x0: *x0, y0: (t - shift).max(0.0), x1: *x1, y1: bt - shift, border: border.clone() });
                     }
                 }
             }
+            _ => {}
         }
     }
-    Some((RowLayout { height: cut, items: a }, RowLayout { height: (row.height - shift).max(4.0), items: b }))
+    (a, b)
 }
 
 /// The parts of `r` above `cut` and below it, the latter moved up by `shift` (onto the
@@ -1184,12 +1567,14 @@ fn blocks_content(ctx: &mut Ctx, blocks: &Blocks, text: Option<&CellText>, depth
         let (l, h) = match &**b {
             Block::Para(p) => {
                 let label = list_level(ctx, p).map(|l| (String::new(), l));
-                para_content(&ctx.para_labelled(p, UNBOUNDED, text, &[], label))
+                let pl = ctx.para_labelled(p, UNBOUNDED, text, &[], label);
+                let gaps = crate::auto_spacing::before(&pl.clusters, &pl.styles, &p.text, &pl.rp, crate::auto_spacing::Gap::of(ctx.doc));
+                para_content(&pl, &gaps)
             }
             // A nested table: its fixed width, else its columns' but at least its preferred width
-            // (its own, else its grid's when it has preferred widths at all).
+            // (its own, else its grid's).
             Block::Table(nt) if depth < 8 => {
-                let grid = if is_automatic(nt) { 0.0 } else { nt.grid.iter().filter(|w| w.is_finite()).map(|w| w.max(0.0)).sum() };
+                let grid = nt.grid.iter().filter(|w| w.is_finite()).map(|w| w.max(0.0)).sum();
                 let width = nt.props.width.filter(|w| w.is_finite()).unwrap_or(grid).clamp(0.0, UNBOUNDED);
                 if nt.props.fixed && width > 0.0 {
                     (width, width)
@@ -1217,14 +1602,16 @@ fn list_level(ctx: &Ctx, p: &Paragraph) -> Option<kition_doc_doc::numbering::Lev
 /// A width to lay a paragraph out in so that only its own line breaks end lines.
 const UNBOUNDED: f32 = 100_000.0;
 
-/// A paragraph's longest word and longest line (between line breaks), indents included.
-fn para_content(pl: &ParaLayout) -> (f32, f32) {
+/// A paragraph's longest word and longest line (between line breaks), indents included. `gaps`: the space
+/// between its Chinese and its Latin text before each cluster, which ends with the line.
+fn para_content(pl: &ParaLayout, gaps: &[f32]) -> (f32, f32) {
     let indents = pl.rp.indent_left.max(0.0) + pl.rp.indent_right.max(0.0) + pl.rp.indent_first.max(0.0);
     // `held`: the spaces that hold what comes after them to the word before.
     let (mut word, mut line, mut spaces, mut held) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
     let (mut lo, mut hi) = (0.0f32, 0.0f32);
-    for c in &pl.clusters {
+    for (k, c) in pl.clusters.iter().enumerate() {
         let adv = if c.adv.is_finite() { c.adv.clamp(0.0, UNBOUNDED) } else { 0.0 };
+        let gap = gaps.get(k).copied().unwrap_or(0.0);
         match c.kind {
             ClKind::Space => {
                 held += adv;
@@ -1240,8 +1627,8 @@ fn para_content(pl: &ParaLayout) -> (f32, f32) {
                 (word, line, spaces, held) = (0.0, 0.0, 0.0, 0.0);
             }
             _ => {
-                word += adv + if word > 0.0 { held } else { 0.0 };
-                line += spaces + adv;
+                word += adv + if word > 0.0 { held + gap } else { 0.0 };
+                line += spaces + adv + if line > 0.0 { gap } else { 0.0 };
                 (spaces, held) = (0.0, 0.0);
                 if c.break_after {
                     lo = lo.max(word);
@@ -1317,8 +1704,8 @@ struct Firm {
 }
 
 /// What the cells of `t` ask for, by grid column; a percentage is of `base`. The cells in one column
-/// say it themselves; one spanning several gives what its columns lack to the last of them nothing
-/// is said of, or to its last one.
+/// say it themselves; one spanning several, those that end first before the others, gives what its columns
+/// lack to the last of them nothing is said of, or to its last one.
 fn wanted_widths(t: &Table, base: f32) -> (Vec<Wanted>, Vec<Firm>) {
     let mut wanted = vec![Wanted::default(); t.cols().max(1)];
     let mut firm = Vec::new();
@@ -1354,6 +1741,8 @@ fn wanted_widths(t: &Table, base: f32) -> (Vec<Wanted>, Vec<Firm>) {
             g += span;
         }
     }
+    // From the left on: a cell that ends before another one says how wide the columns it shares with it are.
+    spanning.sort_by_key(|(g, span, _)| (g + span, *span));
     let count = wanted.len();
     for (g, span, width) in spanning {
         let Some(columns) = wanted.get_mut(g..(g + span).min(count)) else { continue };
@@ -1400,6 +1789,7 @@ fn fit_columns(grid: &mut [f32], content: &[(f32, f32)], t: &Table, (room, outsi
     if grid.len() != content.len() || grid.len() != wanted.len() || !room.is_finite() {
         return;
     }
+    let stored = grid.to_vec();
     let least = |(c, w): (&(f32, f32), &Wanted)| c.0.max(w.firm).max(if w.whole { c.1 } else { 4.0 });
     let mut least: Vec<f32> = content.iter().zip(&wanted).map(least).collect();
     for (((w, c), wanted), least) in grid.iter_mut().zip(content).zip(&wanted).zip(&least) {
@@ -1429,8 +1819,16 @@ fn fit_columns(grid: &mut [f32], content: &[(f32, f32)], t: &Table, (room, outsi
                 }
             }
         }
-        if goal <= room {
-            narrow(grid, room, outside);
+        if goal <= room && grid.iter().sum::<f32>() > room + 0.01 {
+            // With cells over several columns, columns stored otherwise than the cells ask for, and as wide
+            // together as they may be, were worked out from this text before.
+            let spanned = t.rows.iter().any(|row| row.cells.iter().any(|cell| cell.span() > 1));
+            let fitted = stored.iter().zip(&wanted).any(|(w, wanted)| wanted.width.is_some_and(|x| (x - w).abs() > 1.0));
+            if spanned && fitted && (stored.iter().sum::<f32>() - goal).abs() <= 1.0 {
+                grid.copy_from_slice(&stored);
+            } else {
+                narrow(grid, room, outside);
+            }
         }
     }
 }

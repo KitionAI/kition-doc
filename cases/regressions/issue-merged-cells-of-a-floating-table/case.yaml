@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-merged-cells-of-a-floating-table
+feature: doc.layout.table-row-split
+intent: >-
+  A floating table goes on on the next page or in the next column, at its place there, and the
+  text of its merged cells with their rows, its shading as tall as they are there.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: the_merged_cells_of_a_floating_table_go_on_with_their_rows }
+  - cargo-test: { package: kition-doc-engine, filter: a_floating_table_goes_on_in_the_next_column }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

@@ -6,7 +6,7 @@ use kition_doc_doc::drawing::{DrawingKind, Effects, Fill, Geom, InkStroke, Line}
 use kition_doc_doc::effects::opacity;
 use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign};
 use kition_doc_doc::outline::{shaded, shaded_gradient, with_ends};
-use kition_doc_doc::para::{InlineObject, MAX_OBJECT};
+use kition_doc_doc::para::{Float, InlineObject, MAX_OBJECT};
 use kition_doc_doc::props::{Border, BorderStyle, Rgb, TabLeader, TextDirection, Underline};
 use kition_doc_doc::section::SectionStart;
 use kition_doc_doc::text_look::EmphasisMark;
@@ -540,7 +540,7 @@ fn border_stroke(s: BorderStyle) -> Stroke {
     match s {
         BorderStyle::Dotted => Stroke::Dotted,
         BorderStyle::Dashed | BorderStyle::DotDash => Stroke::Dashed,
-        BorderStyle::Double | BorderStyle::Triple => Stroke::Double,
+        BorderStyle::Double => Stroke::Double,
         BorderStyle::Wavy => Stroke::Wave,
         BorderStyle::WavyDouble => Stroke::DoubleWave,
         _ => Stroke::Solid,
@@ -549,7 +549,17 @@ fn border_stroke(s: BorderStyle) -> Stroke {
 
 /// A border line from `(x0, y0)` to `(x1, y1)` (paragraph rules and character borders).
 fn rule(pal: &Palette, x0: f32, y0: f32, x1: f32, y1: f32, b: &Border, alpha: f32) -> Draw {
-    if let Some(segs) = ((y0 - y1).abs() < 0.01).then(|| zigzag(x0.min(x1), x0.max(x1), y0, b)).flatten() {
+    // (A wave down the page is one across it with its places the other way round.)
+    let across = (y0 - y1).abs() < 0.01;
+    let wave = if across { zigzag(x0.min(x1), x0.max(x1), y0, b) } else { zigzag(y0.min(y1), y0.max(y1), x0, b) };
+    if let Some(mut segs) = wave {
+        if !across {
+            for seg in &mut segs {
+                if let PathSeg::Move(x, y) | PathSeg::Line(x, y) = seg {
+                    std::mem::swap(x, y);
+                }
+            }
+        }
         return Draw::Path {
             segs,
             fill: None,
@@ -608,10 +618,27 @@ fn zigzag(x0: f32, x1: f32, y: f32, b: &Border) -> Option<Vec<PathSeg>> {
 // Note: border drawn outside text advance, reserve width in line breaking if overlap shows.
 fn char_box(pal: &Palette, b: &Border, x0: f32, x1: f32, top: f32, bottom: f32, alpha: f32, out: &mut Vec<Draw>) {
     let (l, r) = (x0 - b.space, x1 + b.space);
+    if crate::borders::several(b) && b.style != BorderStyle::Double {
+        use crate::borders::{Edge, extent, rules};
+        let half = extent(b) / 2.0;
+        for (edge, at, along) in [
+            (Edge::Top, top, (l - half, r + half)),
+            (Edge::Bottom, bottom, (l - half, r + half)),
+            (Edge::Left, l, (top - half, bottom + half)),
+            (Edge::Right, r, (top - half, bottom + half)),
+        ] {
+            for line in rules(edge, at - half, along, (Some(b), Some(b)), b) {
+                if let Placed::Rule { x0, y0, x1, y1, border } = line {
+                    out.push(rule(pal, x0, y0, x1, y1, &border, alpha));
+                }
+            }
+        }
+        return;
+    }
     out.push(rule(pal, l, top, r, top, b, alpha));
     out.push(rule(pal, l, bottom, r, bottom, b, alpha));
     // The vertical lines close the corners.
-    let half = crate::half_width(Some(b));
+    let half = crate::borders::half(Some(b));
     out.push(rule(pal, l, top - half, l, bottom + half, b, alpha));
     out.push(rule(pal, r, top - half, r, bottom + half, b, alpha));
 }
@@ -656,15 +683,11 @@ pub fn together(items: &[Placed]) -> impl Iterator<Item = Together<'_>> {
         if let Placed::Fill { rect, color } = it {
             fills.push((*rect, *color));
         }
-        let inside = match it {
-            Placed::Warp { items, .. } | Placed::Flat { items, .. } | Placed::Clip { items, .. } => *items,
-            _ => 0,
-        };
-        let end = (i + 1).saturating_add(inside).min(items.len());
+        let end = (i + 1).saturating_add(it.inside()).min(items.len());
         let items = items.get(i..end)?;
         i = end;
         let backgrounds = match it {
-            Placed::Flat { .. } | Placed::Clip { .. } => Vec::new(),
+            Placed::Flat { .. } | Placed::Spun { .. } | Placed::Clip { .. } => Vec::new(),
             _ => items.iter().map(|it| background(&fills, it)).collect(),
         };
         Some(Together { items, backgrounds })
@@ -698,6 +721,11 @@ impl Together<'_> {
                 let mut drawn = Vec::new();
                 placed(doc, inside, opts, alpha, &mut drawn);
                 out.extend(inked(drawn));
+            }
+            Placed::Spun { rect, spin, .. } => {
+                let mut drawn = Vec::new();
+                placed(doc, inside, opts, alpha, &mut drawn);
+                spun(*spin, *rect, drawn, out);
             }
             Placed::Clip { rect, .. } => {
                 let mut drawn = Vec::new();
@@ -957,7 +985,13 @@ fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, backgrou
         }
         Placed::Graphic { rect, graphic, spin, .. } => spun(*spin, *rect, graphic_draws(doc, graphic, *rect, alpha, opts.placeholders), out),
         // Drawn with the items they hold ([`Together::draw`]).
-        Placed::Cell { .. } | Placed::Object { .. } | Placed::Warp { .. } | Placed::Flat { .. } | Placed::Clip { .. } => {}
+        Placed::Cell { .. }
+        | Placed::Object { .. }
+        | Placed::Warp { .. }
+        | Placed::Flat { .. }
+        | Placed::Spun { .. }
+        | Placed::Clip { .. }
+        | Placed::Whole { .. } => {}
         Placed::Lines { story, path, para, l0, l1, x, y, turn } if turn.is_turned() => {
             let mut items = Vec::new();
             let upright = *turn == TextDirection::Down && para.upright != crate::para::Upright::None;
@@ -1525,7 +1559,7 @@ fn lines(
             let cx = x + line.cl_left(k).unwrap_or(0.0);
             let obj = para.and_then(|p| p.objects.get(oi));
             let style = pl.styles.get(c.style as usize);
-            let rect = inline_rect(obj, cx, base - style.map_or(0.0, |st| st.shift), c.adv, c.obj_h);
+            let rect = inline_rect_of(pl, oi, obj, cx, base - style.map_or(0.0, |st| st.shift), c.adv, c.obj_h);
             let base = base - style.map_or(0.0, |st| st.align);
             let spin = obj.and_then(InlineObject::frame).map(|(_, _, f)| f.spin()).unwrap_or_default();
             match obj {
@@ -2069,7 +2103,7 @@ pub fn seg_path(segs: &[PathSeg]) -> BezPath {
 /// (a degenerate scale: `r` itself is always finite, as [`Rect::new`] makes it). A placeholder's
 /// prompt is drawn as outlines.
 fn text_glyphs(doc: &Document, r: Rect, it: &GraphicItem, alpha: f32, k: f32) -> Vec<Draw> {
-    let GraphicItem::Text { rect, text, size, color, bold, align, font, prompt } = it else { return Vec::new() };
+    let GraphicItem::Text { rect, text, size, color, bold, align, font, prompt, runs } = it else { return Vec::new() };
     let size = *size * k;
     if !rect.iter().chain([&size]).all(|v| v.is_finite()) {
         return Vec::new();
@@ -2077,18 +2111,76 @@ fn text_glyphs(doc: &Document, r: Rect, it: &GraphicItem, alpha: f32, k: f32) ->
     let family = font.as_deref().filter(|f| !f.is_empty()).unwrap_or(doc.minor_font());
     let size = size.clamp(1.0, 400.0);
     let line = LineStyle { family, size, bold: *bold, italic: false, x_scale: 1.0, color: *color, alpha };
-    let out = line_draws(doc, text, &line, |width, ascent, descent| {
+    let start = |width: f32, ascent: f32, descent: f32| {
         let x = match align {
             TextAlign::Left => r.x,
             TextAlign::Center => r.x + (r.w - width) / 2.0,
             TextAlign::Right => r.x + r.w - width,
         };
         (x, r.y + r.h / 2.0 + (ascent - descent) / 2.0)
-    });
+    };
+    let out = if runs.is_empty() { line_draws(doc, text, &line, start) } else { run_draws(doc, runs, &line, start) };
     if *prompt { outlined(out) } else { out }
 }
 
+/// A raised or lowered run's letters against the size of its line, outside the body.
+const RAISED_SIZE: f32 = 2.0 / 3.0;
+
+/// [`line_draws`] for a line whose `runs` are marked each its own way; what they do not say is as `line` has it.
+fn run_draws(
+    doc: &Document,
+    runs: &[kition_office_core::stored::Run],
+    line: &LineStyle,
+    place: impl FnOnce(f32, f32, f32) -> (f32, f32),
+) -> Vec<Draw> {
+    use kition_office_core::stored::Strikethrough;
+    // The runs from a pen at 0 on a baseline at 0, and how far they reach.
+    let (mut out, mut pen, mut ascent, mut descent) = (Vec::new(), 0.0_f32, 0.0_f32, 0.0_f32);
+    for run in runs {
+        let props = &run.props;
+        let shift = props.baseline.unwrap_or(0.0) as f32;
+        let size = if shift == 0.0 { line.size } else { (line.size * RAISED_SIZE).max(1.0) };
+        let up = shift * line.size;
+        let style = LineStyle { size, bold: props.bold.unwrap_or(line.bold), italic: props.italic.unwrap_or(line.italic), ..*line };
+        let from = pen;
+        out.extend(line_draws(doc, run.content(), &style, |width, a, d| {
+            pen += width;
+            if shift == 0.0 {
+                (ascent, descent) = (ascent.max(a), descent.max(d));
+            }
+            (from, -up)
+        }));
+        let mut rule = |y: f32, width: f32, stroke: Stroke| {
+            out.push(Draw::Line { x0: from, y0: y, x1: pen, y1: y, width, color: line.color, stroke, alpha: line.alpha });
+        };
+        let thick = (size / 18.0).max(0.5);
+        // Both have the same words.
+        let underline = props.underline.and_then(|u| Underline::parse(u.name())).unwrap_or_default();
+        if underline != Underline::None {
+            rule(size * 0.12 - up, if underline.is_thick() { thick * 2.0 } else { thick }, stroke_of(underline));
+        }
+        match props.strikethrough {
+            Some(Strikethrough::Single) => rule(-size * 0.28 - up, thick, Stroke::Solid),
+            Some(Strikethrough::Double) => rule(-size * 0.28 - up, thick, Stroke::Double),
+            Some(Strikethrough::None) | None => {}
+        }
+    }
+    if ascent + descent == 0.0 {
+        ascent = line.size;
+    }
+    let (x, y) = place(pen, ascent, descent);
+    for draw in &mut out {
+        match draw {
+            Draw::Glyphs { glyphs, .. } => glyphs.iter_mut().for_each(|g| (g.1, g.2) = (g.1 + x, g.2 + y)),
+            Draw::Line { x0, y0, x1, y1, .. } => (*x0, *y0, *x1, *y1) = (*x0 + x, *y0 + y, *x1 + x, *y1 + y),
+            _ => {}
+        }
+    }
+    out
+}
+
 /// How a line of text outside the body is set: its font, size in points, width scale and colour.
+#[derive(Clone, Copy)]
 struct LineStyle<'a> {
     family: &'a str,
     size: f32,
@@ -2354,9 +2446,25 @@ pub(crate) fn inline_rect(obj: Option<&InlineObject>, cx: f32, base: f32, adv: f
     let [l, t, r, b] = frame.map_or([0.0; 4], |(_, _, float)| float.effect_extent());
     let room = Rect::new(cx + l, base - obj_h + t, (adv - l - r).max(0.0), (obj_h - t - b).max(0.0));
     let Some((w, h, float)) = frame.filter(|(_, _, f)| f.rot != 0.0) else { return room };
+    turned_rect(float, (w, h), cx, base - obj_h)
+}
+
+/// [`inline_rect`] of object `index` of the paragraph laid out as `pl`, in which a text box may take its text's
+/// size.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn inline_rect_of(pl: &ParaLayout, index: usize, obj: Option<&InlineObject>, cx: f32, base: f32, adv: f32, obj_h: f32) -> Rect {
+    let fitted = pl.fitted.iter().find(|(k, ..)| *k == index).map(|(_, w, h)| (*w, *h));
+    match (fitted, obj.and_then(InlineObject::frame)) {
+        (Some(size), Some((_, _, float))) if float.rot != 0.0 => turned_rect(float, size, cx, base - obj_h),
+        _ => inline_rect(obj, cx, base, adv, obj_h),
+    }
+}
+
+/// The frame, before it is turned, of an object `w` x `h` whose room starts at (`x`, `y`).
+fn turned_rect(float: &Float, (w, h): (f32, f32), x: f32, y: f32) -> Rect {
     let (w, h) = (kition_doc_geom::finite(w).clamp(1.0, MAX_OBJECT), kition_doc_geom::finite(h).clamp(1.0, MAX_OBJECT));
     let [left, top, ..] = float.room(w, h);
-    Rect::new(cx + left, base - obj_h + top, w, h)
+    Rect::new(x + left, y + top, w, h)
 }
 
 /// Characters that stand upright in vertical (top-to-bottom) text, a table

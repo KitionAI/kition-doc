@@ -642,7 +642,7 @@ Told apart by `kind`:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `style` | one of `none`, `single`, `double`, `dotted`, `dashed`, `thick`, `triple`, `dotDash`, `wavy`, `wavyDouble`, `thinThick`, `thickThin` |  | required |  |
+| `style` | one of `none`, `single`, `double`, `dotted`, `dashed`, `thick`, `triple`, `dotDash`, `wavy`, `wavyDouble`, `thinThick`, `thickThin` and 9 more |  | required | Two or three lines are named from the bottom or the right of an edge: of `thinThick` the thick line is the upper or left one. The lines of `thinThick`, `thickThin` and `thinThickThin` stand close together. The thin line of a `MediumGap` style is half as wide as the thick one, and that far from it; the lines of a `LargeGap` style are fine, the border's width apart. `emboss` is a raised edge, `engrave` a sunk one. |
 | `width` | number | points | required | The line width. |
 | `color` | [`kdm.Color`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  | Left out: automatic. |
 | `space` | number | points | required | The distance from the text. |
@@ -968,7 +968,7 @@ Told apart by `kind`:
 
 - `shape`: `frame`: object: `x`, `y`, `width`, `height`; `geometry`: [`office.Geometry`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officegeometry); `fill`: [`office.Fill`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Stroke`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officestroke) (optional); `effects`: [`office.Effects`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officeeffects) (optional)
 - `path`: `segments`: array of [`PathSeg`](#pathseg); `fill`: [`office.Fill`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Stroke`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officestroke) (optional); `effects`: [`office.Effects`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officeeffects) (optional)
-- `text`: `frame`: object: `x`, `y`, `width`, `height`; `text`: string; `fontSize`: number; `color`: [`kdm.Color`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#kdmcolor); `bold`: boolean (optional); `align`: one of `left`, `center`, `right` (optional); `fontFamily`: string (optional); `prompt`: boolean (optional)
+- `text`: `frame`: object: `x`, `y`, `width`, `height`; `text`: string; `fontSize`: number; `color`: [`kdm.Color`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#kdmcolor); `bold`: boolean (optional); `align`: one of `left`, `center`, `right` (optional); `fontFamily`: string (optional); `prompt`: boolean (optional); `runs`: array of [`office.Run`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officerun) (optional)
 - `image`: `frame`: object: `x`, `y`, `width`, `height`; `media`: string
 
 `GraphicItem.frame` members (variant `shape`):
@@ -1283,6 +1283,9 @@ Paragraph properties, each inherited when left out.
 | `rightToLeft` | boolean |  |  | A right-to-left paragraph. |
 | `dropCap` | integer |  |  | The lines a drop cap drops; 0 for none. |
 | `dropCapSpace` | number | points |  | The drop cap's distance from the text beside it. |
+| `dropCapHeight` | number | points |  | The exact height of the drop cap's line: the text whose lines start above its bottom stands beside the letter. Left out, it is as high as its lines. |
+| `dropCapSpaceBefore` | number | points |  | The space above the line of a drop cap with a height of its own. |
+| `dropCapIndent` | number | points |  | How far from the text's edge a drop cap stands, or one in the margin that has no room there from the paper's edge. Left out, it stands where its paragraph's first line starts, or at the paper's edge. |
 | `dropCapInMargin` | boolean |  |  | The drop cap stands in the margin, and the text beside it keeps its own edge. |
 | `eastAsianLineBreak` | boolean |  |  | East Asian line breaking rules. |
 | `latinLineBreak` | boolean |  |  | Latin words may break at any character. |
@@ -1514,7 +1517,7 @@ A table's properties.
 | `indent` | number | points |  |  |
 | `borders` | [`Borders`](#borders) |  |  |  |
 | `cellInsets` | [`office.Sides`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officesides) |  |  | The cells' insets, their text's distance from their edges. |
-| `cellSpacing` | number | points |  |  |
+| `cellSpacing` | number | points |  | Half the gap between cells, each with all of its borders: at 0 they touch. Left out, they share their borders. |
 | `fixed` | boolean |  | required | Fixed column widths. |
 | `headerRow` | boolean |  | required | The table style's header row applies. |
 | `totalRow` | boolean |  | required | The table style's total row applies. |
@@ -1618,6 +1621,7 @@ The shared types this format stores, defined in kition-base:
 - [`office.InkStroke`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officeinkstroke)
 - [`office.Math`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officemath)
 - [`office.Picture.Adjust`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officepictureadjust)
+- [`office.Run`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officerun)
 - [`office.Sides`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officesides)
 - [`office.Stroke`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officestroke)
 - [`office.TextBody`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md#officetextbody)

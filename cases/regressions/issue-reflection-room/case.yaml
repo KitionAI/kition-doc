@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-reflection-room
+feature: doc.layout.text-outline
+intent: >-
+  A line makes room for the whole reflection of its text when that is still to be seen where it
+  ends.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_line_makes_room_for_a_reflection_that_does_not_fade_out }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

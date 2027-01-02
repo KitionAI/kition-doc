@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-text-box-fits-text-in-any-outline
+feature: doc.drawing.objects
+intent: >-
+  A text box that takes its size from its text has room for it in the area its outline has for
+  text, turned too.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_box_that_fits_its_text_has_room_for_it_in_any_outline_and_turned }
+  - cargo-test: { package: kition-doc-engine, filter: a_box_that_fits_its_text_leaves_no_line_out_where_its_outline_takes_more_room }
+  - cargo-test: { package: kition-doc-engine, filter: a_box_that_fits_its_text_has_the_room_its_outline_had }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

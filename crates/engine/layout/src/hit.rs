@@ -3,7 +3,7 @@
 use kition_doc_doc::para::Wrap;
 use kition_doc_doc::props::TextDirection;
 use kition_doc_doc::{Document, Path, Pos, StoryRef};
-use kition_doc_geom::{Point, Rect};
+use kition_doc_geom::{Point, Rect, Spin};
 
 use crate::para::ParaLayout;
 use crate::{DocLayout, Page, Placed};
@@ -112,31 +112,78 @@ fn all_objects(page: &Page, index: usize) -> impl Iterator<Item = ObjectHit> + '
 }
 
 fn objects_in(items: &[Placed], index: usize) -> impl Iterator<Item = ObjectHit> + '_ {
-    items.iter().rev().filter_map(move |it| match it {
-        Placed::Object { rect, spin, story, path, off, text_box, wrap, origin } => Some(ObjectHit {
-            page: index,
-            rect: *rect,
-            spin: *spin,
-            story: *story,
-            path: path.clone(),
-            off: *off,
-            text_box: *text_box,
-            wrap: *wrap,
-            origin: *origin,
-        }),
+    let items: Vec<_> = turned(items).collect();
+    items.into_iter().rev().filter_map(move |(it, turn)| match it {
+        Placed::Object { rect: laid, spin, story, path, off, text_box, wrap, origin } => {
+            let rect = turn.carry(*laid);
+            Some(ObjectHit {
+                page: index,
+                rect,
+                spin: spin.within(turn.spin()),
+                story: *story,
+                path: path.clone(),
+                off: *off,
+                text_box: *text_box,
+                wrap: *wrap,
+                // As far from its frame as it was.
+                origin: Point::new(origin.x + rect.x - laid.x, origin.y + rect.y - laid.y),
+            })
+        }
         _ => None,
+    })
+}
+
+/// How turned text boxes turn what is in them: each about its centre, the innermost first.
+#[derive(Clone, Default)]
+struct Turn(Vec<(Spin, Point)>);
+
+impl Turn {
+    /// Where the point at (`x`, `y`) as laid out is on the page.
+    fn apply(&self, x: f32, y: f32) -> (f32, f32) {
+        self.0.iter().fold((x, y), |(x, y), (spin, c)| spin.apply(c.x, c.y, x, y))
+    }
+    /// Where the page's point (`x`, `y`) is as laid out.
+    fn unapply(&self, x: f32, y: f32) -> (f32, f32) {
+        self.0.iter().rev().fold((x, y), |(x, y), (spin, c)| spin.unapply(c.x, c.y, x, y))
+    }
+    fn spin(&self) -> Spin {
+        self.0.iter().fold(Spin::default(), |own, (spin, _)| own.within(*spin))
+    }
+    /// `r` with its centre where that is on the page.
+    fn carry(&self, r: Rect) -> Rect {
+        let (x, y) = self.apply(r.x + r.w / 2.0, r.y + r.h / 2.0);
+        if self.0.is_empty() { r } else { Rect::new(x - r.w / 2.0, y - r.h / 2.0, r.w, r.h) }
+    }
+    /// The page area `r` covers.
+    fn bounds(&self, r: Rect) -> Rect {
+        if self.0.is_empty() { r } else { self.spin().bounds(self.carry(r)) }
+    }
+}
+
+/// `items`, each with how it is turned.
+fn turned(items: &[Placed]) -> impl Iterator<Item = (&Placed, Turn)> {
+    let mut open: Vec<(usize, Spin, Point)> = Vec::new();
+    items.iter().enumerate().map(move |(k, it)| {
+        open.retain(|(end, ..)| k < *end);
+        let turn = Turn(open.iter().rev().map(|(_, spin, centre)| (*spin, *centre)).collect());
+        if let Placed::Spun { rect, spin, items, .. } = it {
+            open.push((k + 1 + items, *spin, Point::new(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)));
+        }
+        (it, turn)
     })
 }
 
 /// The story of the text (not a text box's) near (x, y): body, footnotes, endnotes.
 fn text_at(p: &Page, index: usize, x: f32, y: f32) -> Option<StoryRef> {
     let boxes: Vec<StoryRef> = objects(p, index).filter_map(|o| o.text_box.map(StoryRef::Part)).collect();
-    p.items.iter().find_map(|it| match it {
+    turned(&p.items).find_map(|(it, turn)| match it {
         Placed::Lines { story, .. } if boxes.contains(story) => None,
         Placed::Lines { story, .. } if it.turned_bounds().is_some() => {
+            let (x, y) = turn.unapply(x, y);
             it.turned_bounds().filter(|r| r.expand(2.0).contains(Point::new(x, y))).map(|_| *story)
         }
         Placed::Lines { story, para, l0, l1, x: lx, y: ly, .. } => {
+            let (x, y) = turn.unapply(x, y);
             let first = para.lines.get(*l0)?;
             let last = para.lines.get(l1.checked_sub(1)?)?;
             let bottom = ly + last.top + last.height - first.top;
@@ -195,6 +242,26 @@ fn turned_hit(page: &Page, story: StoryRef, x: f32, y: f32) -> Option<Pos> {
     })
 }
 
+/// How text box `story`'s text on `page` is turned with the boxes it is in; `None` where it is level.
+fn spun(page: &Page, story: StoryRef) -> Option<Turn> {
+    if story == StoryRef::Body {
+        return None;
+    }
+    let of = |it: &Placed| matches!(it, Placed::Lines { story: of, .. } if *of == story);
+    let found = [&page.header, &page.footer, &page.items].into_iter().find_map(|items| turned(items).find(|(it, _)| of(it)));
+    found.map(|(_, turn)| turn).filter(|turn| !turn.0.is_empty())
+}
+
+/// Page point (`x`, `y`) where the text of `story` was laid out, before a turned box turned it.
+fn before_turn(page: &Page, story: StoryRef, x: f32, y: f32) -> (f32, f32) {
+    spun(page, story).map_or((x, y), |turn| turn.unapply(x, y))
+}
+
+/// The page area of `r`, an area of the text of `story` as laid out.
+fn on_page(page: &Page, story: StoryRef, r: Rect) -> Rect {
+    spun(page, story).map_or(r, |turn| turn.bounds(r))
+}
+
 /// How far `v` is outside the band `top..top + h`.
 fn band_dist(v: f32, top: f32, h: f32) -> f32 {
     if v < top {
@@ -207,9 +274,16 @@ fn band_dist(v: f32, top: f32, h: f32) -> f32 {
 }
 
 impl DocLayout {
+    /// Where the point at (`x`, `y`) of `page` is among the lines of `story` as laid out, before a turned box
+    /// turned them.
+    pub fn laid_point(&self, page: usize, x: f32, y: f32, story: StoryRef) -> (f32, f32) {
+        self.pages.get(page).map_or((x, y), |p| before_turn(p, story, x, y))
+    }
+
     /// The position nearest to (x, y) on `page`, in `story`.
     pub fn hit(&self, page: usize, x: f32, y: f32, story: StoryRef) -> Option<Pos> {
         let p = self.pages.get(page)?;
+        let (x, y) = before_turn(p, story, x, y);
         if let Some(pos) = turned_hit(p, story, x, y) {
             return Some(pos);
         }
@@ -226,7 +300,7 @@ impl DocLayout {
     pub fn story_at(&self, page: usize, x: f32, y: f32) -> Option<StoryRef> {
         let p = self.pages.get(page)?;
         let text_box = |behind: bool| {
-            objects(p, page).find(|o| o.behind() == behind && o.text_box.is_some() && o.rect.contains(Point::new(x, y))).and_then(|o| o.text_box)
+            objects(p, page).find(|o| o.behind() == behind && o.text_box.is_some() && o.rect.contains(o.unspin(x, y))).and_then(|o| o.text_box)
         };
         text_box(false).map(StoryRef::Part).or_else(|| text_at(p, page, x, y)).or_else(|| text_box(true).map(StoryRef::Part))
     }
@@ -251,7 +325,7 @@ impl DocLayout {
         let p = self.pages.get(page)?;
         objects_in(&p.header, page)
             .chain(objects_in(&p.footer, page))
-            .find(|o| o.text_box.is_some() && o.rect.contains(Point::new(x, y)))
+            .find(|o| o.text_box.is_some() && o.rect.contains(o.unspin(x, y)))
             .and_then(|o| o.text_box)
     }
 
@@ -318,6 +392,23 @@ impl DocLayout {
     }
 
     pub fn caret_on(&self, pos: &Pos, page_hint: usize) -> Option<Caret> {
+        let caret = self.caret_laid(pos, page_hint)?;
+        let Some(turn) = self.pages.get(caret.page).and_then(|page| spun(page, pos.story)) else { return Some(caret) };
+        // The bar between its turned ends, upright or lying as it is nearest to.
+        let (ax, ay) = turn.apply(caret.x, caret.top);
+        let (bx, by) = turn.apply(caret.x + caret.width, caret.top + caret.height);
+        let (w, h) = ((bx - ax).abs(), (by - ay).abs());
+        let (x, top) = ((ax + bx) / 2.0, (ay + by) / 2.0);
+        Some(if h >= w {
+            Caret { x, top: top - h / 2.0, height: h, width: 0.0, ..caret }
+        } else {
+            Caret { x: x - w / 2.0, top, height: 0.0, width: w, ..caret }
+        })
+    }
+
+    /// [`Self::caret_on`] where the text was laid out, before a turned box turned it: what
+    /// [`Self::vertical`] and [`Self::column_segments`] count by.
+    pub fn caret_laid(&self, pos: &Pos, page_hint: usize) -> Option<Caret> {
         for (pi, it) in self.pieces(pos.story, &pos.path, page_hint) {
             let Placed::Lines { para, l0, l1, x, y, turn, .. } = it else { continue };
             let li = para.line_of(pos.off);
@@ -342,9 +433,10 @@ impl DocLayout {
         None
     }
 
-    /// The position one line up (`dir < 0`) or down from `pos`, keeping `goal_x` (page x).
+    /// The position one line up (`dir < 0`) or down from `pos`, keeping `goal_x` (the x of
+    /// [`Self::caret_laid`]).
     pub fn vertical(&self, pos: &Pos, goal_x: Option<f32>, dir: i32, page_hint: usize) -> Option<(Pos, f32)> {
-        let c = self.caret_on(pos, page_hint)?;
+        let c = self.caret_laid(pos, page_hint)?;
         let gx = goal_x.unwrap_or(c.x);
         let page = self.pages.get(c.page)?;
         let lines = page_lines(page, pos.story);
@@ -353,16 +445,15 @@ impl DocLayout {
         {
             return Some((Pos { story: pos.story, path: pos.path.clone(), off }, gx));
         }
-        let cur_mid = c.top + c.height / 2.0;
+        // A line without room is where it starts, however high the caret stands in it.
+        let flat = lines.iter().any(|l| *l.path == pos.path && l.li == l.para.line_of(pos.off) && l.bottom - l.top < 0.01);
+        let height = if flat { 0.0 } else { c.height };
+        let cur_mid = c.top + height / 2.0;
         let cands: Vec<&LineHit> = lines
             .iter()
             .filter(|l| {
                 let mid = (l.top + l.bottom) / 2.0;
-                if dir < 0 {
-                    mid < cur_mid - 1.0 && l.bottom <= c.top + c.height * 0.5
-                } else {
-                    mid > cur_mid + 1.0 && l.top >= c.top + c.height * 0.5
-                }
+                if dir < 0 { mid < cur_mid - 1.0 && l.bottom <= c.top + height * 0.5 } else { mid > cur_mid + 1.0 && l.top >= c.top + height * 0.5 }
             })
             .collect();
         let target = if dir < 0 {
@@ -438,6 +529,7 @@ impl DocLayout {
     /// outside tables (the rows' bar belongs to the table).
     pub fn selection_bar(&self, page: usize, x: f32, y: f32, story: StoryRef, reach: f32) -> Option<Pos> {
         let p = self.pages.get(page)?;
+        let (x, y) = before_turn(p, story, x, y);
         let lines = page_lines(p, story);
         let line = lines.iter().min_by(|a, b| band_dist(y, a.top, a.bottom - a.top).total_cmp(&band_dist(y, b.top, b.bottom - b.top)))?;
         if line.path.cell().is_some() || !(x.is_finite() && x < line.x.min(line.left) - reach.max(0.0)) {
@@ -448,7 +540,8 @@ impl DocLayout {
     }
 
     /// Column (block) selection: the piece of every line from the line holding `a` to the line
-    /// holding `b` (document order) that lies between page x `left` and `right`. One `(start,
+    /// holding `b` (document order) that lies between `left` and `right` (the x of
+    /// [`Self::caret_laid`]). One `(start,
     /// end)` pair per line, both in the same paragraph; lines shorter than `left` give an empty
     /// pair. At most `max` lines.
     pub fn column_segments(&self, doc: &Document, a: &Pos, b: &Pos, left: f32, right: f32, page_hint: usize, max: usize) -> Vec<(Pos, Pos)> {
@@ -491,7 +584,8 @@ impl DocLayout {
                 let Some(first) = para.lines.get(*l0) else { continue };
                 // Rectangles in the lines' own frame, turned onto the page.
                 let (ox, oy, turn) = (*x, *y, *turn);
-                let mut put = |r: Rect| out.push((pi, crate::turn_rect(turn, ox, oy, r)));
+                let Some(page) = self.pages.get(pi) else { continue };
+                let mut put = |r: Rect| out.push((pi, on_page(page, a.story, crate::turn_rect(turn, ox, oy, r))));
                 for li in *l0..*l1 {
                     let Some(l) = para.lines.get(li) else { continue };
                     let from = if path == a.path { a.off.max(l.start) } else { l.start };
@@ -587,6 +681,9 @@ impl DocLayout {
     pub fn equation_geom(&self, pos: &Pos, page_hint: usize) -> Option<(usize, f32, f32, std::sync::Arc<crate::math::MathLayout>)> {
         for (pi, it) in self.pieces(pos.story, &pos.path, page_hint) {
             // Equations in turned text aren't edited in place.
+            if self.pages.get(pi).is_some_and(|page| spun(page, pos.story).is_some()) {
+                return None;
+            }
             let Placed::Lines { para, l0, l1, x, y, turn: TextDirection::Horizontal, .. } = it else { continue };
             let li = para.line_of(pos.off);
             if li < *l0 || li >= *l1 {
@@ -612,6 +709,7 @@ impl DocLayout {
     /// The equation under (x, y) on `page` and the caret position inside it nearest the point.
     pub fn equation_hit(&self, page: usize, x: f32, y: f32, story: StoryRef) -> Option<(Pos, kition_office_core::math::edit::MathPos)> {
         let p = self.pages.get(page)?;
+        let (x, y) = before_turn(p, story, x, y);
         for l in page_lines(p, story) {
             let Some(line) = l.para.lines.get(l.li) else { continue };
             let base = l.top + (line.baseline - line.top);
@@ -638,8 +736,8 @@ impl DocLayout {
     }
 
     /// The cells of the table at `table` laid out on `pages`: `(page, row, cell, rect)`, page by
-    /// page (a block of cells is shaded whole, a dragged border is read from where the columns
-    /// are).
+    /// page (a dragged border is read from where the columns are). In a turned text box they are as laid out,
+    /// before the box turned them.
     pub fn table_cells(&self, story: StoryRef, table: &Path, pages: std::ops::RangeInclusive<usize>) -> Vec<(usize, usize, usize, Rect)> {
         let mut out = Vec::new();
         for pi in pages {
@@ -656,14 +754,25 @@ impl DocLayout {
         out
     }
 
+    /// [`Self::table_cells`] where they are on the page (a block of cells is shaded whole).
+    pub fn cell_areas(&self, story: StoryRef, table: &Path, pages: std::ops::RangeInclusive<usize>) -> Vec<(usize, usize, usize, Rect)> {
+        let mut cells = self.table_cells(story, table, pages);
+        for (page, _, _, rect) in &mut cells {
+            if let Some(page) = self.pages.get(*page) {
+                *rect = on_page(page, story, *rect);
+            }
+        }
+        cells
+    }
+
     /// What a press at page point (`x`, `y`) on `page` would take of a table of `story`: a column border
     /// within `reach` points (a cell's right edge, the innermost table's first), then a row's
     /// bottom border, then a top-level table's handle (8 points square, 2 out from its top-left
     /// corner), the band over its top edge (6 points above to 1.5 below: a column), and the margin
-    /// left of it (a row). `None`: no table's.
+    /// left of it (a row). `None`: no table's, or one in a turned text box, whose borders are not dragged.
     pub fn table_zone(&self, page: usize, x: f32, y: f32, reach: f32, story: StoryRef) -> Option<TableZone> {
         let p = self.pages.get(page)?;
-        if !x.is_finite() || !y.is_finite() {
+        if !x.is_finite() || !y.is_finite() || spun(p, story).is_some() {
             return None;
         }
         let reach = if reach.is_finite() { reach.clamp(0.0, 72.0) } else { 0.0 };
@@ -714,9 +823,10 @@ impl DocLayout {
         None
     }
 
-    /// The frame of the top-level table at `table` on `page` and whether its first row is there.
+    /// The frame of the top-level table at `table` on `page` and whether its first row is there (`None` in a
+    /// turned text box, where the table has no handle).
     pub fn table_frame(&self, page: usize, story: StoryRef, table: &Path) -> Option<(Rect, bool)> {
-        let p = self.pages.get(page)?;
+        let p = self.pages.get(page).filter(|p| spun(p, story).is_none())?;
         let mut frame: Option<(Rect, bool)> = None;
         for it in items_of(p, story) {
             if let Placed::Cell { rect, table: t, row, story: st, .. } = it
@@ -735,11 +845,11 @@ impl DocLayout {
     /// Table cell under a point: (story, table path, row, cell).
     pub fn cell_at(&self, page: usize, x: f32, y: f32) -> Option<(StoryRef, Path, usize, usize)> {
         let p = self.pages.get(page)?;
-        p.items.iter().rev().find_map(|it| match it {
-            Placed::Cell { rect, table, row, cell, story } if rect.contains(kition_doc_geom::Point::new(x, y)) => {
-                Some((*story, table.clone(), *row, *cell))
-            }
-            _ => None,
+        let items: Vec<_> = turned(&p.items).filter(|(it, _)| matches!(it, Placed::Cell { .. })).collect();
+        items.into_iter().rev().find_map(|(it, turn)| {
+            let Placed::Cell { rect, table, row, cell, story } = it else { return None };
+            let (x, y) = turn.unapply(x, y);
+            rect.contains(Point::new(x, y)).then(|| (*story, table.clone(), *row, *cell))
         })
     }
 }

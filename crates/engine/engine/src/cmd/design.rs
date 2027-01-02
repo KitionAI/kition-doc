@@ -77,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r##"{"color": {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##),
         CommandSpec::new("page.borders", "Page Borders", "Design › Page Background", page_borders).params(
-            r##"{"kind"?: "box|none", "width"?: pt, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}, "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wavy|wavyDouble", "sides"?: {"top"|"left"|"bottom"|"right": {"style"?, "width"?: pt, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}} | null} (exactly these sides, instead of `kind`), "applyTo"?: "section|document"}"##,
+            r##"{"kind"?: "box|none", "width"?: pt, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}, "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wavy|wavyDouble|thinThick|thickThin|thinThickThin|thinThickMediumGap|thickThinMediumGap|thinThickThinMediumGap|thinThickLargeGap|thickThinLargeGap|thinThickThinLargeGap|emboss|engrave", "sides"?: {"top"|"left"|"bottom"|"right": {"style"?, "width"?: pt, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}} | null} (exactly these sides, instead of `kind`), "applyTo"?: "section|document"}"##,
         ),
         CommandSpec::new("theme.setDefault", "Set as Default", "Design › Document Formatting", |s, _| {
             s.status = "These settings will be used for new documents.".into();

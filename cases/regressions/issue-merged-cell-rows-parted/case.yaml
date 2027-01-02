@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-merged-cell-rows-parted
+feature: doc.layout.table-row-split
+intent: >-
+  All the text of a cell merged over rows is there wherever one of its rows is parted, and a
+  picture in it taller than the page takes no empty pages.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_merged_cells_text_is_all_there_where_one_of_its_rows_is_parted }
+  - cargo-test: { package: kition-doc-engine, filter: a_picture_taller_than_the_page_in_a_merged_cell_takes_no_empty_pages }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

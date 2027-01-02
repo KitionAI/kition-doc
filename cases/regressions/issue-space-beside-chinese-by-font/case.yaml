@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-space-beside-chinese-by-font
+feature: doc.layout.east-asian-spacing
+intent: >-
+  Between Chinese and Latin text a document that does not balance single-byte and double-byte
+  widths leaves half the average width of the font before the space.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_auto_spacing.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_document_that_does_not_balance_widths_spaces_by_the_font_before_the_space }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

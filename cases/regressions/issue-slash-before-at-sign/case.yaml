@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-slash-before-at-sign
+feature: doc.layout.line-break-opportunities
+intent: >-
+  A line does not end between a slash and an at sign: the word they are in stays whole.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_line_does_not_end_between_a_slash_and_an_at_sign }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

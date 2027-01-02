@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-row-taller-than-a-page
+feature: doc.layout.table-row-split
+intent: >-
+  A row that may not be parted goes on over pages from where it stands when no page has room for
+  all of it, and moves on whole when one has.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_row_that_may_not_be_parted_is_where_no_page_has_room_for_it }
+  - cargo-test: { package: kition-doc-engine, filter: a_row_that_may_not_be_parted_goes_on_where_a_page_has_room_for_it }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

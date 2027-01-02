@@ -1,8 +1,9 @@
 //! Blocks, paragraphs, runs, objects and tables → WordprocessingML.
 
 use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, InkStroke};
+use kition_doc_doc::graphic::TextFrame;
 use kition_doc_doc::para::{Anchor, CodeField, Float, NoteKind, Wrap, WrapPolygon};
-use kition_doc_doc::props::{CharProps, PropChange, Wrapper};
+use kition_doc_doc::props::{CharProps, LineSpacing, PropChange, Wrapper};
 use kition_doc_doc::section::{LineNumberRestart, NoteNumbering, SectionProps, SectionStart};
 use kition_doc_doc::styles::StyleSheet;
 use kition_doc_doc::table::Table;
@@ -148,13 +149,26 @@ impl Writer<'_> {
             let tail = head.split_off(word.map_or(first.len_utf8(), str::len)).ok();
             if let Some(mut tail) = tail {
                 head.props.drop_cap = Some(lines);
+                // An exact height, and an indent, are the letter's own: its paragraph's are not written there.
+                if matches!(head.props.line_spacing, Some(LineSpacing::Exactly(_))) {
+                    head.props.line_spacing = Some(LineSpacing::Multiple(1.0));
+                }
+                if let Some(height) = head.props.drop_cap_height {
+                    head.props.line_spacing = Some(LineSpacing::Exactly(height));
+                    head.props.space_before = Some(head.props.drop_cap_space_before.unwrap_or(0.0));
+                    (head.props.space_before_lines, head.props.space_before_auto) = (None, None);
+                    (head.props.space_after, head.props.space_after_lines, head.props.space_after_auto) = (Some(0.0), None, None);
+                }
+                if let Some(indent) = head.props.drop_cap_indent {
+                    (head.props.indent_left, head.props.indent_first) = (Some(0.0), Some(indent));
+                } else if head.props.drop_cap_in_margin == Some(true) {
+                    (head.props.indent_left, head.props.indent_first) = (None, None);
+                }
                 head.section = None;
                 let ends = std::mem::take(&mut self.field_ends);
                 self.para_inner(w, &head, rels, false, true);
                 self.field_ends = ends;
-                tail.props.drop_cap = None;
-                tail.props.drop_cap_space = None;
-                tail.props.drop_cap_in_margin = None;
+                tail.props.clear_drop_cap();
                 tail.section = p.section.clone();
                 self.para_inner(w, &tail, rels, top, false);
                 return;
@@ -173,9 +187,7 @@ impl Writer<'_> {
         let mut pp = p.props.clone();
         pp.para_id = None;
         if !framed {
-            pp.drop_cap = None;
-            pp.drop_cap_space = None;
-            pp.drop_cap_in_margin = None;
+            pp.clear_drop_cap();
         }
         let section = if top { p.section.as_deref() } else { None };
         // A tracked paragraph mark: `w:ins` / `w:del` first in the mark's `w:rPr` (CT_ParaRPr).
@@ -1056,16 +1068,23 @@ impl Writer<'_> {
     }
 
     /// A text box read from a VML drawing, written back as that drawing (`w:pict`) at the box's
-    /// size and place, holding its current text, while the box is still a text box with the fill
-    /// and pen the drawing gives it and no effects VML can't draw. `None`: write it as DrawingML.
+    /// size and place, holding its current text, while the box is still a text box with the outline, text
+    /// frame, fill and pen the drawing gives it and no effects VML can't draw. `None`: write it as DrawingML.
     fn vml_textbox(&mut self, o: &InlineObject, rels: &mut PartRels) -> Option<String> {
-        let InlineObject::Shape { kind, w: sw, h: sh, fill, stroke, story, effects, float, vml, .. } = o else { return None };
+        let InlineObject::Shape { kind, geometry, text, w: sw, h: sh, fill, stroke, story, effects, float, vml, .. } = o else { return None };
         let src = vml.as_deref()?;
         if *kind != DrawingKind::TextBox || kition_doc_doc::effects::drawn(effects) {
             return None;
         }
         let shell = crate::xml::parse(src.xml.as_bytes()).ok()?;
-        if crate::read::story::vml_look(crate::read::story::vml_shape(&shell)?) != (fill.clone(), stroke.clone()) {
+        let shape = crate::read::story::vml_shape(&shell)?;
+        let (w, h, _) = crate::read::story::vml_frame(shape);
+        // The text of such a drawing stays level when its shape is turned: one that turns with it is not written so.
+        let spin = float.spin();
+        let level = spin.deg != 0.0 || spin.flip_v;
+        let frame = TextFrame { upright: level, ..crate::read::vml::text_frame(shape).unwrap_or_default() };
+        let framed = frame == text.unwrap_or_default();
+        if crate::read::story::vml_look(shape) != (fill.clone(), stroke.clone()) || !framed || crate::read::vml::geometry(shape, w, h) != *geometry {
             return None;
         }
         const HOLE: &str = "<w:txbxContent/>";
@@ -1209,6 +1228,9 @@ impl Writer<'_> {
                     _ => None,
                 };
                 attrs.extend(vert.map(|v| ("vert", v.to_string())));
+                if f.upright {
+                    attrs.push(("upright", "1".to_string()));
+                }
                 attrs
             })
             .unwrap_or_default();

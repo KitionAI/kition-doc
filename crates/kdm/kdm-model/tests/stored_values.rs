@@ -111,8 +111,14 @@ fn everything() -> Document {
             ..Float::default()
         };
         *s = Some(story);
-        *body =
-            Some(TextFrame { vertical_align: VerticalAlign::Center, insets: TextFrame::DEFAULT_INSETS, wrap: false, resize: true, direction: None });
+        *body = Some(TextFrame {
+            vertical_align: VerticalAlign::Center,
+            insets: TextFrame::DEFAULT_INSETS,
+            wrap: false,
+            resize: true,
+            direction: None,
+            upright: false,
+        });
         effects.shadow = Some(kition_doc_doc::effects::default_shadow());
     }
     append_object(&mut d, StoryRef::Body, 1, boxed);
@@ -169,6 +175,7 @@ fn everything() -> Document {
                 align: TextAlign::Center,
                 font: None,
                 prompt: false,
+                runs: Vec::new(),
             },
             GraphicItem::Image { rect: [50.0, 0.0, 20.0, 20.0], media: picture },
         ],
@@ -864,6 +871,55 @@ fn a_document_using_every_feature_conforms_to_the_schema() {
     let reread = kdm_model::kdoc::open(&bytes, common::actor(9)).unwrap_or_else(|e| panic!("kdoc: {e}"));
     let (clean, report) = conforms(&reread);
     assert!(clean, "the .kdoc read back:\n{report}");
+}
+
+/// Text that stays level in a turned box, the parts of a smart graphic's line that are marked, the place of a
+/// drop cap's letter and a border of several lines are stored as the schema describes them, and come back.
+#[test]
+fn level_text_marked_parts_drop_caps_and_borders_of_several_lines_come_back() {
+    use kition_doc_doc::props::BorderStyle;
+    use kition_office_core::stored::{Run as SharedRun, RunProps};
+    let mut doc = Document::new();
+    doc.body = BorderStyle::ALL.iter().map(|_| para("Words")).collect();
+    for (at, style) in BorderStyle::ALL.iter().enumerate() {
+        let side = Border { style: *style, width: 3.0, color: None, space: 1.0, color_kept: None };
+        body_para(&mut doc, at).props.borders = Some(Borders { bottom: Some(side), ..Default::default() });
+    }
+    let cap = &mut body_para(&mut doc, 0).props;
+    (cap.drop_cap, cap.drop_cap_height, cap.drop_cap_space_before, cap.drop_cap_indent) = (Some(3), Some(41.0), Some(2.0), Some(12.0));
+    let words = doc.add_part(PartKind::TextBox, vec![para("Level")]);
+    let mut boxed = InlineObject::new_shape(DrawingKind::TextBox, Geom::preset("rect"), 80.0, 40.0);
+    if let InlineObject::Shape { story, text, float, uid, .. } = &mut boxed {
+        (*story, *uid, float.rot) = (Some(words), 31, 90.0);
+        *text = Some(TextFrame { upright: true, ..TextFrame::default() });
+    }
+    append_object(&mut doc, StoryRef::Body, 1, boxed);
+    let line = GraphicItem::Text {
+        rect: [0.0, 0.0, 60.0, 12.0],
+        text: "A bold word".into(),
+        size: 10.0,
+        color: Rgb(0, 0, 0),
+        bold: false,
+        align: TextAlign::Center,
+        font: None,
+        prompt: false,
+        runs: vec![
+            SharedRun::new("A "),
+            SharedRun::with("bold", RunProps { bold: Some(true), ..Default::default() }),
+            SharedRun::with(" word", RunProps { italic: Some(true), ..Default::default() }),
+        ],
+    };
+    let drawing = Graphic { kind: GraphicKind::Diagram, items: vec![line], w: 60.0, h: 12.0, ..Default::default() };
+    let drawing = InlineObject::Graphic { w: 60.0, h: 12.0, alt: "diagram".into(), float: Float::default(), graphic: Arc::new(drawing) };
+    append_object(&mut doc, StoryRef::Body, 2, drawing);
+
+    let blobs = SharedBlobs::default();
+    let (kdm_state, _) = new_kdm_state(&doc, &blobs);
+    let (clean, report) = conforms(&kdm_state);
+    assert!(clean, "{report}");
+    let back = kdm_model::read_document(&kdm_state, &blobs).unwrap_or_else(|e| panic!("read: {e}")).0;
+    let paras = |d: &Document| d.body.iter().filter_map(|b| b.as_para()).map(|p| (p.props.clone(), p.objects.clone())).collect::<Vec<_>>();
+    assert_eq!(paras(&back), paras(&doc));
 }
 
 /// Every committed `.docx` (the conformance files, the sample and the agent cases' inputs), read

@@ -1991,6 +1991,7 @@ fn plain_word_art_keeps_its_letters_curves_and_turns_with_its_shape() {
             wrap: true,
             resize: false,
             direction: None,
+            upright: false,
         });
         stroke.width = Some(0.0);
     }
@@ -2073,7 +2074,7 @@ fn a_text_box_that_fits_its_text_takes_its_width_for_its_placement() {
         Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Margin, h_align: Some(FloatAlign::End), v_rel: Anchor::Paragraph, ..Default::default() };
     let id = text_box(&mut d, 0, "11", 144.0, 144.0, float);
     let InlineObject::Shape { text: body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true, direction: None });
+    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true, direction: None, upright: false });
     let l = lay(&d);
     let r = box_rect(&l, id);
     let right = l.pages[0].body.right();
@@ -2094,7 +2095,7 @@ fn a_text_box_that_fits_its_text_keeps_an_indented_line_whole() {
         p.props.indent_first = Some(23.2);
     }
     let InlineObject::Shape { text: body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true, direction: None });
+    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true, direction: None, upright: false });
     let l = lay(&d);
     let lines: Vec<_> = l.pages[0]
         .items
@@ -2114,7 +2115,7 @@ fn a_text_box_that_fits_its_wrapped_text_takes_its_height() {
     let float = Float { wrap: Wrap::TopAndBottom, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, ..Default::default() };
     let id = text_box(&mut d, 0, &"Text that needs several lines in a narrow box. ".repeat(4), 100.0, 40.0, float);
     let InlineObject::Shape { text: body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: true, resize: true, direction: None });
+    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: true, resize: true, direction: None, upright: false });
     let l = lay(&d);
     let r = box_rect(&l, id);
     assert!((r.w - 100.0).abs() < 0.5, "the width is kept: {r:?}");
@@ -2363,7 +2364,7 @@ fn a_text_box_that_does_not_wrap_keeps_a_long_line_whole() {
     let mut d = Document::from_text("Body");
     let id = text_box(&mut d, 0, "LEOPARD LEOPARD", 30.0, 30.0, Default::default());
     let InlineObject::Shape { text: body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: false, direction: None });
+    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: false, direction: None, upright: false });
     let l = lay(&d);
     let r = box_rect(&l, id);
     assert!((r.w - 30.0).abs() < 0.5 && (r.h - 30.0).abs() < 0.5, "the box keeps its size: {r:?}");
@@ -3453,6 +3454,30 @@ fn numbered(d: &mut Document, texts: &[&str], props: ParaProps) -> Vec<kition_do
 }
 
 #[test]
+fn a_space_that_ends_a_number_is_half_an_em_with_balanced_widths() {
+    // How wide the label "1" is, with `end` after it, in ems.
+    let label = |end: &str, balanced: bool| {
+        let mut d = Document::new();
+        if balanced {
+            d.settings.compat_flags.push("balanceSingleByteDoubleByteWidth".into());
+        }
+        let items = numbered(&mut d, &["item"], ParaProps::default());
+        for level in d.numbering.abstracts.iter_mut().flat_map(|list| &mut list.levels) {
+            (level.text, level.suffix) = (format!("%1{end}"), kition_doc_doc::numbering::LevelSuffix::Nothing);
+        }
+        d.body = items.into_iter().map(kition_doc_doc::para_block).collect();
+        let l = lay(&d);
+        let Some(Placed::Lines { para, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })) else { panic!() };
+        let label = para.label.as_ref().unwrap();
+        label.width / para.styles[label.style as usize].size
+    };
+    assert!((label(" ", true) - label("", true) - 0.5).abs() < 1e-4, "{}", label(" ", true));
+    assert!(label(" ", false) - label("", false) < 0.45, "{}", label(" ", false));
+    // An ideographic space is as wide as ever.
+    assert!((label("\u{3000}", true) - label("\u{3000}", false)).abs() < 1e-4, "{}", label("\u{3000}", true));
+}
+
+#[test]
 fn list_items_are_counted_once_when_laid_out_again() {
     // Contextual spacing drops the space before, so each item's top differs from the first guess.
     let mut d = Document::new();
@@ -3676,6 +3701,28 @@ fn balanced_widths_make_a_space_beside_chinese_half_an_em() {
 }
 
 #[test]
+fn balanced_widths_make_a_space_beside_a_picture_half_an_em() {
+    // Between Latin letters, and without the option, a space keeps its font's width.
+    let spaces = |balanced: bool| {
+        let mut d = Document::from_text("ab cd ef");
+        if balanced {
+            d.settings.compat_flags.push("balanceSingleByteDoubleByteWidth".into());
+        }
+        // The picture is between the second space and "ef".
+        let picture = InlineObject::Graphic { w: 12.0, h: 12.0, alt: String::new(), float: Default::default(), graphic: Default::default() };
+        d.insert_object(&Pos::body(0, 6), picture, &Default::default()).unwrap();
+        let l = lay(&d);
+        let Some(Placed::Lines { para, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })) else { panic!() };
+        let size = para.styles[para.clusters[0].style as usize].size;
+        para.clusters.iter().filter(|c| c.kind == para::ClKind::Space).map(|c| c.adv / size).collect::<Vec<f32>>()
+    };
+    let (plain, balanced) = (spaces(false), spaces(true));
+    assert!(plain.len() == 2 && plain[0] == plain[1] && plain[0] < 0.45, "{plain:?}");
+    assert_eq!(balanced[0], plain[0]);
+    assert!((balanced[1] - 0.5).abs() < 1e-4, "{balanced:?}");
+}
+
+#[test]
 fn a_character_border_stands_above_and_below_its_text() {
     // A run's border width adds above the text and below it, so a 1 pt border makes a
     // 10.5 pt Song line two 15.6 pt grid rows; its distance from the text doesn't count.
@@ -3806,6 +3853,7 @@ fn graphic_items_draw_inside_the_object() {
             align: TextAlign::Center,
             font: None,
             prompt: false,
+            runs: Vec::new(),
         },
     ];
     let mut d = Document::from_text("Chart");
@@ -3824,6 +3872,54 @@ fn graphic_items_draw_inside_the_object() {
 }
 
 #[test]
+fn a_graphics_line_is_drawn_run_by_run_where_its_parts_are_marked() {
+    use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
+    use kition_doc_doc::props::Rgb;
+    use kition_office_core::stored::{Run, RunProps, Strikethrough, Underline};
+    let marked = Run::with("base", RunProps { underline: Some(Underline::Single), strikethrough: Some(Strikethrough::Single), ..Default::default() });
+    let raised = Run::with("2", RunProps { italic: Some(true), bold: Some(true), baseline: Some(0.3), ..Default::default() });
+    let drawn = |runs: Vec<Run>| {
+        let text = GraphicItem::Text {
+            rect: [0.0, 0.0, 216.0, 20.0],
+            text: "base2".into(),
+            size: 12.0,
+            color: Rgb::BLACK,
+            bold: false,
+            align: TextAlign::Left,
+            font: None,
+            prompt: false,
+            runs,
+        };
+        let graphic = Graphic { kind: GraphicKind::Diagram, items: vec![text], ..Default::default() };
+        let obj = InlineObject::Graphic { w: 216.0, h: 144.0, alt: String::new(), float: Default::default(), graphic: Arc::new(graphic) };
+        let mut d = Document::from_text("Diagram");
+        d.insert_object(&Pos::body(0, 0), obj, &Default::default()).unwrap();
+        let l = lay(&d);
+        flat(display::page_display(&d, &l.pages[0], &Default::default()))
+    };
+    let word = |draws: &[display::Draw], word: &str| {
+        let found = draws.iter().find_map(|x| match x {
+            display::Draw::Glyphs { text, glyphs, size, .. } if text == word => Some((glyphs[0].1, glyphs[0].2, *size)),
+            _ => None,
+        });
+        found.unwrap_or_else(|| panic!("{word}: {draws:?}"))
+    };
+    let draws = drawn(vec![marked, raised]);
+    let (x, base, size) = word(&draws, "base");
+    assert_eq!((x, base, size), word(&drawn(Vec::new()), "base2"), "the line stands where it does without marks");
+    let (after, up, small) = word(&draws, "2");
+    assert!((base - up - 0.3 * 12.0).abs() < 0.01 && (small - 8.0).abs() < 0.01, "three tenths of its size up, and smaller: {up} {small}");
+    // The line under the text and the one through it go from its start to its end.
+    let mut rules: Vec<(f32, f32, f32)> =
+        draws.iter().filter_map(|x| if let display::Draw::Line { x0, y0, x1, .. } = x { Some((*x0, *x1, *y0 - base)) } else { None }).collect();
+    rules.sort_by(|a, b| a.2.total_cmp(&b.2));
+    assert!(
+        matches!(rules[..], [(a, b, through), (c, d, under)] if a == x && c == x && (b - after).abs() < 0.01 && (d - after).abs() < 0.01 && through < 0.0 && under > 0.0),
+        "{rules:?}"
+    );
+}
+
+#[test]
 fn graphic_prompts_are_drawn_as_outlines_on_screen_and_left_out_of_print() {
     use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
     use kition_doc_doc::props::Rgb;
@@ -3836,6 +3932,7 @@ fn graphic_prompts_are_drawn_as_outlines_on_screen_and_left_out_of_print() {
         align: TextAlign::Center,
         font: None,
         prompt,
+        runs: Vec::new(),
     };
     let items = vec![text("Node", false), text("[Text]", true)];
     let mut d = Document::from_text("Diagram");
@@ -3909,6 +4006,7 @@ fn graphic_text_in_a_degenerate_rectangle_is_not_drawn() {
         align: TextAlign::Center,
         font: None,
         prompt: false,
+        runs: Vec::new(),
     };
     let items = vec![text([f32::NAN, 0.0, 10.0, 10.0], 10.0), text([0.0, 0.0, f32::INFINITY, 10.0], 10.0), text([0.0, 0.0, 10.0, 10.0], f32::NAN)];
     let graphic = Graphic { kind: GraphicKind::Diagram, items, ..Default::default() };
@@ -4029,6 +4127,7 @@ fn chart_text_takes_letters_its_font_lacks_from_a_fallback_face() {
             align: TextAlign::Center,
             font: Some("Calibri".into()),
             prompt: false,
+            runs: Vec::new(),
         };
         let graphic = Graphic { kind: GraphicKind::Chart, items: vec![item], ..Default::default() };
         let obj = InlineObject::Graphic { w: 216.0, h: 144.0, alt: String::new(), float: Default::default(), graphic: Arc::new(graphic) };
@@ -4386,7 +4485,8 @@ fn a_split_row_moves_shading_below_the_cut_with_it() {
     };
     let fill = |y: f32, h: f32| Placed::Fill { rect: kition_doc_geom::Rect::new(0.0, y, 100.0, h), color: kition_doc_doc::props::Rgb(200, 0, 0) };
     // The row's own shading (from its top) and a nested cell's shading starting below the cut.
-    let row = RowLayout { height: 200.0, items: vec![line_row(0.0), line_row(150.0), fill(0.0, 200.0), fill(150.0, 50.0)] };
+    let items = vec![line_row(0.0), line_row(150.0), fill(0.0, 200.0), fill(150.0, 50.0)];
+    let row = RowLayout { height: 200.0, edges: (2.0, 0.0), own: 200.0, items, ..Default::default() };
     let (a, b) = split_row(&row, 100.0).expect("splits");
     let fills = |r: &RowLayout| {
         r.items.iter().filter_map(|i| if let Placed::Fill { rect, .. } = i { Some((rect.y, rect.h)) } else { None }).collect::<Vec<_>>()
@@ -4666,8 +4766,14 @@ fn a_shape_sets_its_text_by_its_frame_anchor_and_margins() {
     assert!(middle < r.y + r.h / 2.0 && middle > r.y + r.h / 2.0 - 16.0, "{middle} in {r:?}");
     let (r, _, bottom) = framed(Some(TextFrame { vertical_align: VerticalAlign::Bottom, ..Default::default() }));
     assert!(bottom > middle && bottom < r.bottom() - 3.6, "{bottom} in {r:?}");
-    let (r, x, top) =
-        framed(Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [20.0, 10.0, 0.0, 0.0], wrap: true, resize: false, direction: None }));
+    let (r, x, top) = framed(Some(TextFrame {
+        vertical_align: VerticalAlign::Top,
+        insets: [20.0, 10.0, 0.0, 0.0],
+        wrap: true,
+        resize: false,
+        direction: None,
+        upright: false,
+    }));
     assert!((x - (r.x + 20.0)).abs() < 0.5 && (top - (r.y + 10.0)).abs() < 2.0, "({x}, {top}) in {r:?}");
 }
 
@@ -4769,7 +4875,7 @@ fn a_list_in_a_text_box_that_fits_its_text_counts_from_one() {
         part.blocks = items.into_iter().map(kition_doc_doc::para_block).collect();
     }
     let InlineObject::Shape { text: body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true, direction: None });
+    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true, direction: None, upright: false });
     assert_eq!(labels(&lay(&d)), ["1.", "2."]);
 }
 

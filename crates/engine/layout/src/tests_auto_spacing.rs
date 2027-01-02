@@ -119,3 +119,56 @@ fn automatic_east_asian_spacing_is_for_digits_not_for_numeric_symbols() {
         }
     }
 }
+
+/// How much wider `text` is with automatic spacing than without, its Chinese characters in `han`, 20 pt, and its
+/// letters in Times New Roman in `size`, in a document with the layout options `flags`.
+fn added(flags: &[&str], text: &str, han: &str, size: f32) -> f32 {
+    let measured = |enabled: bool| {
+        let mut doc = Document::from_text(text);
+        doc.settings.compat_flags = flags.iter().map(|flag| flag.to_string()).collect();
+        doc.styles.default_chr.size = Some(20.0);
+        doc.styles.default_chr.font = Some("Times New Roman".into());
+        doc.styles.default_chr.font_ea = Some(han.into());
+        let props = &mut doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props;
+        (props.align, props.auto_space_de, props.auto_space_dn) = (Some(Align::Left), Some(enabled), Some(enabled));
+        for (offset, _) in text.char_indices().filter(|(_, c)| c.is_ascii()) {
+            doc.format_range(&kition_doc_doc::Pos::body(0, offset), &kition_doc_doc::Pos::body(0, offset + 1), &|props| {
+                props.size = Some(size);
+            })
+            .unwrap();
+        }
+        let layout = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+        let Placed::Lines { para, .. } = &layout.pages[0].items[0] else { panic!() };
+        para.clone()
+    };
+    width(&measured(true)) - width(&measured(false))
+}
+
+#[test]
+fn a_document_that_does_not_balance_widths_spaces_by_the_font_before_the_space() {
+    const OPTIONS: &[&str] = &["useFELayout"];
+    const BALANCED: &[&str] = &["balanceSingleByteDoubleByteWidth", "useFELayout"];
+    let close = |found: f32, expected: f32, what: &str| assert!((found - expected).abs() < 0.01, "{what}: {found}, not {expected}");
+    for sign in ["A", "7"] {
+        for (family, average) in [("SimSun", 1.0), ("KaiTi", 1.0), ("FangSong", 0.5), ("DengXian", 0.42)] {
+            // After a Chinese character: by its font and size, whatever size the letter has.
+            for size in [10.0, 20.0, 30.0] {
+                close(added(OPTIONS, &format!("{HAN}{sign}"), family, size), average * 10.0, family);
+            }
+            // With the widths balanced, a quarter of an em in every font.
+            close(added(BALANCED, &format!("{HAN}{sign}"), family, 20.0), 5.0, family);
+            close(added(&[], &format!("{HAN}{sign}"), family, 20.0), 5.0, family);
+        }
+        // After a letter or a digit: by its own, whose characters are 821 2048ths of an em wide on average,
+        // whatever font stands in for it here.
+        for size in [10.0, 20.0, 30.0] {
+            close(added(OPTIONS, &format!("{sign}{HAN}"), "SimSun", size), 821.0 / 2048.0 * size * 0.5, "after a letter");
+        }
+        close(added(BALANCED, &format!("{sign}{HAN}"), "SimSun", 20.0), 5.0, "after a letter");
+        // After a Chinese character that names a Latin font: by Times New Roman, whichever it names and
+        // whatever draws it.
+        for family in ["Times New Roman", "Arial", "Courier New"] {
+            close(added(OPTIONS, &format!("{HAN}{sign}"), family, 20.0), 821.0 / 2048.0 * 10.0, family);
+        }
+    }
+}

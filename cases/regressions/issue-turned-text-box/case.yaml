@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-turned-text-box
+feature: doc.drawing.objects
+intent: >-
+  The text of a turned text box is turned with it, unless the box keeps it upright, and a click
+  finds it there.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_text_boxs_text_turns_with_the_box }
+  - cargo-test: { package: kition-doc-engine, filter: a_click_on_turned_text_finds_it }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-greek-in-a-chinese-font
+feature: doc.layout.east-asian-font
+intent: >-
+  Greek and Russian letters of a Chinese font are as wide as its characters, where the font has
+  them so.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_font_slots.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: greek_and_russian_letters_of_a_missing_chinese_font_are_as_wide_as_its_characters }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-line-numbers-per-column
+feature: doc.layout.line-numbers
+intent: >-
+  In a section of several columns each line number stands beside the column its line is in.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: line_numbers_stand_beside_their_own_column }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

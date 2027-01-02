@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-footnotes-per-column
+feature: doc.references.notes-toc
+intent: >-
+  A footnote is at the foot of the column that refers to it, as wide as that column, with a line
+  of its own above it.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: footnotes_are_at_the_foot_of_the_column_that_refers_to_them }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-row-rest-margins
+feature: doc.layout.table-row-split
+intent: >-
+  The part of a row that goes on on the next page starts with the margins and borders of its
+  cells, and the part before it ends with them.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: the_rest_of_a_row_starts_with_the_rows_margins_and_borders }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

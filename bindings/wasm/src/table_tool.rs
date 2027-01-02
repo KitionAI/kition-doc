@@ -306,7 +306,7 @@ impl DocDocument {
         let page = Self::page_at(areas, event.y);
         let area = areas.get(page)?;
         let (x, y) = ((event.x - area.x) as f32, (event.y - area.y) as f32);
-        let cells = layout.table_cells(story, table, page..=page);
+        let cells = layout.cell_areas(story, table, page..=page);
         let row = cells.iter().find(|(.., r)| y >= r.y && y <= r.y + r.h).map(|(_, row, ..)| *row);
         let cell =
             cells.iter().filter(|(_, r, ..)| Some(*r) == row || row.is_none()).find(|(.., r)| x >= r.x && x <= r.x + r.w).map(|(_, _, c, _)| *c);
@@ -327,7 +327,7 @@ impl DocDocument {
         let last = page(last_cell.and_then(|(r, c)| block.cell_ends(&session.doc, r, c)).map(|(_, b)| b)).unwrap_or(first).max(first);
         let inside = block.cells(&session.doc);
         layout
-            .table_cells(block.story, &block.table, first..=last.min(first + 400))
+            .cell_areas(block.story, &block.table, first..=last.min(first + 400))
             .into_iter()
             .filter(|(_, r, c, _)| inside.contains(&(*r, *c)))
             .map(|(page, _, _, rect)| (page, [rect.x, rect.y, rect.x + rect.w, rect.y + rect.h]))

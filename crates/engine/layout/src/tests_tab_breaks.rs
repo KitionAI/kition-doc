@@ -46,3 +46,32 @@ fn a_word_wider_than_a_line_is_cut_after_its_tab() {
     assert!(split[1].starts_with("\tWW") && split[1].len() < 20, "{split:?}");
     assert!(split[2].len() > split[1].len(), "{split:?}");
 }
+
+#[test]
+fn a_centred_or_right_aligned_line_moves_whole_with_its_tab_stops() {
+    // Where the number of a list and the clusters of "aa<tab>bb" start in a column 220 pt wide, with a tab stop at 80 pt.
+    let places = |align: Align| {
+        let mut doc = Document::from_text("aa\tbb");
+        doc.styles.default_chr.font = Some("Source Sans 3".into());
+        doc.styles.default_chr.size = Some(12.0);
+        doc.last_section.page_width = 220.0 + doc.last_section.margin_left + doc.last_section.margin_right;
+        let num = doc.numbering.add_list(kition_doc_doc::ListKind::Numbered);
+        let props = &mut doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props;
+        props.numbering = Some(kition_doc_doc::props::NumRef { num, level: 0 });
+        props.align = Some(align);
+        props.tabs = Some(vec![TabStop { pos: 80.0, align: TabAlign::Left, leader: TabLeader::None }]);
+        let laid = layout(&doc, &mut LayoutCache::new(), &Default::default());
+        let Some(Placed::Lines { para, .. }) = laid.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else {
+            panic!("no lines")
+        };
+        let number = para.label.as_ref().expect("a number").x;
+        std::iter::once(number).chain(para.lines[0].xs.iter().copied()).collect::<Vec<f32>>()
+    };
+    let left = places(Align::Left);
+    let end = *left.last().unwrap();
+    assert!((left[4] - 80.0).abs() < 0.01 && end < 120.0, "{left:?}");
+    for (align, shift) in [(Align::Center, (220.0 - end) / 2.0), (Align::Right, 220.0 - end)] {
+        let moved = places(align);
+        assert!(moved.iter().zip(&left).all(|(x, from)| (x - from - shift).abs() < 0.01), "{align:?}: {moved:?} against {left:?} moved by {shift}");
+    }
+}

@@ -609,10 +609,14 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             if let Some(dashes) = stroke.dashes(*width) {
                 st = st.with_dashes(0.0, dashes.into_iter().map(f64::from));
             }
-            let line = |ctx: &mut RenderContext, dy: f64| {
+            // `off` points beside the line said, to its side.
+            let line = |ctx: &mut RenderContext, off: f64| {
+                let (from, to) = (kurbo::Point::new(*x0 as f64, *y0 as f64), kurbo::Point::new(*x1 as f64, *y1 as f64));
+                let along = to - from;
+                let aside = kurbo::Vec2::new(-along.y, along.x) * (off / along.hypot().max(1e-3));
                 let mut p = BezPath::new();
-                p.move_to((*x0 as f64, *y0 as f64 + dy));
-                p.line_to((*x1 as f64, *y1 as f64 + dy));
+                p.move_to(from + aside);
+                p.line_to(to + aside);
                 ctx.stroke_path(&p);
             };
             if matches!(stroke, Stroke::Wave | Stroke::DoubleWave) {

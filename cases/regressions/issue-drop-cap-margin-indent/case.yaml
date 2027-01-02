@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-drop-cap-margin-indent
+feature: doc.layout.drop-cap
+intent: >-
+  A drop cap in the margin that would be off the paper stands at its edge, or as far from it as
+  its line is indented.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_drop_cap_as_far_out_as_the_paper_goes_keeps_its_indent }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

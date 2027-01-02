@@ -1125,7 +1125,17 @@ fn widest(items: &[String], size: f32) -> f32 {
 }
 
 fn text(out: &mut Vec<GraphicItem>, rect: Rect, s: &str, size: f32, align: TextAlign, bold: bool) {
-    out.push(GraphicItem::Text { rect: rect.arr(), text: s.to_string(), size, color: TEXT, bold, align, font: None, prompt: false });
+    out.push(GraphicItem::Text {
+        rect: rect.arr(),
+        text: s.to_string(),
+        size,
+        color: TEXT,
+        bold,
+        align,
+        font: None,
+        prompt: false,
+        runs: Vec::new(),
+    });
 }
 
 /// Text centred on `cx` with its top at `y`.

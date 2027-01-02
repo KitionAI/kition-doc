@@ -630,7 +630,7 @@
     },
     "Border": {
       "members": {
-        "style": { "values": ["none", "single", "double", "dotted", "dashed", "thick", "triple", "dotDash", "wavy", "wavyDouble", "thinThick", "thickThin"] },
+        "style": { "values": ["none", "single", "double", "dotted", "dashed", "thick", "triple", "dotDash", "wavy", "wavyDouble", "thinThick", "thickThin", "thinThickThin", "thinThickMediumGap", "thickThinMediumGap", "thinThickThinMediumGap", "thinThickLargeGap", "thickThinLargeGap", "thinThickThinLargeGap", "emboss", "engrave"], "description": "Two or three lines are named from the bottom or the right of an edge: of `thinThick` the thick line is the upper or left one. The lines of `thinThick`, `thickThin` and `thinThickThin` stand close together. The thin line of a `MediumGap` style is half as wide as the thick one, and that far from it; the lines of a `LargeGap` style are fine, the border's width apart. `emboss` is a raised edge, `engrave` a sunk one." },
         "width": { "kind": "number", "unit": "pt", "description": "The line width." },
         "color": { "type": "kdm.Color", "description": "Left out: automatic.", "optional": true },
         "space": { "kind": "number", "unit": "pt", "description": "The distance from the text." },
@@ -883,6 +883,9 @@
         "rightToLeft": { "kind": "boolean", "description": "A right-to-left paragraph.", "optional": true },
         "dropCap": { "kind": "integer", "description": "The lines a drop cap drops; 0 for none.", "optional": true },
         "dropCapSpace": { "kind": "number", "unit": "pt", "description": "The drop cap's distance from the text beside it.", "optional": true },
+        "dropCapHeight": { "kind": "number", "unit": "pt", "description": "The exact height of the drop cap's line: the text whose lines start above its bottom stands beside the letter. Left out, it is as high as its lines.", "optional": true },
+        "dropCapSpaceBefore": { "kind": "number", "unit": "pt", "description": "The space above the line of a drop cap with a height of its own.", "optional": true },
+        "dropCapIndent": { "kind": "number", "unit": "pt", "description": "How far from the text's edge a drop cap stands, or one in the margin that has no room there from the paper's edge. Left out, it stands where its paragraph's first line starts, or at the paper's edge.", "optional": true },
         "dropCapInMargin": { "kind": "boolean", "description": "The drop cap stands in the margin, and the text beside it keeps its own edge.", "optional": true },
         "eastAsianLineBreak": { "kind": "boolean", "description": "East Asian line breaking rules.", "optional": true },
         "latinLineBreak": { "kind": "boolean", "description": "Latin words may break at any character.", "optional": true },
@@ -1024,7 +1027,7 @@
         "indent": { "kind": "number", "unit": "pt", "optional": true },
         "borders": { "type": "Borders", "optional": true },
         "cellInsets": { "type": "office.Sides", "description": "The cells' insets, their text's distance from their edges.", "optional": true },
-        "cellSpacing": { "kind": "number", "unit": "pt", "optional": true },
+        "cellSpacing": { "kind": "number", "unit": "pt", "description": "Half the gap between cells, each with all of its borders: at 0 they touch. Left out, they share their borders.", "optional": true },
         "fixed": { "kind": "boolean", "description": "Fixed column widths." },
         "headerRow": { "kind": "boolean", "description": "The table style's header row applies." },
         "totalRow": { "kind": "boolean", "description": "The table style's total row applies." },
@@ -1358,7 +1361,8 @@
             "bold": { "kind": "boolean", "default": false },
             "align": { "values": ["left", "center", "right"], "default": "center" },
             "fontFamily": { "kind": "string", "optional": true },
-            "prompt": { "kind": "boolean", "default": false, "description": "A placeholder's prompt, drawn but not part of the text." }
+            "prompt": { "kind": "boolean", "default": false, "description": "A placeholder's prompt, drawn but not part of the text." },
+            "runs": { "items": { "type": "office.Run" }, "optional": true, "description": "The line run by run, when a part of it is italic, underlined, struck through, raised or lowered, or bold otherwise than the line: each with these of its properties. Left out: the line is all alike." }
           }
         },
         "image": {

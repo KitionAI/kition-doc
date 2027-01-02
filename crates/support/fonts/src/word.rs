@@ -660,6 +660,22 @@ pub fn measured_line_metrics(family: &str) -> Option<(f64, f64)> {
     Some((ascent + extra, descent + extra))
 }
 
+/// How large superscript and subscript text in `face`, standing for `family`, is next to text of full size:
+/// as tall as the font makes superscripts, whatever stands in for it, or 0.6 in a Chinese font and one
+/// that gives no size to read.
+pub fn script_scale(face: &crate::FontFace, family: &str) -> f64 {
+    const USUAL: f64 = 0.6;
+    if is_east_asian_family(family) {
+        return USUAL;
+    }
+    if latin_averages(family).is_some() {
+        return 1331.0 / 2048.0;
+    }
+    face.need_file();
+    let own = face.skrifa().and_then(|f| f.os2().ok().map(|o| f64::from(o.y_superscript_y_size()) / face.upem.max(1.0)));
+    own.filter(|size| (0.5..1.0).contains(size)).unwrap_or(USUAL)
+}
+
 /// The kinds of Chinese families whose characters' widths are known ([`crate::advances`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -694,13 +710,60 @@ fn kind(family: &str) -> Option<Kind> {
     }
 }
 
+/// Whether `c` is a Greek or Russian letter: most Chinese fonts make them as wide as a Chinese character.
+pub fn is_full_width_letter(c: char) -> bool {
+    matches!(c, 'Α'..='Ω' | 'α'..='ω' | 'А'..='я' | 'Ё' | 'ё')
+}
+
 /// How wide `c` is in a Chinese family that may be missing, in em; `None` for a character or a
 /// family whose stand-in's own width is used.
 pub fn measured_advance(family: &str, c: char) -> Option<f32> {
+    if is_full_width_letter(c) {
+        return kind(&family.to_lowercase()).filter(|kind| *kind != Kind::YaHei).map(|_| 1.0);
+    }
     if !matches!(c, ' '..='~' | '“' | '”' | '‘' | '’') {
         return None;
     }
     crate::advances::width(kind(&family.to_lowercase())?, c)
+}
+
+/// How wide the characters of the Latin families most documents name are on average, in 2048ths of an
+/// em: upright, bold, italic, and both. The fonts that stand in for them have widths of their own here.
+fn latin_averages(family: &str) -> Option<[u16; 4]> {
+    Some(match family.to_lowercase().as_str() {
+        "times new roman" => [821, 874, 823, 844],
+        "arial" => [904, 980, 904, 980],
+        "courier new" => [1229; 4],
+        _ => return None,
+    })
+}
+
+/// How wide the characters of a family that may be missing are on average, as its font says, in em: most
+/// Chinese fonts count the Chinese characters alone. `None` for a family it isn't known of.
+pub fn measured_average_width(family: &str, bold: bool, italic: bool) -> Option<f32> {
+    if let Some([upright, heavy, slanted, both]) = latin_averages(family) {
+        let units = match (bold, italic) {
+            (false, false) => upright,
+            (true, false) => heavy,
+            (false, true) => slanted,
+            (true, true) => both,
+        };
+        return Some(f32::from(units) / 2048.0);
+    }
+    Some(match kind(&family.to_lowercase())? {
+        Kind::Song | Kind::Hei | Kind::Kai => 1.0,
+        Kind::NSimSun | Kind::FangSong => 0.5,
+        Kind::KaiNamed => 0.37,
+        Kind::YaHei => 0.98,
+        Kind::DengXian => 0.42,
+    })
+}
+
+/// How wide the characters of `face` are on average, as the font says (OS/2 `xAvgCharWidth`), in em.
+pub fn average_width(face: &crate::FontFace) -> Option<f32> {
+    face.need_file();
+    let units = face.skrifa().and_then(|f| f.os2().ok().map(|o| f64::from(o.x_avg_char_width())))?;
+    Some((units / face.upem.max(1.0)) as f32).filter(|width| (0.05..=2.0).contains(width))
 }
 
 /// How much wider each character of a Chinese family that may be missing is in bold, in em: such a

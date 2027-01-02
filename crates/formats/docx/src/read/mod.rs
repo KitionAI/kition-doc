@@ -13,6 +13,7 @@ pub(crate) mod props;
 mod repeated;
 pub(crate) mod story;
 mod theme_formats;
+pub(crate) mod vml;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;

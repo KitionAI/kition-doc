@@ -371,6 +371,38 @@ fn enter_after_a_drop_cap_paragraph_starts_a_plain_one() {
     assert_eq!(caps, [None, Some(3), None]);
 }
 
+/// What a file says of its drop cap's letter goes with the letter: the other part of a parted paragraph has
+/// none of it, and a drop cap set anew is as high as its lines.
+#[test]
+fn the_place_of_a_drop_cap_goes_with_its_letter() {
+    let cap = |s: &Session, at: usize| {
+        let p = &s.doc.body[at].as_para().unwrap().props;
+        (p.drop_cap, p.drop_cap_height, p.drop_cap_space_before, p.drop_cap_indent, p.drop_cap_space, p.drop_cap_in_margin)
+    };
+    let measured = || {
+        let mut s = s();
+        typ(&mut s, "Once upon a time");
+        let p = s.doc.para_mut(StoryRef::Body, &kition_doc_doc::Path::top(0)).unwrap();
+        (p.props.drop_cap, p.props.drop_cap_height, p.props.drop_cap_space_before) = (Some(3), Some(41.0), Some(2.0));
+        (p.props.drop_cap_indent, p.props.drop_cap_space, p.props.drop_cap_in_margin) = (Some(12.0), Some(4.0), Some(true));
+        s
+    };
+    let (whole, none) = (cap(&measured(), 0), (None, None, None, None, None, None));
+    let mut s = measured();
+    run(&mut s, "caret.docEnd", json!({}));
+    typ(&mut s, "\n");
+    assert_eq!((cap(&s, 0), cap(&s, 1)), (whole, none));
+    let mut s = measured();
+    run(&mut s, "caret.docStart", json!({}));
+    typ(&mut s, "\n");
+    assert_eq!((cap(&s, 0), cap(&s, 1)), (none, whole));
+    for (id, v) in [("dropCap.set", json!({"lines": 2})), ("paragraph.set", json!({"props": {"dropCap": 2}}))] {
+        let mut s = measured();
+        run(&mut s, id, v);
+        assert_eq!(cap(&s, 0), (Some(2), None, None, None, Some(4.0), Some(true)), "{id}");
+    }
+}
+
 /// Formatting picked at the caret (Bold on, a size) is typed only where it was picked: after
 /// Close Header and Footer the body text has the body's formatting.
 #[test]

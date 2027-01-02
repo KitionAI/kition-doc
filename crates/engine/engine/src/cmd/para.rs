@@ -144,7 +144,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r##"{"color": {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##),
         CommandSpec::new("paragraph.borders", "Borders", "Home › Paragraph", borders).params(
-            r##"{"kind": "bottom|top|left|right|none|all|outside|inside|horizontalLine", "width"?: pt, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}, "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wavy|wavyDouble", "sides"?: Sides} where Sides = {"top"|"left"|"bottom"|"right"|"between": {"style"?, "width"?: pt, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}} | null}: exactly these sides (others off), instead of `kind`"##,
+            r##"{"kind": "bottom|top|left|right|none|all|outside|inside|horizontalLine", "width"?: pt, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}, "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wavy|wavyDouble|thinThick|thickThin|thinThickThin|thinThickMediumGap|thickThinMediumGap|thinThickThinMediumGap|thinThickLargeGap|thickThinLargeGap|thinThickThinLargeGap|emboss|engrave", "sides"?: Sides} where Sides = {"top"|"left"|"bottom"|"right"|"between": {"style"?, "width"?: pt, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}} | null}: exactly these sides (others off), instead of `kind`"##,
         ),
         CommandSpec::new("paragraph.sort", "Sort", "Home › Paragraph", sort).params(r#"{"descending"?: bool}"#),
         CommandSpec::new("paragraph.keepNext", "Keep with Next", "Home › Paragraph › Line and Page Breaks", |s, v| tog(s, v, |p| p.keep_next, |p, b| p.keep_next = Some(b))),
@@ -252,6 +252,9 @@ fn point_spacing(s: &mut Session, before: Option<f32>, after: Option<f32>) -> Cm
 
 /// Overlays `patch` on a paragraph's own properties.
 fn overlay_own(p: &mut ParaProps, patch: &ParaProps, styles: &StyleSheet) {
+    if patch.drop_cap.is_some_and(|lines| p.drop_cap != Some(lines)) {
+        p.plain_drop_cap();
+    }
     p.overlay(patch);
     let base = p.style.clone();
     space_as_given(p, patch, base, styles);
@@ -950,8 +953,17 @@ fn update_to_match(s: &mut Session, v: &Value) -> CmdResult {
     let (before, was_styles) = (s.doc.styles.resolve_para(&para.props), s.doc.styles.clone());
     if id == own {
         st.chr.overlay(&chr);
-        let direct =
-            ParaProps { style: None, numbering: None, drop_cap: None, drop_cap_space: None, drop_cap_in_margin: None, ..para.props.formatting() };
+        let direct = ParaProps {
+            style: None,
+            numbering: None,
+            drop_cap: None,
+            drop_cap_space: None,
+            drop_cap_height: None,
+            drop_cap_space_before: None,
+            drop_cap_indent: None,
+            drop_cap_in_margin: None,
+            ..para.props.formatting()
+        };
         overlay_with_tabs(&mut st.para, &direct);
     } else {
         let (pp, cp) = s.doc.styles.look_over(st.based_on.as_deref(), &para.props, &chr);
@@ -982,6 +994,9 @@ fn update_to_match(s: &mut Session, v: &Value) -> CmdResult {
         numbering: was.numbering.or(before.numbering.filter(|_| given.numbering.is_none())),
         drop_cap: was.drop_cap,
         drop_cap_space: was.drop_cap_space,
+        drop_cap_height: was.drop_cap_height,
+        drop_cap_space_before: was.drop_cap_space_before,
+        drop_cap_indent: was.drop_cap_indent,
         drop_cap_in_margin: was.drop_cap_in_margin,
         para_id: was.para_id,
         num_change: was.num_change,

@@ -152,3 +152,49 @@ fn a_footnote_whose_number_moves_its_line_has_one_number() {
         assert_eq!(at(&fresh), at(&again));
     }
 }
+
+/// Each endnote takes the lines that fit below the text and goes on in the next column and page, in every one
+/// of them below a line.
+#[test]
+fn endnotes_go_on_from_page_to_page() {
+    for columns in [1, 2] {
+        let mut d = Document::from_text("One\nTwo");
+        d.last_section.page_height = 300.0;
+        (d.last_section.margin_top, d.last_section.margin_bottom) = (50.0, 50.0);
+        d.last_section.columns.count = columns;
+        for (k, lines) in [(0, 60), (1, 3)] {
+            let paras =
+                (0..lines).map(|line| kition_doc_doc::para_block(Paragraph::with_text(&format!("Line {line}"), Default::default()))).collect();
+            let id = d.add_part(kition_doc_doc::PartKind::Endnote, paras);
+            d.insert_object(&Pos::body(k, 3), InlineObject::NoteRef { kind: NoteKind::Endnote, id, custom: String::new() }, &Default::default())
+                .unwrap();
+        }
+        let l = layout(&d, &mut LayoutCache::new(), &Default::default());
+        let (mut lines, mut places) = (0, 0);
+        for page in &l.pages {
+            let rules: Vec<(f32, f32)> =
+                page.items.iter().filter_map(|it| if let Placed::Rule { x0, y0, .. } = it { Some((*x0, *y0)) } else { None }).collect();
+            let notes: Vec<(f32, f32, f32)> = page
+                .items
+                .iter()
+                .filter_map(|it| match it {
+                    Placed::Lines { story: StoryRef::Part(_), para, x, y, .. } => Some((*x, *y, para.height)),
+                    _ => None,
+                })
+                .collect();
+            assert!(notes.iter().all(|(_, y, h)| y + h <= 250.0 + 0.01), "{columns}: {notes:?}");
+            // A line above the first of each column, half of the room it has.
+            for (x, rule) in &rules {
+                let first = notes.iter().filter(|(left, ..)| left == x).map(|(_, y, _)| *y).fold(f32::MAX, f32::min);
+                assert!((first - rule - 6.0).abs() < 0.01, "{columns}: {first} below {rule}");
+            }
+            let mut starts: Vec<f32> = notes.iter().map(|(x, ..)| *x).collect();
+            starts.dedup();
+            assert_eq!(starts.len(), rules.len(), "{columns}: {starts:?}");
+            lines += notes.len();
+            places += rules.len();
+        }
+        assert_eq!(lines, 63);
+        assert!(places > 3 && l.pages.len() == places.div_ceil(columns as usize), "{columns}: {places} on {} pages", l.pages.len());
+    }
+}

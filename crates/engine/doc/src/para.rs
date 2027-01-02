@@ -1317,7 +1317,16 @@ impl Paragraph {
         if words.link.is_some() && mark.style.as_deref() == Some("Hyperlink") {
             mark.style = None;
         }
-        let props = ParaProps { drop_cap: None, drop_cap_space: None, drop_cap_in_margin: None, page_break_before: None, ..self.props.formatting() };
+        let props = ParaProps {
+            drop_cap: None,
+            drop_cap_space: None,
+            drop_cap_height: None,
+            drop_cap_space_before: None,
+            drop_cap_indent: None,
+            drop_cap_in_margin: None,
+            page_break_before: None,
+            ..self.props.formatting()
+        };
         Paragraph { props, mark, ..Paragraph::new() }
     }
 

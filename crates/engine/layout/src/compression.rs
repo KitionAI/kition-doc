@@ -38,6 +38,61 @@ pub(super) fn capacities(clusters: &[Cluster], styles: &[StyleRun], text: &str, 
         .collect()
 }
 
+/// The narrowest a space gets to fit a line, in em.
+const SPACE_LEAST: f32 = 0.25;
+
+/// What each space gives up to fit a line with single-byte and double-byte widths `balanced` and
+/// character compression on, in any font: what it has above a quarter of an em, and half the letter
+/// spacing after it. The spaces in `firm` keep their width, and so do ideographic ones, which are
+/// double-byte. Empty when none gives up anything.
+pub(super) fn spaces(clusters: &[Cluster], styles: &[StyleRun], text: &str, firm: &[u32], balanced: bool, mode: Option<&str>) -> Vec<f32> {
+    if !balanced || !matches!(mode, Some("compressPunctuation" | "compressPunctuationAndJapaneseKana")) {
+        return Vec::new();
+    }
+    let give = |(index, cluster): (usize, &Cluster)| {
+        let narrows =
+            cluster.kind == ClKind::Space && text.get(cluster.start..cluster.end) != Some("\u{3000}") && firm.binary_search(&(index as u32)).is_err();
+        let style = styles.get(cluster.style as usize).filter(|_| narrows);
+        let give = style.map_or(0.0, |style| cluster.adv - style.rc.spacing / 2.0 - style.size * style.width_scale * SPACE_LEAST);
+        if give.is_finite() { give.max(0.0) } else { 0.0 }
+    };
+    let give: Vec<f32> = clusters.iter().enumerate().map(give).collect();
+    if give.iter().any(|give| *give > 0.0) { give } else { Vec::new() }
+}
+
+/// Take the overflow of the clusters in `range`, whose text ends at `end`, back from the spaces
+/// from `from` on, in proportion to what each gives up, as far as it goes; the marks ([`apply`])
+/// take what is left. The `last` of it is the blank half of a mark that ends the text, which goes
+/// before the spaces give up anything. Spaces after the text hang past the line and are left alone.
+pub(super) fn apply_spaces(
+    marks: &Marks,
+    range: Range<usize>,
+    from: Option<usize>,
+    positions: &mut [f32],
+    end: f32,
+    overflow: f32,
+    last: f32,
+) -> f32 {
+    let overflow = overflow - last;
+    let Some(from) = from.filter(|_| overflow.is_finite() && overflow > 0.0) else { return 0.0 };
+    let give = |index: usize, position: f32| marks.spaces.get(index).copied().filter(|_| index >= from && position < end - 0.01).unwrap_or(0.0);
+    let total: f32 = range.clone().zip(positions.iter()).map(|(index, position)| give(index, *position)).sum();
+    if total <= 0.0 {
+        return 0.0;
+    }
+    let ratio = (overflow / total).min(1.0);
+    let mut removed = 0.0;
+    for (index, position) in range.zip(positions.iter_mut()) {
+        let own = give(index, *position) * ratio;
+        *position -= removed;
+        removed += own;
+    }
+    if let Some(position) = positions.last_mut() {
+        *position -= removed;
+    }
+    removed
+}
+
 /// The share of an automatic East Asian–Latin gap it gives up to fit a line, with character
 /// compression on (calibrated at 10.5 pt: lines with one to three
 /// quarter-em gaps take back 1.25 pt per gap; without compression they take back none).
@@ -99,25 +154,26 @@ pub(super) fn apply_gaps(gaps: &[(usize, f32)], first: usize, positions: &mut [f
 
 /// Remove only the overflow, distributed proportionally across punctuation whitespace, as far as it
 /// goes. Glyph advances stay intact; line positions carry the reduced character boxes. An opening
-/// mark moves itself.
-pub(super) fn apply(marks: &Marks, range: Range<usize>, positions: &mut [f32], overflow: f32) -> f32 {
+/// mark moves itself. The mark `last` that ends the line gives up all it can before the others do.
+pub(super) fn apply(marks: &Marks, range: Range<usize>, last: Option<usize>, positions: &mut [f32], overflow: f32) -> f32 {
     if !overflow.is_finite() || overflow <= 0.0 {
         return 0.0;
     }
     let before = marks.before.get(range.clone()).unwrap_or(&[]);
+    let last = last.and_then(|last| last.checked_sub(range.start));
     let capacities = marks.squeeze.get(range).unwrap_or(&[]);
-    let total: f32 = capacities.iter().sum();
-    if total <= 0.0 {
-        return 0.0;
-    }
-    let ratio = (overflow / total).min(1.0);
+    let most = last.and_then(|last| capacities.get(last)).copied().unwrap_or(0.0);
+    let others = capacities.iter().sum::<f32>() - most;
+    let at_end = overflow.min(most);
+    let ratio = if others > 0.0 { ((overflow - at_end) / others).min(1.0) } else { 0.0 };
     let mut removed = 0.0;
     for (index, capacity) in capacities.iter().enumerate() {
-        let own = if before.get(index) == Some(&true) { capacity * ratio } else { 0.0 };
+        let given = if Some(index) == last { at_end } else { capacity * ratio };
+        let own = if before.get(index) == Some(&true) { given } else { 0.0 };
         if let Some(position) = positions.get_mut(index) {
             *position -= removed + own;
         }
-        removed += capacity * ratio;
+        removed += given;
     }
     if let Some(position) = positions.last_mut() {
         *position -= removed;
@@ -145,6 +201,8 @@ pub(super) struct Marks {
     /// cluster may reach for the gaps to bring it back ([`gaps`]).
     pub gaps: Vec<f32>,
     pub reach: Vec<f32>,
+    /// What each space gives up, before the marks inside the line do ([`spaces`]).
+    pub spaces: Vec<f32>,
     /// Whether each cluster spreads on a justified line ([`spreads`]).
     pub spread: Vec<bool>,
     /// Whether each cluster gives up its blank left half at a line's start ([`openers`]).

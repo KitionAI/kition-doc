@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-level-text-and-border-names
+feature: doc.drawing.objects
+intent: >-
+  Text that stays level in a turned box, the marked parts of a smart graphic and the borders of
+  several lines come back as they were from a saved document.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/formats/docx/tests/fixtures.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, filter: a_turned_text_box_keeps_its_text_level }
+  - cargo-test: { package: kition-doc-docx, filter: a_border_of_several_lines_is_written_back_as_it_was }
+  - cargo-test: { package: kdm-model, filter: level_text_marked_parts_drop_caps_and_borders_of_several_lines_come_back }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

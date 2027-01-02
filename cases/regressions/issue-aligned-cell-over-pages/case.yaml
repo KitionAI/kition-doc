@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-aligned-cell-over-pages
+feature: doc.layout.table-row-split
+intent: >-
+  Where a row goes on on the next page the text of a cell aligned to the middle or the bottom is
+  aligned in the part of the row that holds all of it, and goes on from the top on both pages
+  where none does.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_cells_text_is_aligned_in_the_part_of_its_row_that_holds_it }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

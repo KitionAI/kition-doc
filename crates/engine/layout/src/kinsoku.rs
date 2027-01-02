@@ -66,7 +66,8 @@ pub fn opportunities(text: &str) -> Vec<usize> {
         };
         let latin = |c: char| c.is_alphanumeric() && !is_east_asian(c);
         match before {
-            '/' | '?' | '!' | '-' => after.is_alphanumeric(),
+            '/' => after.is_alphanumeric() || after == '@',
+            '?' | '!' | '-' => after.is_alphanumeric(),
             '|' | '}' | '…' | '\u{2010}' => latin(after),
             _ => after == '—' && latin(before),
         }

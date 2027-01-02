@@ -65,6 +65,7 @@ fn first_piece(row: &table::RowLayout, whole: bool) -> f32 {
     if whole {
         return row.height;
     }
+    let row = &*row.topped();
     let mut cuts = Vec::new();
     for item in &row.items {
         if let Some(rect) = item.turned_bounds() {
@@ -82,6 +83,8 @@ fn first_piece(row: &table::RowLayout, whole: bool) -> f32 {
             _ => {}
         }
     }
+    // (Below its text a part of a row has the margins and borders a row ends with.)
+    cuts.iter_mut().for_each(|cut| *cut += row.edges.1);
     cuts.retain(|cut| cut.is_finite() && *cut > 0.0 && *cut < row.height);
     cuts.sort_by(f32::total_cmp);
     cuts.dedup();
@@ -161,6 +164,7 @@ fn measure(
         cells: ctx.cells.clone(),
         vertical: ctx.vertical,
         margins: ctx.margins,
+        gone: false,
         upright: ctx.upright,
         kern_marks: ctx.kern_marks,
         held: ctx.held,
@@ -179,6 +183,9 @@ fn measure(
         match &**next {
             Block::Para(paragraph) => {
                 let label = peek.next_label(paragraph);
+                if peek.hides(paragraph, doc.body.get(index + 1).map(AsRef::as_ref), None) {
+                    continue;
+                }
                 let layout = peek.para_labelled(paragraph, peek.line_width(paragraph, width), None, &[], label);
                 if layout.rp.page_break_before {
                     break;

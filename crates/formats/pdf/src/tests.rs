@@ -706,6 +706,7 @@ fn inline_chart_is_a_figure_with_its_text_inside_it() {
         align: TextAlign::Center,
         font: None,
         prompt: false,
+        runs: Vec::new(),
     }];
     let graphic = Graphic { kind: GraphicKind::Chart, items, ..Default::default() };
     let obj = InlineObject::Graphic { w: 216.0, h: 144.0, alt: "Sales by quarter".into(), float: Default::default(), graphic: Arc::new(graphic) };
@@ -940,4 +941,39 @@ fn a_gradient_fill_is_a_shading() {
     assert!(!shaded(None), "a solid fill has no shading");
     assert!(shaded(Some(Gradient::linear(stops.clone(), 90.0))));
     assert!(shaded(Some(Gradient::along(stops, GradientPath::Circle))));
+}
+
+/// A link in a text box turned on its side covers its words where they show: a tall area, over the box.
+#[test]
+fn a_link_in_a_turned_text_box_covers_its_words() {
+    use kition_doc_doc::PartKind;
+    use kition_doc_doc::drawing::DrawingKind;
+    use kition_doc_doc::para::Anchor;
+    let area = |turn: f32| {
+        let mut d = Document::from_text("");
+        let linked = Paragraph::with_text("A linked line", CharProps { link: Some("https://example.com/".into()), ..Default::default() });
+        let words = d.add_part(PartKind::TextBox, vec![para_block(linked)]);
+        let mut shape = InlineObject::new_shape(DrawingKind::TextBox, Geom::preset("rect"), 200.0, 40.0);
+        if let InlineObject::Shape { story, float, .. } = &mut shape {
+            *story = Some(words);
+            (float.wrap, float.h_rel, float.v_rel) = (kition_doc_doc::para::Wrap::InFrontOfText, Anchor::Page, Anchor::Page);
+            (float.x, float.y, float.rot) = (100.0, 200.0, turn);
+        }
+        let at = kition_doc_doc::Pos { story: kition_doc_doc::StoryRef::Body, path: kition_doc_doc::Path::top(0), off: 0 };
+        d.insert_object(&at, shape, &Default::default()).unwrap();
+        let pdf = export(&d, &PdfOptions { compress: false, ..Default::default() }).unwrap();
+        let raw = String::from_utf8_lossy(&pdf).replace("/Subtype/Link", "/Subtype /Link");
+        let link = raw.split("/Subtype /Link").nth(1).expect("a link");
+        let rect = link.split("/Rect").nth(1).and_then(|r| r.split(['[', ']']).nth(1)).expect("its area");
+        let v: Vec<f32> = rect.split_whitespace().map(|n| n.parse().unwrap()).collect();
+        // From the top of the page, as the box's place is given.
+        [v[0], 792.0 - v[3], v[2], 792.0 - v[1]]
+    };
+    let level = area(0.0);
+    assert!(level[2] - level[0] > 50.0 && level[3] - level[1] < 25.0, "{level:?}");
+    assert!(level[0] > 100.0 && level[1] > 200.0 && level[2] < 300.0 && level[3] < 240.0, "{level:?}");
+    // The box of 200 by 40 pt at (100, 200) stands from (180, 120) to (220, 320) once turned.
+    let side = area(90.0);
+    assert!(side[2] - side[0] < 25.0 && side[3] - side[1] > 50.0, "{side:?}");
+    assert!(side[0] > 180.0 && side[1] > 120.0 && side[2] < 220.0 && side[3] < 320.0, "{side:?}");
 }

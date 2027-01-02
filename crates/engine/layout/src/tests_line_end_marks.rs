@@ -81,7 +81,7 @@ fn no_mark_hangs_in_a_table_cell_or_a_text_box() {
     let mut shape = InlineObject::new_shape(kition_doc_doc::drawing::DrawingKind::TextBox, kition_doc_doc::drawing::rect(), width, 80.0);
     if let InlineObject::Shape { story: own, text, .. } = &mut shape {
         *own = Some(story);
-        *text = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: true, resize: false, direction: None });
+        *text = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: true, resize: false, direction: None, upright: false });
     }
     let mut anchor = Paragraph::with_text("", Default::default());
     anchor.insert_object(0, shape, &Default::default()).unwrap();

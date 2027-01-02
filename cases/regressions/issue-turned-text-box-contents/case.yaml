@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-turned-text-box-contents
+feature: doc.drawing.objects
+intent: >-
+  Text, cells and pictures in a turned text box are found where they show, a link in it is there
+  in a PDF, and a turned box in a row that goes on over a page goes on whole.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: what_is_in_a_turned_text_box_is_found_where_it_shows }
+  - cargo-test: { package: kition-doc-engine, filter: a_turned_text_box_goes_on_whole_with_the_row_it_is_in }
+  - cargo-test: { package: kition-doc-engine, filter: a_turned_box_in_a_text_box_keeps_its_text_turned }
+  - cargo-test: { package: kition-doc-pdf, filter: a_link_in_a_turned_text_box_covers_its_words }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

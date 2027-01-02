@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-border-of-several-lines
+feature: doc.layout.table-position
+intent: >-
+  A border of several lines, thin and thick, raised or sunk, shows each of them, takes the room of
+  all and closes its corners, around a cell as around a paragraph.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_border_of_several_lines_shows_each_and_takes_the_room_of_all }
+  - cargo-test: { package: kition-doc-engine, filter: a_paragraphs_border_of_several_lines_is_outside_its_space_with_closed_corners }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

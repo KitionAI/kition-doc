@@ -606,10 +606,9 @@ impl SectionProps {
     pub fn column_boxes(&self) -> Vec<(f32, f32)> {
         let tw = self.text_width();
         let n = self.columns.count.clamp(1, 45) as usize;
-        if !self.columns.widths.is_empty() && self.columns.widths.len() == n {
+        let boxes: Vec<(f32, f32)> = if !self.columns.widths.is_empty() && self.columns.widths.len() == n {
             let mut x = 0.0;
-            return self
-                .columns
+            self.columns
                 .widths
                 .iter()
                 .map(|(w, sp)| {
@@ -617,11 +616,14 @@ impl SectionProps {
                     x += w + sp;
                     b
                 })
-                .collect();
-        }
-        let space = self.columns.space.max(0.0);
-        let w = ((tw - space * (n as f32 - 1.0)) / n as f32).max(18.0);
-        (0..n).map(|i| (i as f32 * (w + space), w)).collect()
+                .collect()
+        } else {
+            let space = self.columns.space.max(0.0);
+            let w = ((tw - space * (n as f32 - 1.0)) / n as f32).max(18.0);
+            (0..n).map(|i| (i as f32 * (w + space), w)).collect()
+        };
+        // The first column of a section from right to left is its rightmost.
+        if self.rtl && n > 1 { boxes.into_iter().map(|(x, w)| (tw - x - w, w)).collect() } else { boxes }
     }
 }
 

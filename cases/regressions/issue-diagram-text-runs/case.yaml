@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-diagram-text-runs
+feature: doc.drawing.smart-graphic
+intent: >-
+  The parts of a smart graphic's line that are bold, italic, underlined, struck through, raised or
+  lowered are drawn so, and its text without spaces goes on on the next line.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/formats/docx/src/read/diagram.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, filter: a_diagrams_text_keeps_the_marks_of_its_runs }
+  - cargo-test: { package: kition-doc-docx, filter: a_diagrams_text_without_spaces_goes_on_on_the_next_line }
+  - cargo-test: { package: kition-doc-layout, filter: a_graphics_line_is_drawn_run_by_run_where_its_parts_are_marked }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

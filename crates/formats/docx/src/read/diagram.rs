@@ -109,7 +109,7 @@ fn item<'a>(drawn: ShapeItem<'a, El>, looks: &mut Looks<'a>) -> GraphicItem {
                 .collect();
             GraphicItem::Path { segs, fill, stroke, effects }
         }
-        Item::Text { rect, text, size, color, bold, align, font, prompt } => GraphicItem::Text {
+        Item::Text { rect, text, size, color, bold, align, font, prompt, runs } => GraphicItem::Text {
             rect,
             text,
             size,
@@ -122,6 +122,7 @@ fn item<'a>(drawn: ShapeItem<'a, El>, looks: &mut Looks<'a>) -> GraphicItem {
             },
             font,
             prompt,
+            runs,
         },
         Item::Image { rect, media } => GraphicItem::Image { rect, media },
     }
@@ -192,6 +193,30 @@ mod tests {
             "{out:?}"
         );
         assert!(matches!(&out[1], GraphicItem::Text { text, size, .. } if text == "Foo" && *size == 20.0), "{out:?}");
+    }
+
+    #[test]
+    fn a_diagrams_text_keeps_the_marks_of_its_runs() {
+        let x = r#"<dsp:drawing xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dsp:spTree><dsp:sp><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/></a:xfrm></dsp:spPr><dsp:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="2000"/><a:t>m</a:t></a:r><a:r><a:rPr sz="2000" i="1" baseline="30000"/><a:t>2</a:t></a:r></a:p></dsp:txBody></dsp:sp></dsp:spTree></dsp:drawing>"#;
+        let root = crate::xml::parse(x.as_bytes()).unwrap();
+        let out = diagram_items(&root, None, None, &Palette::default(), &ThemeFormats::default(), 100.0, 50.0, &mut |_| None);
+        let GraphicItem::Text { text, runs, .. } = &out[1] else { panic!("text second: {out:?}") };
+        assert_eq!(text, "m2");
+        let marks: Vec<_> = runs.iter().map(|run| (run.text.as_str(), run.props.italic, run.props.baseline)).collect();
+        assert_eq!(marks, [("m", None, None), ("2", Some(true), Some(0.3))]);
+    }
+
+    #[test]
+    fn a_diagrams_text_without_spaces_goes_on_on_the_next_line() {
+        let text = "\u{6587}".repeat(12);
+        let x = format!(
+            r#"<dsp:drawing xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dsp:spTree><dsp:sp><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="635000"/></a:xfrm></dsp:spPr><dsp:txBody><a:bodyPr lIns="0" rIns="0"/><a:p><a:r><a:rPr sz="1000"/><a:t>{text}</a:t></a:r></a:p></dsp:txBody></dsp:sp></dsp:spTree></dsp:drawing>"#
+        );
+        let root = crate::xml::parse(x.as_bytes()).unwrap();
+        let out = diagram_items(&root, None, None, &Palette::default(), &ThemeFormats::default(), 50.0, 50.0, &mut |_| None);
+        let lines: Vec<usize> =
+            out.iter().filter_map(|i| if let GraphicItem::Text { text, .. } = i { Some(text.chars().count()) } else { None }).collect();
+        assert_eq!(lines, [5, 5, 2], "five letters of 10 pt fill 50 pt");
     }
 
     #[test]

@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-baseline-of-tight-lines
+feature: doc.layout.paragraph-spacing
+intent: >-
+  Lines spaced below one leave a fifth of what that takes from them below their baselines.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_spacing_below_one_line_leaves_a_fifth_of_what_it_takes_below_the_text }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

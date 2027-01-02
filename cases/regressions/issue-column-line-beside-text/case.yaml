@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-column-line-beside-text
+feature: doc.layout.page-setup
+intent: >-
+  The line between columns stands between two that hold text, and not beside a column the text
+  does not reach.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_line_stands_between_columns_up_to_the_last_that_holds_text }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

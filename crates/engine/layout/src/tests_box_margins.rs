@@ -16,7 +16,7 @@ fn place(stroke: kition_doc_doc::drawing::Line, resize: bool) -> (f32, f32, f32)
         *own = Some(story);
         *float = Float { wrap: Wrap::TopAndBottom, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, ..Default::default() };
         *border = stroke;
-        *text = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [4.0; 4], wrap: true, resize, direction: None });
+        *text = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [4.0; 4], wrap: true, resize, direction: None, upright: false });
     }
     let mut anchor = Paragraph::with_text("", Default::default());
     anchor.insert_object(0, shape, &Default::default()).unwrap();

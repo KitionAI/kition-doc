@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-floating-table-at-the-right
+feature: doc.layout.table-position
+intent: >-
+  The text of a floating table at the right side ends where the lines of the page do, its edge a
+  cell margin further right.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_floating_table_at_the_right_has_its_text_end_where_the_lines_do }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

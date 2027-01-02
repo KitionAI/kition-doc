@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-endnotes-over-pages
+feature: doc.references.notes-toc
+intent: >-
+  Endnotes take the lines that fit below the text and go on in the next column and page, with a
+  line above them in each.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_note_numbers.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: endnotes_go_on_from_page_to_page }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

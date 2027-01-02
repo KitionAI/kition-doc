@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-old-drawing-turned
+feature: doc.drawing.vml-shape-line
+intent: >-
+  An old drawing turned in the document keeps its text turned with it in a saved file, and one of
+  more paths or wider values than a drawing can show opens.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: an_old_drawing_turned_in_the_document_keeps_its_text_turned_with_it }
+  - cargo-test: { package: kition-doc-engine, filter: an_old_drawing_has_no_more_outlines_and_no_wider_values_than_a_drawing_can_show }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

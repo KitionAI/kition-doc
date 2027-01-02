@@ -11,7 +11,7 @@ features:
     status: partial
     paths: [crates/formats/docx/src/read/diagram.rs, crates/formats/docx/src/read/theme_formats.rs, crates/formats/docx/src/read/drawing_color.rs, crates/engine/doc/src/outline.rs, crates/engine/layout/src/display.rs]
     gap: The diagram layout is not run (the stored drawing is the picture), text turned other than level is drawn level, and the reader lives in Kition Doc rather than the drawing crate the kits share.
-    cases: [regressions/issue-smart-graphic-drawing, regressions/issue-smart-graphic-prompt-outline, regressions/issue-diagram-theme-formats, regressions/issue-diagram-part-shadow]
+    cases: [regressions/issue-smart-graphic-drawing, regressions/issue-smart-graphic-prompt-outline, regressions/issue-diagram-theme-formats, regressions/issue-diagram-part-shadow, regressions/issue-diagram-text-runs]
     since: "2026-11-17"
   - id: doc.drawing.vml-art-text
     title: VML art text (text watermarks) is drawn as its string stretched to its shape and written back as VML
@@ -46,8 +46,8 @@ features:
     priority: P0
     status: partial
     paths: [crates/engine/layout/src/para.rs, crates/engine/layout/src/kinsoku.rs]
-    gap: Other punctuation inside Latin words follows the Unicode line breaking rules; breaks at hyphens before digits and between two hyphens or plus signs are not reference-checked. The automatic space between East Asian and Latin text is a quarter of an em on both sides, where the reference varies it with the font, and a justified line with East Asian text does not narrow its spaces to take one more word.
-    cases: [doc.layout.line-break-opportunities/mixed-lines-page, regressions/issue-no-break-in-word-punctuation, regressions/issue-line-start-after-space, regressions/issue-quote-line-breaks, regressions/issue-half-width-mark-breaks, regressions/issue-tab-goes-with-its-word, regressions/issue-word-dash-breaks, regressions/issue-currency-sign-holds, regressions/issue-german-quote-line-breaks]
+    gap: Other punctuation inside Latin words follows the Unicode line breaking rules; breaks at hyphens before digits and between two hyphens or plus signs are not reference-checked. A justified line with East Asian text narrows its spaces to take one more word only where the file balances single-byte and double-byte widths and compresses punctuation.
+    cases: [doc.layout.line-break-opportunities/mixed-lines-page, regressions/issue-no-break-in-word-punctuation, regressions/issue-line-start-after-space, regressions/issue-quote-line-breaks, regressions/issue-half-width-mark-breaks, regressions/issue-tab-goes-with-its-word, regressions/issue-word-dash-breaks, regressions/issue-currency-sign-holds, regressions/issue-german-quote-line-breaks, regressions/issue-soft-hyphen-in-text, regressions/issue-slash-before-at-sign, regressions/issue-links-in-a-line, regressions/issue-tab-in-a-centred-line]
     since: "2026-11-17"
   - id: doc.layout.drop-cap
     title: Drop caps keep the size and distance from the text the document gives them and span lines of the text after them
@@ -56,7 +56,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/para.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/props.rs, crates/engine/doc/src/props.rs]
     gap: The editor's Drop Cap drops into the text only; one in the margin comes from a .docx.
-    cases: [regressions/issue-drop-cap-size-space, regressions/issue-drop-cap-place]
+    cases: [regressions/issue-drop-cap-size-space, regressions/issue-drop-cap-place, regressions/issue-drop-cap-height, regressions/issue-drop-cap-over-pages, regressions/issue-drop-cap-margin-indent, regressions/issue-drop-cap-comes-back]
     since: "2026-11-17"
   - id: doc.layout.text-outline
     title: Text effects (w14) are drawn, an outline, a solid, gradient or empty fill, a shadow, a glow and a reflection; letters with an outline or a blurred effect are ink, the others stay text
@@ -65,7 +65,7 @@ features:
     status: partial
     paths: [crates/engine/doc/src/text_look.rs, crates/formats/docx/src/read/props.rs, crates/engine/doc/src/props.rs, crates/engine/layout/src/letters.rs, crates/engine/layout/src/display.rs]
     gap: 3-D effects, dashed outlines and an outline with a gradient (drawn in its first colour) are not drawn. Art text bent to a shape has no shadow, glow or reflection, and vertical text with upright letters neither these nor a gradient. The blur of a reflection is not drawn. No command sets the effects.
-    cases: [regressions/issue-text-outline-read, regressions/issue-text-outline-draw, regressions/issue-text-outline-warp, regressions/issue-text-blur-read, regressions/issue-text-blur-draw, regressions/issue-text-gradient-and-no-fill, regressions/issue-text-shadow-glow-reflection, regressions/issue-text-outline-in-kdoc, regressions/issue-text-shadow-without-a-size, regressions/issue-text-shadow-blur-spreads, regressions/issue-text-effect-room]
+    cases: [regressions/issue-text-outline-read, regressions/issue-text-outline-draw, regressions/issue-text-outline-warp, regressions/issue-text-blur-read, regressions/issue-text-blur-draw, regressions/issue-text-gradient-and-no-fill, regressions/issue-text-shadow-glow-reflection, regressions/issue-text-outline-in-kdoc, regressions/issue-text-shadow-without-a-size, regressions/issue-text-shadow-blur-spreads, regressions/issue-text-effect-room, regressions/issue-reflection-room]
     since: "2026-11-17"
   - id: doc.drawing.picture-adjust
     title: Pictures are drawn with their colour adjustments (brightness, contrast, washout, grey scale, black and white, opacity)
@@ -102,7 +102,7 @@ features:
     status: partial
     paths: [crates/formats/docx/src/read/story.rs]
     gap: Dash styles, line joins and VML's default fill for shapes that name none are not read, and a shape with neither a stroked attribute nor a v:stroke element draws no line.
-    cases: [regressions/issue-vml-stroke]
+    cases: [regressions/issue-vml-stroke, regressions/issue-old-drawing-text-frame, regressions/issue-old-drawing-turned]
     since: "2026-11-17"
   - id: doc.layout.table-cell-spacing
     title: Spacing between table cells sets every cell apart as a box of its own inside the table's border
@@ -111,7 +111,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/table.rs, crates/engine/doc/src/props.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/write/props.rs]
     gap: Row-level spacing (w:trPr/w:tblCellSpacing) is ignored, and where a table goes on on another page its border is open there.
-    cases: [regressions/issue-table-cell-spacing, regressions/issue-table-cell-spacing-across]
+    cases: [regressions/issue-table-cell-spacing, regressions/issue-table-cell-spacing-across, regressions/issue-cell-spacing-of-nought]
     since: "2026-11-17"
   - id: doc.layout.turned-sections
     title: Sections whose text runs top to bottom or bottom to top lay their body out turned, East Asian letters upright
@@ -128,8 +128,8 @@ features:
     priority: P1
     status: partial
     paths: [crates/engine/layout/src/table.rs]
-    gap: A first cell without a left margin should start its text half a border further in, which isn't done; a floating table centred, at the right side or at the left of the page is not reference-checked. A table that names no cell margins anywhere and the row heights beside a border of several lines inside a table are not reference-checked.
-    cases: [doc.layout.table-position/tables-page, regressions/issue-table-edge, regressions/issue-autofit-room, regressions/issue-autofit-shared-room, regressions/issue-table-double-border, regressions/issue-table-room, regressions/issue-row-skipped-columns, regressions/issue-two-line-border, regressions/issue-low-exact-row, regressions/issue-left-out-cell-margins, regressions/issue-line-ends, regressions/issue-flat-rule-ends, regressions/issue-row-top-margin, regressions/issue-two-line-border-room, regressions/issue-exact-last-row-border, regressions/issue-floating-table-offset, regressions/issue-kept-table-rows, regressions/issue-set-row-height-break, regressions/issue-table-column-widths, regressions/issue-row-below-thicker-border, regressions/issue-cell-holds-floats, regressions/issue-breaks-in-cells-and-boxes, regressions/issue-title-over-columns, regressions/issue-table-over-its-room, regressions/issue-title-keeps-columns, regressions/issue-amount-stays-with-its-sign, regressions/issue-narrowed-column-margins]
+    gap: A first cell without a left margin should start its text half a border further in, which isn't done; a floating table set to a side of the page is not reference-checked. A table that names no cell margins anywhere and the row heights beside a border of several lines inside a table are not reference-checked.
+    cases: [doc.layout.table-position/tables-page, regressions/issue-table-edge, regressions/issue-autofit-room, regressions/issue-autofit-shared-room, regressions/issue-table-double-border, regressions/issue-table-room, regressions/issue-row-skipped-columns, regressions/issue-two-line-border, regressions/issue-low-exact-row, regressions/issue-left-out-cell-margins, regressions/issue-line-ends, regressions/issue-flat-rule-ends, regressions/issue-row-top-margin, regressions/issue-two-line-border-room, regressions/issue-exact-last-row-border, regressions/issue-floating-table-offset, regressions/issue-kept-table-rows, regressions/issue-set-row-height-break, regressions/issue-table-column-widths, regressions/issue-row-below-thicker-border, regressions/issue-cell-holds-floats, regressions/issue-breaks-in-cells-and-boxes, regressions/issue-title-over-columns, regressions/issue-table-over-its-room, regressions/issue-title-keeps-columns, regressions/issue-amount-stays-with-its-sign, regressions/issue-narrowed-column-margins, regressions/issue-stored-columns-under-a-title, regressions/issue-border-of-several-lines, regressions/issue-floating-table-in-cell, regressions/issue-columns-under-cells-over-several, regressions/issue-chinese-text-down-a-cell, regressions/issue-table-in-a-cell, regressions/issue-columns-without-a-width, regressions/issue-table-that-ends-a-cell, regressions/issue-floating-table-at-the-right]
     since: "2026-11-17"
   - id: doc.layout.table-row-split
     title: A table row split across pages keeps the first line of every cell on the first page, or moves on whole
@@ -138,7 +138,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/table.rs]
     gap: Cells are told apart by their text's left edge, and rows holding only pictures or nested tables split as before.
-    cases: [regressions/issue-table-row-split]
+    cases: [regressions/issue-table-row-split, regressions/issue-row-rest-margins, regressions/issue-merged-cell-over-pages, regressions/issue-aligned-cell-over-pages, regressions/issue-merged-cell-rows-parted, regressions/issue-objects-in-a-parted-row, regressions/issue-row-taller-than-a-page, regressions/issue-text-down-a-merged-cell, regressions/issue-merged-cells-of-a-floating-table]
     since: "2026-11-17"
   - id: doc.layout.float-position
     title: Floating objects mirror inside and outside placement on even pages, read alternate-content positions, wrap tightly along an object's wrap polygon, text boxes that fit their text are placed at its size, and text boxes that don't wrap keep long lines whole
@@ -147,7 +147,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/lib.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/mirrored_alignment.rs]
     gap: Word 2010 percentage positions (read from their absolute fallback, not computed), and wrap polygons of turned objects (their turned bounds are used) remain incomplete; polygons keep at most 32 points.
-    cases: [regressions/issue-mirrored-float-alignment, regressions/issue-wrap-polygon, regressions/issue-fit-text-box, regressions/issue-fit-text-box-indent, regressions/issue-fit-text-box-save, regressions/issue-grid-wrap-text-band, regressions/issue-no-wrap-text-box, regressions/issue-no-wrap-text-box-save, regressions/issue-text-box-fit-height, regressions/issue-text-box-fit-height-save, regressions/issue-float-page-foot, regressions/issue-float-anchor-line-height, regressions/issue-text-box-overflow-clip, regressions/issue-9, regressions/issue-unwrapped-float-past-page, regressions/issue-float-paragraph-origin, regressions/issue-keep-next-float, regressions/issue-float-reach-up, regressions/issue-floating-table-runs-on, regressions/issue-reach-back-new-page, regressions/issue-tight-wrap-outline, regressions/issue-wrap-distances, regressions/issue-relative-width, regressions/issue-keep-apart, regressions/issue-apart-stays-on-its-page, regressions/issue-word-beside-float, regressions/issue-text-box-direction, regressions/issue-upright-page-number, regressions/issue-wrap-outline-memory, regressions/issue-float-paragraph-spaces, regressions/issue-line-pushed-to-the-foot, regressions/issue-placed-object-stays, regressions/issue-object-and-paragraph-on-next-page, regressions/issue-floats-one-after-another, regressions/issue-float-group-place, regressions/issue-turned-float-alignment, regressions/issue-object-larger-than-its-page, regressions/issue-body-around-header-objects, regressions/issue-header-taken-over, regressions/issue-horizontal-paragraph-offset, regressions/issue-float-beside-float, regressions/issue-indent-beside-float, regressions/issue-kept-paragraph-beside-object, regressions/issue-outline-run-through, regressions/issue-text-box-border-margins]
+    cases: [regressions/issue-mirrored-float-alignment, regressions/issue-wrap-polygon, regressions/issue-fit-text-box, regressions/issue-fit-text-box-indent, regressions/issue-fit-text-box-save, regressions/issue-grid-wrap-text-band, regressions/issue-no-wrap-text-box, regressions/issue-no-wrap-text-box-save, regressions/issue-text-box-fit-height, regressions/issue-text-box-fit-height-save, regressions/issue-float-page-foot, regressions/issue-float-anchor-line-height, regressions/issue-text-box-overflow-clip, regressions/issue-9, regressions/issue-unwrapped-float-past-page, regressions/issue-float-paragraph-origin, regressions/issue-keep-next-float, regressions/issue-float-reach-up, regressions/issue-floating-table-runs-on, regressions/issue-reach-back-new-page, regressions/issue-tight-wrap-outline, regressions/issue-wrap-distances, regressions/issue-relative-width, regressions/issue-keep-apart, regressions/issue-apart-stays-on-its-page, regressions/issue-word-beside-float, regressions/issue-text-box-direction, regressions/issue-upright-page-number, regressions/issue-wrap-outline-memory, regressions/issue-float-paragraph-spaces, regressions/issue-line-pushed-to-the-foot, regressions/issue-placed-object-stays, regressions/issue-object-and-paragraph-on-next-page, regressions/issue-floats-one-after-another, regressions/issue-float-group-place, regressions/issue-turned-float-alignment, regressions/issue-object-larger-than-its-page, regressions/issue-body-around-header-objects, regressions/issue-header-taken-over, regressions/issue-horizontal-paragraph-offset, regressions/issue-float-beside-float, regressions/issue-indent-beside-float, regressions/issue-kept-paragraph-beside-object, regressions/issue-outline-run-through, regressions/issue-text-box-border-margins, regressions/issue-word-behind-float, regressions/issue-text-box-last-line]
     since: "2026-11-17"
   - id: doc.layout.line-numbers
     title: Line numbers in text formatting, as selectable text, skipping section-break marks
@@ -157,7 +157,7 @@ features:
     commands: [page.lineNumbers]
     paths: [crates/engine/layout/src/lib.rs, crates/engine/engine/tests/line_numbers.rs]
     gap: Numbering of empty paragraphs other than section-break marks and table rows is not reference-checked.
-    cases: [regressions/issue-line-number-format, regressions/issue-left-out-settings]
+    cases: [regressions/issue-line-number-format, regressions/issue-left-out-settings, regressions/issue-line-numbers-per-column, regressions/issue-hidden-paragraph-line-numbers]
     since: "2026-11-17"
   - id: doc.layout.column-balance
     title: Columns before a continuous section break are balanced
@@ -299,9 +299,9 @@ features:
     dimension: [fidelity]
     priority: P0
     status: partial
-    paths: [crates/engine/layout/src/compression.rs, crates/engine/layout/src/para.rs, crates/engine/layout/src/tests_compression.rs, crates/engine/layout/src/tests_line_end_marks.rs]
+    paths: [crates/engine/layout/src/compression.rs, crates/engine/layout/src/para.rs, crates/engine/layout/src/tests_compression.rs, crates/engine/layout/src/tests_line_end_marks.rs, crates/engine/layout/src/tests_narrow_spaces.rs]
     gap: Japanese kana compression and historical compatibility flags still need reference validation.
-    cases: [doc.layout.punctuation-compression/marks-page, regressions/issue-punctuation-compression, regressions/issue-punctuation-squeeze, regressions/issue-punctuation-hang, regressions/issue-punctuation-hang-language, regressions/issue-autospace-compression, regressions/issue-line-start-marks, regressions/issue-neighbouring-marks, regressions/issue-hanging-mark-line, regressions/issue-closing-marks-hang, regressions/issue-marks-hang-in-body-text, regressions/issue-no-hanging-in-frames, regressions/issue-compressed-brackets, regressions/issue-kept-mark-compression, regressions/issue-compress-then-hang, regressions/issue-second-hanging-mark, regressions/issue-marks-give-way-for-words, regressions/issue-word-after-a-space-squeeze]
+    cases: [doc.layout.punctuation-compression/marks-page, regressions/issue-punctuation-compression, regressions/issue-punctuation-squeeze, regressions/issue-punctuation-hang, regressions/issue-punctuation-hang-language, regressions/issue-autospace-compression, regressions/issue-line-start-marks, regressions/issue-neighbouring-marks, regressions/issue-hanging-mark-line, regressions/issue-closing-marks-hang, regressions/issue-marks-hang-in-body-text, regressions/issue-no-hanging-in-frames, regressions/issue-compressed-brackets, regressions/issue-kept-mark-compression, regressions/issue-compress-then-hang, regressions/issue-second-hanging-mark, regressions/issue-marks-give-way-for-words, regressions/issue-word-after-a-space-squeeze, regressions/issue-spaces-give-way-for-a-word]
     since: "2026-11-17"
   - id: doc.editor.viewer
     title: "Read and select document text in a read-only viewer"
@@ -569,7 +569,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/auto_spacing.rs, crates/engine/layout/src/para.rs]
     gap: Field boundaries, character grids and historical spacing compatibility flags still need reference validation.
-    cases: [regressions/issue-east-asian-auto-spacing, regressions/issue-east-asian-numeric-symbols, regressions/issue-circled-number-spacing, regressions/issue-opening-spaces, regressions/issue-balanced-space-width, regressions/issue-space-runs, regressions/issue-space-shrink]
+    cases: [regressions/issue-east-asian-auto-spacing, regressions/issue-east-asian-numeric-symbols, regressions/issue-circled-number-spacing, regressions/issue-opening-spaces, regressions/issue-balanced-space-width, regressions/issue-space-runs, regressions/issue-space-shrink, regressions/issue-space-beside-picture, regressions/issue-space-that-ends-a-number, regressions/issue-space-beside-chinese-by-font]
     since: "2026-11-17"
   - id: doc.layout.paragraph-spacing
     title: Adjacent paragraph spacing overlaps in body text and nested stories
@@ -578,7 +578,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/lib.rs, crates/engine/layout/src/spacing_units.rs, crates/engine/layout/src/lookahead.rs, crates/engine/doc/src/props.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/write/props.rs]
     gap: Legacy automatic-spacing interactions, complex list boundaries and remaining baseline differences from the reference pages still require reference validation.
-    cases: [regressions/issue-paragraph-spacing-collapse, regressions/issue-keep-next-spacing, regressions/issue-keep-next-chain, regressions/issue-paragraph-line-units, regressions/issue-line-unit-float-anchor, regressions/issue-keep-next-table, regressions/issue-keep-next-list-label, regressions/issue-column-start-spacing, regressions/issue-automatic-paragraph-spacing, regressions/issue-multiple-line-baseline, regressions/issue-section-start-spacing, regressions/issue-empty-section-mark, regressions/issue-mid-page-section-top, regressions/issue-page-top-spacing, regressions/issue-text-extent-fit, regressions/issue-paragraph-border-room, regressions/issue-line-unit-twelve-points, regressions/issue-composite-border-room, regressions/issue-border-band-fit, regressions/issue-picture-line-height, regressions/issue-keep-chain-start, regressions/issue-three-lines-widow-control, regressions/issue-paragraph-shading-reach, regressions/issue-inline-object-size, regressions/issue-character-alignment, regressions/issue-turned-inline-room, regressions/issue-wavy-borders]
+    cases: [regressions/issue-paragraph-spacing-collapse, regressions/issue-keep-next-spacing, regressions/issue-keep-next-chain, regressions/issue-paragraph-line-units, regressions/issue-line-unit-float-anchor, regressions/issue-keep-next-table, regressions/issue-keep-next-list-label, regressions/issue-column-start-spacing, regressions/issue-automatic-paragraph-spacing, regressions/issue-multiple-line-baseline, regressions/issue-section-start-spacing, regressions/issue-empty-section-mark, regressions/issue-mid-page-section-top, regressions/issue-page-top-spacing, regressions/issue-text-extent-fit, regressions/issue-paragraph-border-room, regressions/issue-line-unit-twelve-points, regressions/issue-composite-border-room, regressions/issue-border-band-fit, regressions/issue-picture-line-height, regressions/issue-keep-chain-start, regressions/issue-three-lines-widow-control, regressions/issue-paragraph-shading-reach, regressions/issue-inline-object-size, regressions/issue-character-alignment, regressions/issue-turned-inline-room, regressions/issue-wavy-borders, regressions/issue-hidden-paragraph, regressions/issue-baseline-of-tight-lines]
     since: "2026-11-17"
   - id: doc.layout.emphasis-marks
     title: East Asian emphasis marks (a dot, a comma or a circle by each character), in text and equations
@@ -618,6 +618,7 @@ features:
       - regressions/issue-text-before-its-fonts
       - regressions/issue-headless-package-fonts
       - regressions/issue-radical-glyphs
+      - regressions/issue-greek-in-a-chinese-font
     since: "2026-11-17"
   - id: doc.platform.file-parameters
     title: File parameters declare their actual read, write or create access
@@ -918,7 +919,7 @@ features:
     paths: [crates/engine/engine/src/cmd/format.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/tests_bidi.rs]
     target: "Word"
     gap: Save and reopen as .docx is proven by command for bold, italic, underline, strikethrough, size, font, highlight, superscript and colour; the feature's other commands are covered by engine tests only.
-    cases: [doc.format.character/save-reopen, regressions/issue-5, regressions/issue-theme-font-alone, regressions/issue-emptied-paragraph-font, regressions/issue-bookmark-plain-text, regressions/issue-replaced-text-format, regressions/issue-underline-styles]
+    cases: [doc.format.character/save-reopen, regressions/issue-5, regressions/issue-theme-font-alone, regressions/issue-emptied-paragraph-font, regressions/issue-bookmark-plain-text, regressions/issue-replaced-text-format, regressions/issue-underline-styles, regressions/issue-script-size-and-place]
     since: "2026-11-17"
   - id: doc.format.paragraph
     title: "Paragraph alignment, direction, indents, spacing, shading, borders, sort, pagination, tabs and outline level"
@@ -1026,7 +1027,7 @@ features:
     paths: [crates/engine/engine/src/cmd/page.rs, web/src/ribbon/LayoutTab.tsx, crates/engine/engine/src/cmd/tools.rs, crates/engine/layout/src/lookahead.rs, crates/engine/engine/tests/page_setup_commands.rs]
     target: "Word"
     gap: Save and reopen as .docx is proven by command for page size, orientation, margins and columns; the feature's other commands are covered by engine tests only. page.hyphenation sets the document's automatic hyphenation, which is saved but doesn't break words.
-    cases: [doc.layout.page-setup/save-reopen, regressions/issue-empty-section-margins, regressions/issue-no-automatic-hyphenation, regressions/issue-8, regressions/issue-landscape-turns-the-page]
+    cases: [doc.layout.page-setup/save-reopen, regressions/issue-empty-section-margins, regressions/issue-no-automatic-hyphenation, regressions/issue-8, regressions/issue-landscape-turns-the-page, regressions/issue-columns-from-the-right, regressions/issue-column-line-beside-text, regressions/issue-balanced-section-end]
     since: "2026-11-17"
   - id: doc.platform.common
     title: "Doc conforms to KitCommon 1.0: the common commands (file.export with pages, file.print, file.properties, file.render, edit.find and edit.replace, comment.* and view.comments, view.zoom*), the SDK's export dialog, File menu, find bar, comments panel, properties and zoom, and a context menu that starts with Cut, Copy, Paste"
@@ -1129,7 +1130,7 @@ features:
     paths: [crates/engine/engine/src/cmd/references.rs, crates/engine/engine/src/cmd/citations.rs, bindings/wasm/src/check.rs, crates/engine/engine/src/cmd/speech.rs, crates/engine/engine/src/cmd/table_formula.rs, crates/engine/engine/src/print.rs, crates/engine/layout/src/lib.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote, regressions/issue-localized-toc, doc.references.notes-toc/save-reopen, regressions/issue-note-keeps-selection, regressions/issue-ref-over-paragraphs, regressions/issue-ref-over-paragraphs-code, regressions/issue-ref-into-a-table, regressions/issue-ref-nested-result, regressions/issue-page-note-ref-paragraphs, regressions/issue-field-across-cells, regressions/issue-local-field-edits, regressions/issue-long-reference-code, regressions/issue-footnotes-on-their-page, regressions/issue-note-numbering, regressions/issue-break-alone-after-footnotes]
+    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote, regressions/issue-localized-toc, doc.references.notes-toc/save-reopen, regressions/issue-note-keeps-selection, regressions/issue-ref-over-paragraphs, regressions/issue-ref-over-paragraphs-code, regressions/issue-ref-into-a-table, regressions/issue-ref-nested-result, regressions/issue-page-note-ref-paragraphs, regressions/issue-field-across-cells, regressions/issue-local-field-edits, regressions/issue-long-reference-code, regressions/issue-footnotes-on-their-page, regressions/issue-note-numbering, regressions/issue-break-alone-after-footnotes, regressions/issue-footnotes-per-column, regressions/issue-endnotes-over-pages, regressions/issue-note-in-a-column-of-another-width]
     since: "2026-11-17"
   - id: doc.references.citations-index
     title: "Citations, bibliography, tables of figures and authorities, and index"
@@ -1184,7 +1185,7 @@ features:
     paths: [crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/cmd/ink.rs, bindings/wasm/src/files.rs, crates/formats/docx/src/read/chart.rs, crates/formats/docx/src/read/chart_paint.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. In a .docx a pen's pressure is not kept.
-    cases: [regressions/issue-2, regressions/issue-written-run-fonts, regressions/issue-text-box-paragraph-spacing, regressions/issue-text-box-list-line-ends, regressions/issue-text-box-lists-and-arrows, doc.drawing.objects/save-reopen, regressions/issue-picture-drawn-at-a-place, regressions/issue-erase-ink-at-a-point, regressions/issue-effects-room, regressions/issue-shape-with-text-kind, regressions/issue-chart-fills-and-outlines, regressions/issue-chart-own-theme, regressions/issue-chart-trend-kinds, regressions/issue-chart-empty-title, regressions/issue-newer-chart-kept, regressions/issue-grouped-picture-id, regressions/issue-group-reserves-ids, regressions/issue-describe-large-group, regressions/issue-ungroup-unnumbered-shapes, regressions/issue-scatter-trendline-sides, regressions/issue-table-is-not-drawn, regressions/issue-insert-names-what-it-does-not-take, regressions/issue-drawing-page-named, regressions/issue-ink-page-named, regressions/issue-object-to-another-page, regressions/issue-ink-page-none-or-two, regressions/issue-object-has-room-on-its-page, regressions/issue-chart-wrap, regressions/issue-picture-rests-on-its-page, regressions/issue-line-direction, regressions/issue-line-arrowheads, regressions/issue-shape-faces-shaded]
+    cases: [regressions/issue-2, regressions/issue-written-run-fonts, regressions/issue-text-box-paragraph-spacing, regressions/issue-text-box-list-line-ends, regressions/issue-text-box-lists-and-arrows, doc.drawing.objects/save-reopen, regressions/issue-picture-drawn-at-a-place, regressions/issue-erase-ink-at-a-point, regressions/issue-effects-room, regressions/issue-shape-with-text-kind, regressions/issue-chart-fills-and-outlines, regressions/issue-chart-own-theme, regressions/issue-chart-trend-kinds, regressions/issue-chart-empty-title, regressions/issue-newer-chart-kept, regressions/issue-grouped-picture-id, regressions/issue-group-reserves-ids, regressions/issue-describe-large-group, regressions/issue-ungroup-unnumbered-shapes, regressions/issue-scatter-trendline-sides, regressions/issue-table-is-not-drawn, regressions/issue-insert-names-what-it-does-not-take, regressions/issue-drawing-page-named, regressions/issue-ink-page-named, regressions/issue-object-to-another-page, regressions/issue-ink-page-none-or-two, regressions/issue-object-has-room-on-its-page, regressions/issue-chart-wrap, regressions/issue-picture-rests-on-its-page, regressions/issue-line-direction, regressions/issue-line-arrowheads, regressions/issue-shape-faces-shaded, regressions/issue-shape-text-area, regressions/issue-inline-text-box-fits-text, regressions/issue-turned-text-box, regressions/issue-turned-text-box-contents, regressions/issue-text-box-fits-text-in-any-outline, regressions/issue-level-text-and-border-names]
     since: "2026-11-17"
   - id: doc.draw.ink-tools
     title: "Draw tab pens, highlighter and eraser"

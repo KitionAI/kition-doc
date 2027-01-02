@@ -270,7 +270,7 @@ impl DocDocument {
                 if let Some((story, path)) = owners.blocks.get(raw) {
                     if session.doc.table(*story, path).is_some() {
                         return layout
-                            .table_cells(*story, path, 0..=layout.pages.len())
+                            .cell_areas(*story, path, 0..=layout.pages.len())
                             .into_iter()
                             .map(|(page, _, _, r)| rect(page, r.x, r.y, r.w, r.h))
                             .collect();

@@ -354,7 +354,10 @@ pub(crate) fn effect_room(look: &TextLook, size: f32, ascent: f32, descent: f32)
     }
     if let Some(reflection) = &effects.reflection {
         let area = kurbo::Rect::new(0.0, top, 0.0, 0.0);
-        let end = (mirror(reflection, area) * Point::new(0.0, top * reflection.end_pos.clamp(0.0, 1.0))).y;
+        // One that ends before it has faded out shows its whole text: what is past its end stays as
+        // faint as the end is.
+        let shown = if reflection.end_alpha * 255.0 >= 1.0 { 1.0 } else { reflection.end_pos.clamp(0.0, 1.0) };
+        let end = (mirror(reflection, area) * Point::new(0.0, top * shown)).y;
         below = below.max(end + reflection.blur / 4.0);
     }
     let room = |far: f64| if far.is_finite() { far.clamp(0.0, 1584.0) as f32 } else { 0.0 };

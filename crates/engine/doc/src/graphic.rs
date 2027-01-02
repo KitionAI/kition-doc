@@ -2,6 +2,7 @@
 //! stored chart (`kition_office_core::stored::Chart`) and written through its part (the shared chart
 //! codec in `kition-office-core`); a diagram is shown only.
 
+use kition_office_core::stored::Run;
 use serde::{Deserialize, Serialize};
 
 use crate::drawing::{Effects, Fill, Geom, Line};
@@ -139,6 +140,11 @@ pub enum GraphicItem {
         /// document text, so it is never selected, searched or exported as text.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         prompt: bool,
+        /// The line run by run, when a part of it is italic, underlined, struck through, raised or
+        /// lowered, or bold otherwise than the line: the shared runs, each with these of its
+        /// properties. Empty: the line is all alike.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        runs: Vec<Run>,
     },
     /// A picture (`Document::media` key) stretched into `rect` (stored as its `frame`).
     Image {
@@ -244,8 +250,8 @@ pub enum VerticalAlign {
 /// right, bottom, points), whether its lines wrap and whether the box takes its text's size.
 ///
 /// Stored as the frame members of the shared text body (`office.TextBody`, `KitDrawing` 10.8:
-/// `verticalAlign`, `insets`, `wrap`, `autofit`); its story is the document's own paragraphs, so the
-/// stored body's `paragraphs` is empty. A member at its default (top, DrawingML's insets, wrapped,
+/// `verticalAlign`, `insets`, `wrap`, `autofit`, `textDirection`, `upright`); its story is the document's own
+/// paragraphs, so the stored body's `paragraphs` is empty. A member at its default (top, DrawingML's insets, wrapped,
 /// no autofit) is left out.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "kition_office_core::stored::TextBody", into = "kition_office_core::stored::TextBody")]
@@ -260,6 +266,8 @@ pub struct TextFrame {
     pub resize: bool,
     /// The way its lines run; `None`: left to right.
     pub direction: Option<kition_office_core::stored::TextDirection>,
+    /// The text stays level when the box is turned (`upright`); otherwise it turns with the box.
+    pub upright: bool,
 }
 
 impl TextFrame {
@@ -292,7 +300,7 @@ impl TextFrame {
 
 impl Default for TextFrame {
     fn default() -> Self {
-        Self { vertical_align: VerticalAlign::Top, insets: Self::DEFAULT_INSETS, wrap: true, resize: false, direction: None }
+        Self { vertical_align: VerticalAlign::Top, insets: Self::DEFAULT_INSETS, wrap: true, resize: false, direction: None, upright: false }
     }
 }
 
@@ -316,6 +324,7 @@ impl From<TextFrame> for kition_office_core::stored::TextBody {
             wrap: (!f.wrap).then_some(false),
             autofit: f.resize.then_some(Autofit::Resize),
             direction: f.direction,
+            upright: f.upright.then_some(true),
             ..Default::default()
         }
     }
@@ -347,6 +356,7 @@ impl TryFrom<kition_office_core::stored::TextBody> for TextFrame {
             wrap: b.wrap.unwrap_or(true),
             resize: matches!(b.autofit, Some(Autofit::Resize)),
             direction: b.direction,
+            upright: b.upright.unwrap_or(false),
         })
     }
 }

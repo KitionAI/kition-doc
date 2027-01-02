@@ -48,6 +48,27 @@ fn borders_leave_out_unset_sides_and_colours() {
     stored(&Borders::default(), "{}");
 }
 
+/// The styles of two and three lines and of a raised or sunk edge are stored under their own names.
+#[test]
+fn a_border_of_several_lines_is_stored_by_its_name() {
+    for (style, name) in [
+        (BorderStyle::ThinThick, "thinThick"),
+        (BorderStyle::ThickThin, "thickThin"),
+        (BorderStyle::ThinThickThin, "thinThickThin"),
+        (BorderStyle::ThinThickMediumGap, "thinThickMediumGap"),
+        (BorderStyle::ThickThinMediumGap, "thickThinMediumGap"),
+        (BorderStyle::ThinThickThinMediumGap, "thinThickThinMediumGap"),
+        (BorderStyle::ThinThickLargeGap, "thinThickLargeGap"),
+        (BorderStyle::ThickThinLargeGap, "thickThinLargeGap"),
+        (BorderStyle::ThinThickThinLargeGap, "thinThickThinLargeGap"),
+        (BorderStyle::Emboss, "emboss"),
+        (BorderStyle::Engrave, "engrave"),
+    ] {
+        let border = Border { style, width: 3.0, color: None, space: 0.0, color_kept: None };
+        stored(&border, &format!(r#"{{"style":"{name}","width":3.0,"space":0.0}}"#));
+    }
+}
+
 #[test]
 fn table_row_and_cell_properties_leave_out_what_is_unset_and_store_shares_as_fractions() {
     let table = TableProps { width_pct: Some(50.0), align: Some(Align::Center), ..Default::default() };
@@ -158,8 +179,14 @@ fn shapes_name_their_kind_and_store_their_text_frame_and_connection_in_camel_cas
         *stroke = solid_line(Rgb(0, 0, 0).into(), 1.0);
         *story = Some(3);
         *connection = Some(Connection { start: Some((5, 2)), end: None });
-        *body =
-            Some(TextFrame { vertical_align: VerticalAlign::Center, insets: TextFrame::DEFAULT_INSETS, wrap: false, resize: true, direction: None });
+        *body = Some(TextFrame {
+            vertical_align: VerticalAlign::Center,
+            insets: TextFrame::DEFAULT_INSETS,
+            wrap: false,
+            resize: true,
+            direction: None,
+            upright: false,
+        });
     }
     stored(
         &shape,
@@ -168,6 +195,13 @@ fn shapes_name_their_kind_and_store_their_text_frame_and_connection_in_camel_cas
         ),
     );
     stored(&Connection { start: None, end: Some((7, 0)) }, r#"{"end":{"id":"shape:7","site":0}}"#);
+}
+
+/// Text that stays level in a turned box says so, and a box whose text turns with it says nothing.
+#[test]
+fn text_that_stays_level_is_stored_upright() {
+    stored(&TextFrame { upright: true, ..TextFrame::default() }, r#"{"paragraphs":[],"upright":true}"#);
+    stored(&TextFrame::default(), r#"{"paragraphs":[]}"#);
 }
 
 #[test]
@@ -232,10 +266,36 @@ fn graphic_items_and_path_segments_name_their_kind() {
         align: TextAlign::Center,
         font: None,
         prompt: false,
+        runs: Vec::new(),
     };
     stored(
         &text,
         r##"{"kind":"text","frame":{"x":0.0,"y":0.0,"width":50.0,"height":12.0},"text":"A","fontSize":10.0,"color":{"rgb":"#000000"},"bold":false,"align":"center"}"##,
+    );
+}
+
+/// A line of a drawing whose parts are marked differently stores them as the shared runs.
+#[test]
+fn a_line_of_a_graphic_stores_the_parts_that_are_marked() {
+    use kition_office_core::stored::{Run, RunProps};
+    let text = GraphicItem::Text {
+        rect: [0.0, 0.0, 50.0, 12.0],
+        text: "A bold word".into(),
+        size: 10.0,
+        color: Rgb(0, 0, 0),
+        bold: false,
+        align: TextAlign::Center,
+        font: None,
+        prompt: false,
+        runs: vec![
+            Run::new("A "),
+            Run::with("bold", RunProps { bold: Some(true), ..Default::default() }),
+            Run::with(" word", RunProps { italic: Some(true), ..Default::default() }),
+        ],
+    };
+    stored(
+        &text,
+        r##"{"kind":"text","frame":{"x":0.0,"y":0.0,"width":50.0,"height":12.0},"text":"A bold word","fontSize":10.0,"color":{"rgb":"#000000"},"bold":false,"align":"center","runs":[{"text":"A "},{"text":"bold","bold":true},{"text":" word","italic":true}]}"##,
     );
 }
 

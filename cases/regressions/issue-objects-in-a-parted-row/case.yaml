@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-objects-in-a-parted-row
+feature: doc.layout.table-row-split
+intent: >-
+  A row is parted above a table or a box further down in its cell, an object goes on on the next
+  page with its text and all that is drawn for it, and one taller than the page stays beside the
+  text of its cell.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_row_is_parted_above_a_table_or_a_box_further_down_in_its_cell }
+  - cargo-test: { package: kition-doc-engine, filter: an_object_goes_on_with_all_that_belongs_to_it }
+  - cargo-test: { package: kition-doc-engine, filter: a_shape_taller_than_the_page_stays_beside_the_text_of_its_cell }
+  - cargo-test: { package: kition-doc-engine, filter: a_box_with_a_table_goes_on_without_the_lines_above_it }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

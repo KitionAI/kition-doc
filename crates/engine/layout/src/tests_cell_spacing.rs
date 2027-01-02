@@ -83,3 +83,25 @@ fn a_cell_merged_down_is_one_box_across_the_space() {
     assert!(sides.len() == 2 && close(sides[0].2, sides[1].1), "one unbroken side: {sides:?}");
     assert!(close(sides[0].1, down[1]) && close(sides[1].2, down[4]), "{sides:?} {down:?}");
 }
+
+#[test]
+fn cells_with_a_space_of_nought_touch_and_keep_all_their_borders() {
+    let heights = [Some(0.0), None].map(|spacing| {
+        let mut d = Document::from_text("before\nafter");
+        let mut t = Table::new(2, 2, 468.0);
+        t.props.style = None;
+        t.props.borders = Some(Borders::all(Border::single(1.0)));
+        t.props.cell_spacing = spacing;
+        d.insert_block(StoryRef::Body, &Path::top(1), Block::Table(t)).unwrap();
+        let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+        let top = |path: Vec<u32>| l.caret(&Pos { story: StoryRef::Body, path: Path(path), off: 0 }).unwrap().top;
+        let tops = [top(vec![0]), top(vec![1, 0, 0, 0]), top(vec![1, 1, 0, 0]), top(vec![2])];
+        [tops[1] - tops[0], tops[2] - tops[1], tops[3] - tops[2]]
+    });
+    // The table's border and the first cells', the borders of two cells, the last cells' and the table's: each
+    // is a border more than where cells share them.
+    let [touching, shared] = heights;
+    for (k, (a, b)) in touching.into_iter().zip(shared).enumerate() {
+        assert!(close(a - b, 1.0), "{k}: {a} and {b}");
+    }
+}

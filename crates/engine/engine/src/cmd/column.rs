@@ -57,8 +57,8 @@ fn select_column(s: &mut Session, v: &Value) -> CmdResult {
             return Err(CmdError::Params("`anchor` and `focus` must be in the same story".into()));
         }
         let l = s.layout();
-        let xa = l.caret_on(&a, s.page_hint).map(|c| c.x).ok_or_else(|| CmdError::Failed("`anchor` isn't laid out".into()))?;
-        let xb = l.caret_on(&b, s.page_hint).map(|c| c.x).ok_or_else(|| CmdError::Failed("`focus` isn't laid out".into()))?;
+        let xa = l.caret_laid(&a, s.page_hint).map(|c| c.x).ok_or_else(|| CmdError::Failed("`anchor` isn't laid out".into()))?;
+        let xb = l.caret_laid(&b, s.page_hint).map(|c| c.x).ok_or_else(|| CmdError::Failed("`focus` isn't laid out".into()))?;
         make(s, a, b, xa, xb);
         return result(s);
     }
@@ -69,8 +69,9 @@ fn select_column(s: &mut Session, v: &Value) -> CmdResult {
         let l = s.layout();
         let a = l.hit(fp, fx, fy, story).ok_or_else(|| CmdError::Params(format!("select.column: `from` ({fx} pt, {fy} pt on page {fp}) is on no text; give a point over a line of text, such as {{\"page\": 0, \"x\": 100, \"y\": 120}}")))?;
         let b = l.hit(tp, tx, ty, story).ok_or_else(|| CmdError::Params(format!("select.column: `to` ({tx} pt, {ty} pt on page {tp}) is on no text; give a point over a line of text, such as {{\"page\": 0, \"x\": 200, \"y\": 160}}")))?;
+        let (xa, xb) = (l.laid_point(fp, fx, fy, story).0, l.laid_point(tp, tx, ty, story).0);
         s.page_hint = tp;
-        make(s, a, b, fx, tx);
+        make(s, a, b, xa, xb);
         return result(s);
     }
     // Ctrl+Shift+F8: toggle the mode; the block starts at the caret.
@@ -78,7 +79,7 @@ fn select_column(s: &mut Session, v: &Value) -> CmdResult {
     s.column_mode = on;
     if on {
         let f = s.sel.focus.clone();
-        let x = s.layout().caret_on(&f, s.page_hint).map(|c| c.x).unwrap_or(0.0);
+        let x = s.layout().caret_laid(&f, s.page_hint).map(|c| c.x).unwrap_or(0.0);
         make(s, f.clone(), f, x, x);
         s.status = "Column selection: the arrow keys extend the block, Esc ends it".into();
     } else {
@@ -87,7 +88,7 @@ fn select_column(s: &mut Session, v: &Value) -> CmdResult {
     result(s)
 }
 
-/// Make the block between corners `a` and `b` whose page x are `xa` and `xb`.
+/// Make the block between corners `a` and `b`, whose lines are cut at `xa` and `xb` (`DocLayout::caret_laid`).
 fn make(s: &mut Session, a: Pos, b: Pos, xa: f32, xb: f32) {
     let (xa, xb) = (if xa.is_finite() { xa } else { 0.0 }, if xb.is_finite() { xb } else { 0.0 });
     let (left, right) = (xa.min(xb), xa.max(xb));
@@ -104,7 +105,7 @@ fn extend_to(s: &mut Session, to: Pos) {
     let Some(block) = s.column.clone() else { return };
     let x = match s.goal_x {
         Some(gx) => gx,
-        None => s.layout().caret_on(&to, s.page_hint).map(|c| c.x).unwrap_or(block.focus_x),
+        None => s.layout().caret_laid(&to, s.page_hint).map(|c| c.x).unwrap_or(block.focus_x),
     };
     make(s, block.sel.anchor, to, block.anchor_x, x);
 }

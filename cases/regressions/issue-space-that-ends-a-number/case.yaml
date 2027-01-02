@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-space-that-ends-a-number
+feature: doc.layout.east-asian-spacing
+intent: >-
+  With single-byte and double-byte widths balanced the space that ends a number is half an em
+  wide, as the one between a number and its text is.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_space_that_ends_a_number_is_half_an_em_with_balanced_widths }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

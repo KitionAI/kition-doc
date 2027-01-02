@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-columns-without-a-width
+feature: doc.layout.table-position
+intent: >-
+  Columns of a table that says nothing of their widths have room for the space between Chinese and
+  Latin text; in a cell they are as wide as the file stores them.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: columns_without_a_width_have_room_for_the_space_beside_chinese_text }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

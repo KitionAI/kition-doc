@@ -153,18 +153,9 @@ impl ResolvedChar {
     pub fn uses_complex(&self, c: char) -> bool {
         self.rtl || self.cs || crate::bidi::is_complex_script(c)
     }
-    /// The size glyphs are drawn at (super/subscript shrink to ~2/3).
+    /// The size of an equation in this text, or of a field's own signs: superscript and subscript text is smaller.
     pub fn draw_size(&self) -> f32 {
         if self.vert_align == VertAlign::Baseline { self.size } else { self.size * 0.65 }
-    }
-    /// Baseline shift, points (positive = up).
-    pub fn baseline_shift(&self) -> f32 {
-        self.position
-            + match self.vert_align {
-                VertAlign::Baseline => 0.0,
-                VertAlign::Superscript => self.size * 0.33,
-                VertAlign::Subscript => -self.size * 0.14,
-            }
     }
 }
 
@@ -213,6 +204,15 @@ pub struct ResolvedPara {
     pub drop_cap: u8,
     /// The drop cap's distance from the text beside it, points (`None`: a third of its text's size).
     pub drop_cap_space: Option<f32>,
+    /// The exact height of the drop cap's line and the space above it, points (`None`: as high as
+    /// its lines).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_cap_height: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_cap_space_before: Option<f32>,
+    /// How far from the text's edge the drop cap stands (`None`: where the first line starts).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_cap_indent: Option<f32>,
     /// The drop cap stands in the margin beside the text.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub drop_cap_in_margin: bool,
@@ -318,6 +318,9 @@ impl ResolvedPara {
             bidi: p.bidi.unwrap_or(false),
             drop_cap: p.drop_cap.unwrap_or(0).min(10),
             drop_cap_space: p.drop_cap_space.filter(|s| s.is_finite()).map(|s| s.clamp(0.0, 1584.0)),
+            drop_cap_height: p.drop_cap_height.filter(|h| h.is_finite() && *h > 0.0).map(|h| h.min(1584.0)),
+            drop_cap_space_before: p.drop_cap_space_before.filter(|s| s.is_finite()).map(|s| s.clamp(0.0, 1584.0)),
+            drop_cap_indent: p.drop_cap_indent.filter(|s| s.is_finite()).map(|s| s.clamp(-1584.0, 1584.0)),
             drop_cap_in_margin: p.drop_cap_in_margin.unwrap_or(false),
             suppress_hyphens: p.suppress_hyphens.unwrap_or(false),
             kinsoku: p.kinsoku.unwrap_or(true),

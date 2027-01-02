@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-chinese-text-down-a-cell
+feature: doc.layout.table-position
+intent: >-
+  Chinese text that runs down a cell wraps at the height the other cells give its row, which is
+  higher only where the text would not fit across the cell.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: chinese_text_down_a_cell_wraps_at_the_height_of_its_row }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

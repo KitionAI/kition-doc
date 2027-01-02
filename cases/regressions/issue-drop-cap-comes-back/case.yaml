@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-drop-cap-comes-back
+feature: doc.layout.drop-cap
+intent: >-
+  A drop cap without a height of its own is written back without one, and the other part of a
+  divided paragraph has nothing of the drop cap.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_drop_cap_without_a_height_of_its_own_gets_none_from_its_paragraph }
+  - cargo-test: { package: kition-doc-engine, filter: the_place_of_a_drop_cap_goes_with_its_letter }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

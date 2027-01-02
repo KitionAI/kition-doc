@@ -262,9 +262,9 @@ impl Document {
         // when the split comes before the letter (Enter at the paragraph's start).
         if head.props.drop_cap.is_some() {
             if pos.off == 0 && !tail.text.is_empty() {
-                head.props.drop_cap = None;
+                head.props.clear_drop_cap();
             } else {
-                tail.props.drop_cap = None;
+                tail.props.clear_drop_cap();
             }
         }
         let bl = self.container_mut(pos.story, &pos.path)?;

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-table-that-ends-a-cell
+feature: doc.layout.table-position
+intent: >-
+  The empty paragraph after a table that ends a cell takes no room, whatever its size and spacing,
+  and the caret still goes there.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: the_empty_paragraph_after_a_table_that_ends_a_cell_takes_no_room }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

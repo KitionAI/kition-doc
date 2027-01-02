@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-columns-under-cells-over-several
+feature: doc.layout.table-position
+intent: >-
+  The cells over several columns of a table that leaves its width to them say together how wide
+  each column is, whichever row comes first.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_table_columns.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: cells_over_different_columns_say_how_wide_each_is }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

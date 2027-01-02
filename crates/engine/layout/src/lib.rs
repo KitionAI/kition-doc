@@ -9,6 +9,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod auto_spacing;
+mod borders;
 mod camera;
 mod compression;
 pub mod display;
@@ -25,6 +26,7 @@ pub mod kinsoku;
 mod letters;
 mod lookahead;
 pub mod math;
+mod merged;
 mod note_numbers;
 pub mod para;
 mod pen;
@@ -33,6 +35,7 @@ mod spacing_units;
 mod table;
 mod two_lines;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -40,7 +43,7 @@ use std::sync::Arc;
 use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
 use kition_doc_doc::numbering::{Counters, Level};
 use kition_doc_doc::para::{Anchor, Float, FloatAlign, InlineObject, MAX_OBJECT, Wrap};
-use kition_doc_doc::props::{Border, CharProps, Rgb, TableFloat, TextDirection};
+use kition_doc_doc::props::{Border, CharProps, LineSpacing, Rgb, TableFloat, TextDirection};
 use kition_doc_doc::section::{BordersFrom, CharGrid, DocumentGrid, SectionProps, SectionStart};
 use kition_doc_doc::{Block, Blocks, Document, Paragraph, Path, StoryRef};
 use kition_doc_geom::{Point, Rect, Spin};
@@ -167,6 +170,15 @@ pub enum Placed {
         /// paragraph (`Anchor::Column` / `Anchor::Paragraph`) start.
         origin: kition_doc_geom::Point,
     },
+    /// The next `items` placed items, the text of text box `text_box`, are drawn turned with the
+    /// box: `spin` takes them about the centre of its frame `rect`. They are laid out as in the box
+    /// before it is turned.
+    Spun {
+        rect: Rect,
+        spin: Spin,
+        text_box: u32,
+        items: usize,
+    },
     /// Art text (KitDrawing 1.3 DR26): the next `items` placed items, a text box's text inside
     /// its margins `rect`, are drawn bent by the preset text warp `warp`, turned with the shape
     /// by `spin` about `rect`'s centre. Hit testing and the caret use the items as laid out.
@@ -193,9 +205,32 @@ pub enum Placed {
         rect: Rect,
         items: usize,
     },
+    /// The next `items` placed items are one object in a table cell, with its text: where the cell's row goes
+    /// on on another page they stay together, on the page that has all of `rect`, or its line. Only in the rows
+    /// of a table that is being laid out: a page's items are without it.
+    Whole {
+        rect: Rect,
+        items: usize,
+    },
+}
+
+/// `items` without the marks of the objects in table cells, which a page does not need.
+fn unmarked(items: impl IntoIterator<Item = Placed>) -> impl Iterator<Item = Placed> {
+    items.into_iter().filter(|it| !matches!(it, Placed::Whole { .. }))
 }
 
 impl Placed {
+    /// How many of the items after it are in it.
+    pub(crate) fn inside(&self) -> usize {
+        match self {
+            Placed::Warp { items, .. }
+            | Placed::Flat { items, .. }
+            | Placed::Spun { items, .. }
+            | Placed::Clip { items, .. }
+            | Placed::Whole { items, .. } => *items,
+            _ => 0,
+        }
+    }
     fn translate(&mut self, dx: f32, dy: f32) {
         match self {
             Placed::Lines { x, y, .. } => {
@@ -209,7 +244,9 @@ impl Placed {
             | Placed::Cell { rect, .. }
             | Placed::Warp { rect, .. }
             | Placed::Flat { rect, .. }
-            | Placed::Clip { rect, .. } => {
+            | Placed::Spun { rect, .. }
+            | Placed::Clip { rect, .. }
+            | Placed::Whole { rect, .. } => {
                 rect.x += dx;
                 rect.y += dy;
             }
@@ -262,7 +299,9 @@ impl Placed {
             | Placed::Cell { rect, .. }
             | Placed::Warp { rect, .. }
             | Placed::Flat { rect, .. }
-            | Placed::Clip { rect, .. } => {
+            | Placed::Spun { rect, .. }
+            | Placed::Clip { rect, .. }
+            | Placed::Whole { rect, .. } => {
                 *rect = turn_rect(turn, x, y, *rect);
             }
             Placed::Object { rect, origin, .. } => {
@@ -357,7 +396,9 @@ struct Key {
     upright: para::Upright,
     held: para::Held,
     widths: Vec<(usize, u32)>,
+    fitted: Vec<(usize, u32, u32)>,
     margins: Option<(u32, u32)>,
+    gone: bool,
 }
 
 /// Memoised paragraph layouts.
@@ -417,6 +458,8 @@ fn env_hash(doc: &Document, opts: &LayoutOptions) -> u64 {
         spacing_units::fixed_auto_spacing(doc),
         para::balanced_widths(doc),
         doc.kerns_punctuation(),
+        doc.settings.compat_mode,
+        &doc.settings.compat_flags,
     ))
     .unwrap_or_default();
     hash_of(&(s, opts.show_hidden, opts.hide_deleted, opts.proofing, kition_doc_proof::user_dictionary().len(), doc.settings.auto_hyphenation))
@@ -453,6 +496,8 @@ struct Ctx<'a> {
     vertical: bool,
     /// The paper left and right of the column the body's paragraph is laid out in.
     margins: Option<(f32, f32)>,
+    /// The paragraph being laid out shows nothing and takes no room ([`Ctx::hides`]).
+    gone: bool,
     /// Which characters stand upright in the text being laid out, where it runs top to bottom.
     upright: para::Upright,
     /// Kerned text sets neighbouring full-width marks closer ([`Document::kerns_punctuation`]).
@@ -505,6 +550,7 @@ impl Ctx<'_> {
             kern_marks: false,
             held: para::Held::Page,
             widths: &[],
+            fitted: &[],
         };
         let mut pl = para::layout_para(&p, &env);
         // No document paragraph holds the number: its clusters name the text they draw.
@@ -562,6 +608,7 @@ impl Ctx<'_> {
             .sum();
         let eq_number = self.eq_count;
         self.eq_count = self.eq_count.saturating_add(eq_here);
+        let fitted = self.fitted_boxes(p);
         // Only a drop cap in the margin reaches out of the column.
         let margins = self.margins.filter(|_| p.props.drop_cap_in_margin == Some(true));
         let key = Key {
@@ -582,7 +629,9 @@ impl Ctx<'_> {
             upright: self.upright,
             held: self.held,
             widths: widths.iter().map(|(line, w)| (*line, w.to_bits())).collect(),
+            fitted: fitted.iter().map(|(k, w, h)| (*k, w.to_bits(), h.to_bits())).collect(),
             margins: margins.map(|(left, right)| (left.to_bits(), right.to_bits())),
+            gone: self.gone,
         };
         let margins = margins.unwrap_or_default();
         self.cache.used.insert(key.clone());
@@ -610,10 +659,59 @@ impl Ctx<'_> {
             kern_marks: self.kern_marks,
             held: self.held,
             widths,
+            fitted: &fitted,
         };
-        let pl = Arc::new(para::layout_para(p, &env));
+        let mut pl = para::layout_para(p, &env);
+        if self.gone {
+            pl.take_no_room();
+        }
+        let pl = Arc::new(pl);
         self.cache.paras.insert(key, pl.clone());
         pl
+    }
+}
+
+/// Whether `p`, the last paragraph of a cell, is there only because a cell ends with one: empty, after a
+/// table in the cell's text. It takes no room, whatever its spacing and size.
+fn only_closes_cell(p: &Paragraph, above: Option<&Block>) -> bool {
+    matches!(above, Some(Block::Table(table)) if table.props.float.is_none())
+        && p.text.chars().all(|c| c == kition_doc_doc::para::OBJ)
+        && p.objects.iter().all(InlineObject::is_marker)
+}
+
+impl Ctx<'_> {
+    /// Whether paragraph `p`, before `next`, shows nothing and takes no room: its mark and all of its
+    /// text are hidden, so the paragraph after it starts where it would. Before a table, or as the
+    /// last one of its text, it keeps its line, and so does one that ends a section or has a number.
+    fn hides(&self, p: &Paragraph, next: Option<&Block>, table: Option<&para::CellText>) -> bool {
+        if self.opts.show_hidden || p.section.is_some() || !matches!(next, Some(Block::Para(_))) {
+            return false;
+        }
+        let (style, table_chr) = (p.props.style.as_deref(), table.map(|t| &t.chr));
+        let hidden = |props: &CharProps| self.doc.styles.resolve_char_in(style, table_chr, props).hidden;
+        if !hidden(&p.mark) || self.doc.styles.resolve_para_in(&p.props, table.map(|t| &t.para)).numbering.is_some() {
+            return false;
+        }
+        let mut objects = p.objects.iter();
+        p.run_ranges().all(|(range, props)| {
+            let text = p.text.get(range).unwrap_or("");
+            let markers = objects.by_ref().take(text.matches(kition_doc_doc::para::OBJ).count()).filter(|object| !object.is_marker()).count() == 0;
+            hidden(props) || (markers && text.chars().all(|c| c == kition_doc_doc::para::OBJ))
+        })
+    }
+
+    /// The text boxes in the lines of `p` that take their text's size ([`para::ParaEnv::fitted`]).
+    fn fitted_boxes(&mut self, p: &Paragraph) -> Vec<(usize, f32, f32)> {
+        let mut out = Vec::new();
+        for (k, o) in p.objects.iter().enumerate() {
+            if let Some((w, h, _)) = o.frame().filter(|(_, _, float)| float.wrap == Wrap::Inline) {
+                let size = placed_size(self, o, w, h, 0);
+                if size != (w, h) {
+                    out.push((k, size.0, size.1));
+                }
+            }
+        }
+        out
     }
 }
 
@@ -676,7 +774,8 @@ fn upright_in(frame: &TextFrame) -> para::Upright {
 /// Lay out a block list into a free-standing box of `width` (no page breaks): table cells,
 /// headers, footers, notes, text boxes. Returns items relative to (0, 0) and the height. `frame`
 /// says where the box sits on its page, for floating objects positioned relative to the page or
-/// its margins; without it (cells, notes, text boxes) they're positioned in the box. Its lines,
+/// its margins; without it (cells, notes, text boxes) they're positioned in the box. `cell`: the box is
+/// the text of a table cell, which reaches that far past it. Its lines,
 /// text boxes' included, follow the section's line grid.
 #[allow(clippy::too_many_arguments)]
 fn layout_box(
@@ -688,6 +787,7 @@ fn layout_box(
     table: Option<&para::CellText>,
     depth: usize,
     frame: Option<PageFrame>,
+    cell: Option<table::CellEdges>,
 ) -> BoxLayout {
     let mut items = Vec::new();
     // Pictures behind the text go first; `behind` counts them.
@@ -707,13 +807,17 @@ fn layout_box(
         (true, 1..) => para::Held::Box,
         (true, 0) => ctx.held,
     };
-    let around = std::mem::replace(&mut ctx.held, held);
+    let around = (std::mem::replace(&mut ctx.held, held), ctx.gone);
     for (i, b) in blocks.iter().enumerate() {
         let mut path = prefix.to_vec();
         path.push(i as u32);
         match &**b {
             Block::Para(p) => {
                 let label = ctx.next_label(p);
+                let above = i.checked_sub(1).and_then(|index| blocks.get(index)).map(AsRef::as_ref);
+                ctx.gone = ctx.hides(p, blocks.get(i + 1).map(AsRef::as_ref), table)
+                    || (held == para::Held::Cell && i + 1 == blocks.len() && only_closes_cell(p, above));
+                let gone = ctx.gone.then(|| (y, prev_after, prev_style.clone()));
                 let mut pl = ctx.para_labelled(p, width, table, &[], label.clone());
                 let ctxl = pl.rp.contextual_spacing;
                 let neighbors = (i.checked_sub(1).and_then(|index| blocks.get(index)).map(AsRef::as_ref), blocks.get(i + 1).map(AsRef::as_ref));
@@ -779,6 +883,10 @@ fn layout_box(
                 y += pl.height + room.bottom + after;
                 prev_after = after;
                 prev_style = Some((pl.rp.style.clone(), ctxl));
+                ctx.gone = false;
+                if let Some(gone) = gone {
+                    (y, prev_after, prev_style) = gone;
+                }
             }
             Block::Table(t) => {
                 if depth > 8 {
@@ -789,8 +897,10 @@ fn layout_box(
                     // A floating table stands at its own position and takes no room; the text
                     // after it wraps around it.
                     Some(f) => {
-                        let outset = float_table_outset(ctx, t, &f);
-                        let (r, area) = box_float_table_rect(frame, width, y, &tl, &f, outset, &float_tables);
+                        let (r, area) = match cell {
+                            Some(cell) => cell_float_table_rect(cell, width, y, &tl, &f, &float_tables),
+                            None => box_float_table_rect(frame, width, y, &tl, &f, float_table_outset(ctx, t, &f), &float_tables),
+                        };
                         excl.push((area, para::Clear::Beside));
                         float_tables.push(area);
                         (r.x, r.y)
@@ -800,10 +910,15 @@ fn layout_box(
                 };
                 let mut row_y = ty;
                 for row in &tl.rows {
-                    for it in &row.items {
-                        let mut it = it.clone();
+                    let placed = row.items.iter().cloned().map(|mut it| {
                         it.translate(tx, row_y);
-                        items.push(it);
+                        it
+                    });
+                    // Only the rows of a table that holds this one are parted.
+                    if held == para::Held::Cell {
+                        items.extend(placed)
+                    } else {
+                        items.extend(unmarked(placed))
                     }
                     row_y += row.height;
                 }
@@ -816,7 +931,7 @@ fn layout_box(
         }
     }
     let floats_bottom = float_tables.iter().map(|r| r.bottom()).fold(floats_bottom, f32::max);
-    ctx.held = around;
+    (ctx.held, ctx.gone) = around;
     BoxLayout { items, height: y.max(0.0), floats_bottom, areas: excl }
 }
 
@@ -832,7 +947,7 @@ struct BoxLayout {
 
 /// Where floating table `tl` goes in a box `width` wide whose next paragraph starts at `y`, and
 /// the area text keeps clear of. Positions relative to the page or its margins need the box's
-/// `frame`; without one (a table cell) they're relative to the box. `outset`:
+/// `frame`; without one (a text box) they're relative to the box. `outset`:
 /// [`float_table_outset`].
 fn box_float_table_rect(
     frame: Option<PageFrame>,
@@ -856,7 +971,7 @@ fn box_float_table_rect(
         _ => None,
     };
     let h_area = frame.and_then(|fr| page_x(fr.sect).map(|(a, e)| (a - fr.origin.0, e))).unwrap_or((0.0, width));
-    // In a cell an offset from the page or margin has nothing to measure from: the table stands
+    // In a text box an offset from the page or margin has nothing to measure from: the table stands
     // where the text is.
     let (v_area, y_off) = match frame.and_then(|fr| page_y(fr.sect).map(|(a, e)| (a - fr.origin.1, e))) {
         Some(area) => (area, f.y),
@@ -867,18 +982,43 @@ fn box_float_table_rect(
     let v_align = if frame.is_none() && matches!(f.v_rel, Anchor::Page | Anchor::Margin) { None } else { f.v_align };
     let x = align_in(h_area, f.x, w, f.h_align) - outset;
     let r = clear_of_float_tables(Rect::new(x, align_in(v_area, y_off, h, v_align), w, h), f, float_tables);
+    (r, float_table_area(r, tl, f))
+}
+
+/// [`box_float_table_rect`] in a table cell, `width` its text's. An offset from the page is from the cell's
+/// left side and the top of its text, one from a margin from where its text starts; the table's own side
+/// stands there, not its text, and the table stays inside the cell's sides and below its top.
+fn cell_float_table_rect(cell: table::CellEdges, width: f32, y: f32, tl: &table::TableLayout, f: &TableFloat, float_tables: &[Rect]) -> (Rect, Rect) {
+    let h = tl.rows.iter().map(|r| r.height).sum::<f32>().clamp(0.0, 100_000.0);
+    let w = tl.width.clamp(1.0, 100_000.0);
+    let h_area = if f.h_rel == Anchor::Page { (-cell.left, cell.left + width + cell.right) } else { (0.0, width) };
+    let x = align_in(h_area, f.x, w, f.h_align).min(width + cell.right - w).max(-cell.left);
+    let y = match f.v_rel {
+        Anchor::Page | Anchor::Margin => align_in((0.0, 0.0), f.y, h, None),
+        _ => align_in((y, 0.0), f.y, h, f.v_align),
+    };
+    let r = clear_of_float_tables(Rect::new(x + tl.beyond.0, y.max(-cell.top), w, h), f, float_tables);
+    (r, float_table_area(r, tl, f))
+}
+
+/// What text keeps clear of around the floating table `tl` at `r`: its distance from text, from its borders.
+/// Text with no distance to keep stands at the table's edge.
+fn float_table_area(r: Rect, tl: &table::TableLayout, f: &TableFloat) -> Rect {
     let [dl, dt, dr, db] = f.dist_from_text();
-    (r, r.inset(-dl, -dt, -dr, -db))
+    let beside = |distance: f32, border: f32| if distance > 0.0 { distance + border } else { 0.0 };
+    r.inset(-beside(dl, tl.beyond.0), -dt, -beside(dr, tl.beyond.1), -db)
 }
 
 /// How far a floating table's edge stands left of where `w:tblpPr` puts it: its first cell's left
 /// margin, as the place an offset gives is the cell's text's, not the edge's. So it is at the left
-/// side of the text; a table set to the left of the page, centred or at a right side stands there
-/// itself.
+/// side of the text, and at the right side its last cell's text ends there, its edge a margin to the
+/// right of it. A table centred or set to a side of the page stands there itself.
 fn float_table_outset(ctx: &Ctx, t: &kition_doc_doc::Table, f: &TableFloat) -> f32 {
+    let (first, last) = table::side_text_insets(ctx, t);
     match f.h_align {
-        None => table::first_cell_inset(ctx, t),
-        Some(FloatAlign::Start) if f.h_rel != Anchor::Page => table::first_cell_inset(ctx, t),
+        None => first,
+        Some(FloatAlign::Start | FloatAlign::Inside) if f.h_rel != Anchor::Page => first,
+        Some(FloatAlign::End | FloatAlign::Outside) if f.h_rel != Anchor::Page => -last,
         Some(_) => 0.0,
     }
 }
@@ -895,14 +1035,32 @@ fn clear_of_float_tables(mut r: Rect, f: &TableFloat, others: &[Rect]) -> Rect {
     r
 }
 
-/// A shape's text frame: its own, else the default (top, DrawingML's margins). Its margins are from
-/// the inner edge of its border, which is half inside the box: also of one that has a width and is
-/// not drawn.
-fn text_frame(obj: &InlineObject) -> TextFrame {
-    let InlineObject::Shape { text, stroke, .. } = obj else { return TextFrame::default() };
-    let frame = text.unwrap_or_default();
+/// A shape's text frame in a box `w` × `h`: its own, else the default (top, DrawingML's margins). Its
+/// margins are from the edges of the area its outline has for text, and the inner edge of its border, which
+/// is half inside the box: also of one that has a width and is not drawn.
+fn text_frame(obj: &InlineObject, w: f32, h: f32) -> TextFrame {
+    let InlineObject::Shape { text, stroke, geometry, .. } = obj else { return TextFrame::default() };
+    let mut frame = text.unwrap_or_default();
     let border = kition_doc_doc::drawing::line_width(stroke);
-    TextFrame { insets: frame.insets.map(|inset| inset + border / 2.0), ..frame }
+    for (inset, room) in frame.insets.iter_mut().zip(text_room(geometry, w, h)) {
+        *inset += border / 2.0 + room;
+    }
+    frame
+}
+
+/// What the area for text in an outline leaves of its box, `w` × `h` (left, top, right, bottom): an
+/// ellipse's, an arrow's or a callout's is smaller than the box.
+fn text_room(geometry: &kition_doc_doc::drawing::Geom, w: f32, h: f32) -> [f32; 4] {
+    let (w, h) = (f64::from(w), f64::from(h));
+    let Some(shape) = geometry
+        .preset_name()
+        .filter(|name| *name != "rect")
+        .and_then(|name| kition_doc_doc::outline::preset_geometry(name, &geometry.adjust_values(), w, h))
+    else {
+        return [0.0; 4];
+    };
+    let area = shape.text_rect;
+    [area.x0, area.y0, w - area.x1, h - area.y1].map(|room| if room.is_finite() { room.max(0.0) as f32 } else { 0.0 })
 }
 
 /// Whether the art text of a shape fills it with its lines' room above and below the letters, as a
@@ -913,14 +1071,30 @@ fn keeps_line_room(obj: &InlineObject) -> bool {
     path.filter(|path| path.contains("string=")).all(|path| !["t", "true", "1"].iter().any(|on| path.contains(&format!("trim=\"{on}\""))))
 }
 
+/// How far below the foot of a text box its content may start and still be drawn, points.
+const BOX_EDGE: f32 = 0.5;
+
 /// Keep what fits in a box `height` tall (items relative to its top): lines that don't fit are
 /// dropped (whole lines; a line that only partly fits too) and so is anything starting below.
 /// The first line always stays, so even a tiny box shows the start of its text.
 fn fit_box(items: Vec<Placed>, height: f32) -> Vec<Placed> {
-    let limit = height + 0.5;
+    let limit = height + BOX_EDGE;
     let mut out = Vec::with_capacity(items.len());
     let mut kept_line = false;
-    for it in items {
+    let mut items = items.into_iter();
+    while let Some(it) = items.next() {
+        // The text of a box in it that is turned, bent or cut off stays together, with that box.
+        if let Placed::Warp { rect, .. } | Placed::Flat { rect, .. } | Placed::Spun { rect, .. } | Placed::Clip { rect, .. } = &it {
+            let (shown, count) = (rect.y < limit, it.inside());
+            let inside = items.by_ref().take(count);
+            if shown {
+                out.push(it);
+                out.extend(inside);
+            } else {
+                inside.for_each(drop);
+            }
+            continue;
+        }
         if let Some(r) = it.turned_bounds() {
             // Turned text (in a table cell) stays whole.
             if r.y < limit {
@@ -931,6 +1105,8 @@ fn fit_box(items: Vec<Placed>, height: f32) -> Vec<Placed> {
         match it {
             Placed::Lines { story, path, para, l0, l1, x, y, turn } => {
                 let Some(first) = para.lines.get(l0) else { continue };
+                // A line as high as its text shows where it starts in the box.
+                let limit = if matches!(para.rp.line_spacing, LineSpacing::Exactly(_)) { limit } else { height };
                 let mut end = l0;
                 for k in l0..l1 {
                     let Some(l) = para.lines.get(k) else { break };
@@ -992,36 +1168,15 @@ fn border_room(
         Some(Block::Para(other)) => doc.styles.resolve_para_in(&other.props, table.map(|t| &t.para)).borders.as_ref() == Some(borders),
         _ => false,
     };
-    let band = |border: Option<&Border>| border.filter(|b| b.is_visible()).map_or(0.0, |b| (b.space + border_extent(b)).clamp(0.0, 1000.0));
+    let band = |border: Option<&Border>| border.filter(|b| b.is_visible()).map_or(0.0, |b| (b.space + borders::extent(b)).clamp(0.0, 1000.0));
     let (joined_above, joined_below) = (same(neighbors.0), same(neighbors.1));
     let top = if joined_above {
-        borders.between.as_ref().filter(|b| b.is_visible()).map_or(0.0, |b| (b.space * 2.0 + border_extent(b)).clamp(0.0, 1000.0))
+        borders.between.as_ref().filter(|b| b.is_visible()).map_or(0.0, |b| (b.space * 2.0 + borders::extent(b)).clamp(0.0, 1000.0))
     } else {
         band(borders.top.as_ref())
     };
     let bottom = if joined_below { 0.0 } else { band(borders.bottom.as_ref()) };
     BorderRoom { top, bottom, joined_above, joined_below }
-}
-
-/// Half the width of a line another line meets at a corner: how far that one runs on past the
-/// corner to close it. 0 where there is no line.
-pub(crate) fn half_width(border: Option<&Border>) -> f32 {
-    border.filter(|b| b.is_visible()).map_or(0.0, |b| b.width.max(0.25) / 2.0)
-}
-
-/// How much room a paragraph border's line takes across: composite styles take more than their
-/// width (calibrated at 0.75 and 1.5 pt): a double line three widths, a
-/// triple five, a wave 2.16 pt more and a double wave 4.56 pt more.
-fn border_extent(b: &Border) -> f32 {
-    use kition_doc_doc::props::BorderStyle;
-    let w = b.width.max(0.0);
-    match b.style {
-        BorderStyle::Double => w * 3.0,
-        BorderStyle::Triple => w * 5.0,
-        BorderStyle::Wavy => w + 2.16,
-        BorderStyle::WavyDouble => w + 4.56,
-        _ => w,
-    }
 }
 
 /// How high the line of a wavy border is drawn: four of its widths, six for a double one; 0 for any other.
@@ -1081,8 +1236,14 @@ fn push_para(
         let sp = |o: &Option<Border>| o.as_ref().map(|b| b.space).unwrap_or(0.0);
         let (lx, rx) = (left - sp(&b.left), right + sp(&b.right));
         let (ty, by) = (y - sp(&b.top), y + h + sp(&b.bottom));
-        // The horizontal lines close the corners with the vertical ones.
-        let (from, to) = (lx - half_width(b.left.as_ref()), rx + half_width(b.right.as_ref()));
+        // A border of several lines stands outside the edge, one line about it. The horizontal lines
+        // close the corners with the vertical ones.
+        let visible = |o: &Option<Border>| o.as_ref().filter(|b| b.is_visible()).cloned();
+        let several = |o: &Option<Border>| visible(o).filter(borders::several).map_or(0.0, |b| borders::extent(&b));
+        let outside = |o: &Option<Border>| if several(o) > 0.0 { several(o) } else { borders::half(o.as_ref()) };
+        let (from, to) = (lx - outside(&b.left), rx + outside(&b.right));
+        let (top, foot) =
+            (b.top.as_ref().filter(|_| l0 == 0 && !room.joined_above), b.bottom.as_ref().filter(|_| l1 >= pl.lines.len() && !room.joined_below));
         // In a row of paragraphs with the same borders, the top border goes above the first and
         // the between border above the others; the bottom border below the last.
         let above = if room.joined_above { b.between.clone() } else { b.top.clone() };
@@ -1090,24 +1251,35 @@ fn push_para(
         if let Some(t) = above.filter(|_| l0 == 0)
             && t.is_visible()
         {
-            // A wavy line keeps clear of the text with all of its waves.
-            let ty = ty - wave_height(&t) / 2.0;
-            items.push(Placed::Rule { x0: from, y0: ty, x1: to, y1: ty, border: t });
+            if borders::several(&t) {
+                let corners = if room.joined_above { (None, None) } else { (b.left.as_ref(), b.right.as_ref()) };
+                items.extend(borders::rules(borders::Edge::Top, ty - borders::extent(&t), (from, to), corners, &t));
+            } else {
+                // A wavy line keeps clear of the text with all of its waves.
+                let ty = ty - wave_height(&t) / 2.0;
+                items.push(Placed::Rule { x0: from, y0: ty, x1: to, y1: ty, border: t });
+            }
         }
-        if let Some(t) = b.bottom.clone().filter(|_| l1 >= pl.lines.len() && !room.joined_below)
-            && t.is_visible()
-        {
-            let by = by + wave_height(&t) / 2.0;
-            items.push(Placed::Rule { x0: from, y0: by, x1: to, y1: by, border: t });
+        if let Some(t) = foot.filter(|t| t.is_visible()).cloned() {
+            if borders::several(&t) {
+                items.extend(borders::rules(borders::Edge::Bottom, by, (from, to), (b.left.as_ref(), b.right.as_ref()), &t));
+            } else {
+                let by = by + wave_height(&t) / 2.0;
+                items.push(Placed::Rule { x0: from, y0: by, x1: to, y1: by, border: t });
+            }
         }
         // The sides run on through the space between it and the paragraphs of the row.
         let ty = if room.joined_above { ty.min(y - up) } else { ty };
         let by = if room.joined_below { by.max(y + h + down) } else { by };
-        if let Some(t) = b.left.clone().filter(Border::is_visible) {
-            items.push(Placed::Rule { x0: lx, y0: ty, x1: lx, y1: by, border: t });
-        }
-        if let Some(t) = b.right.clone().filter(Border::is_visible) {
-            items.push(Placed::Rule { x0: rx, y0: ty, x1: rx, y1: by, border: t });
+        let (ty, by) = (ty - several(&top.cloned()), by + several(&foot.cloned()));
+        for (edge, x, border) in [(borders::Edge::Left, lx, &b.left), (borders::Edge::Right, rx, &b.right)] {
+            let Some(t) = visible(border) else { continue };
+            if borders::several(&t) {
+                let side = if edge == borders::Edge::Left { x - borders::extent(&t) } else { x };
+                items.extend(borders::rules(edge, side, (ty, by), (top, foot), &t));
+            } else {
+                items.push(Placed::Rule { x0: x, y0: ty, x1: x, y1: by, border: t });
+            }
         }
     }
 }
@@ -1132,10 +1304,17 @@ struct PageBuilder<'a> {
     /// Footnotes waiting for the bottom of the current page (first the rest of notes continued
     /// from the page before).
     notes: Vec<NoteBox>,
-    /// The parts of footnotes that didn't fit on their page, continued on the next one.
+    /// The parts of footnotes that didn't fit in their column, continued in the next one.
     carry: Vec<NoteBox>,
-    /// Page bottom before footnotes took space.
+    /// What stands at the foot of the current page's columns that are full or done: it joins the page when
+    /// that ends.
+    feet: Vec<Placed>,
+    /// The top of the highest of them.
+    feet_top: f32,
+    /// The bottom of the columns before footnotes took space.
     orig_bottom: f32,
+    /// Columns being balanced end here at the latest, their footnotes at the foot of the page.
+    limit: f32,
     /// The paragraph being placed takes no room and stays on its page, however full that is (see
     /// [`place_para`]).
     stays: bool,
@@ -1147,6 +1326,11 @@ struct PageBuilder<'a> {
     para_excl: Vec<para::Exclusion>,
     /// The body's paragraphs that only end a section or a page (by block): they take no room.
     marks: std::collections::HashSet<usize>,
+    /// Where the section's first paragraph ends with the space after it, in the section's first column and of
+    /// one line: a balanced section is at least as tall.
+    first_end: Option<f32>,
+    /// What the paragraph that only ends the section leaves the next one's space before to collapse with.
+    mark_end: Option<(String, bool, f32)>,
     palette: kition_doc_doc::Palette,
     /// The colour of the page.
     paper: Rgb,
@@ -1163,6 +1347,8 @@ struct PageBuilder<'a> {
     line_no: Option<u32>,
     /// Index of the first body item of the current page (vertical alignment shifts from here).
     page_items_start: usize,
+    /// The page's first item placed in the current column.
+    column_items_start: usize,
     /// The current section's first block.
     section_first: usize,
     /// The next section continues on the same page.
@@ -1213,6 +1399,9 @@ type ReachBack = HashMap<(usize, usize), (usize, Rect, Option<(Rect, para::Clear
 
 /// Gap above the footnote separator and its length.
 const NOTE_SEP: f32 = 12.0;
+/// How far line numbers are from the text, in a section of one column and in others.
+const LINE_NUMBER_GAP: f32 = 18.0;
+const LINE_NUMBER_GAP_COLUMNS: f32 = 9.0;
 /// The most pages added after the body for footnotes still continuing.
 const MAX_NOTE_PAGES: usize = 10_000;
 
@@ -1225,6 +1414,19 @@ struct NoteBox {
     /// The rest of a note that didn't fit on an earlier page (drawn below the continuation
     /// separator).
     cont: bool,
+    /// How wide it is laid out, and the list and equation numbers before it.
+    width: f32,
+    before: Arc<(Counters, u32)>,
+    widths: Widths,
+}
+
+/// A paragraph of a note whose lines are in columns of several widths: which of the note's it is, how wide its
+/// first lines are, and from which line on the others are how wide.
+#[derive(Clone, Default)]
+struct Widths {
+    block: u32,
+    first: f32,
+    then: Vec<(usize, f32)>,
 }
 
 /// The vertical extent of an item laid out in a horizontal frame.
@@ -1236,6 +1438,8 @@ struct ColumnRegion {
     /// The left edge of the text area the column boxes are measured from.
     x: f32,
     cols: Vec<(f32, f32)>,
+    /// How wide the text area is.
+    width: f32,
     top: f32,
     /// The bottom margin's edge.
     bottom: f32,
@@ -1249,6 +1453,7 @@ impl ColumnRegion {
             separator: !web && s.columns.separator && s.columns.count > 1,
             x: s.margin_left + s.gutter,
             cols: s.column_boxes(),
+            width: s.text_width(),
             top,
             bottom: s.page_height - s.margin_bottom,
             start,
@@ -1304,7 +1509,9 @@ fn v_span(it: &Placed) -> (f32, f32) {
         | Placed::Object { rect, .. }
         | Placed::Warp { rect, .. }
         | Placed::Flat { rect, .. }
-        | Placed::Clip { rect, .. } => (rect.y, rect.y + rect.h),
+        | Placed::Spun { rect, .. }
+        | Placed::Clip { rect, .. }
+        | Placed::Whole { rect, .. } => (rect.y, rect.y + rect.h),
         Placed::Rule { y0, y1, .. } => (y0.min(*y1), y0.max(*y1)),
     }
 }
@@ -1400,7 +1607,72 @@ impl NoteBox {
             }
         }
         let rest = (self.h - start).max(0.0);
-        (NoteBox { id: self.id, items: head, h: cut, cont: self.cont }, NoteBox { id: self.id, items: tail, h: rest, cont: true })
+        let part =
+            |items, h, cont| NoteBox { id: self.id, items, h, cont, width: self.width, before: self.before.clone(), widths: self.widths.clone() };
+        (part(head, cut, self.cont), part(tail, rest, true))
+    }
+
+    /// The note, or its rest, in a column `width` wide. One with a table in it keeps its width.
+    fn widened(self, ctx: &mut Ctx, width: f32) -> NoteBox {
+        if (self.width - width).abs() < 0.01 || self.items.iter().any(|it| matches!(it, Placed::Cell { .. })) {
+            return self;
+        }
+        let now = (std::mem::replace(&mut ctx.counters, self.before.0.clone()), std::mem::replace(&mut ctx.eq_count, self.before.1));
+        let wide = self.laid_as_wide(ctx, width);
+        (ctx.counters, ctx.eq_count) = now;
+        wide.unwrap_or(self)
+    }
+
+    fn laid_as_wide(&self, ctx: &mut Ctx, width: f32) -> Option<NoteBox> {
+        let story = StoryRef::Part(self.id);
+        let blocks = ctx.doc.parts.get(&self.id)?.blocks.clone();
+        let BoxLayout { items, height, .. } = layout_box(ctx, story, &blocks, &[], width, None, 0, None, None);
+        let whole = NoteBox { id: self.id, items, h: height, cont: self.cont, width, before: self.before.clone(), widths: Widths::default() };
+        if !self.cont {
+            return Some(whole);
+        }
+        // The line it goes on with.
+        let (block, line) = self.items.iter().find_map(|it| match it {
+            Placed::Lines { path, l0, .. } if self.splittable(it) => path.0.first().map(|block| (*block, *l0)),
+            _ => None,
+        })?;
+        let here = |it: &Placed| self.splittable(it) && matches!(it, Placed::Lines { path, .. } if path.0.first() == Some(&block));
+        let (top, bottom) = whole.items.iter().filter(|it| here(it)).map(v_span).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
+        if line == 0 {
+            return Some(whole.split(top).1);
+        }
+        let Some(Block::Para(p)) = blocks.get(block as usize).map(AsRef::as_ref) else { return None };
+        (ctx.counters, ctx.eq_count) = (self.before.0.clone(), self.before.1);
+        let mut label = None;
+        for above in blocks.iter().take(block as usize + 1) {
+            if let Block::Para(p) = &**above {
+                label = ctx.next_label(p);
+            }
+        }
+        let mut widths = if self.widths.block == block && !self.widths.then.is_empty() {
+            self.widths.clone()
+        } else {
+            Widths { block, first: self.width, then: Vec::new() }
+        };
+        widths.then.push((line, width));
+        let pl = ctx.para_of_widths(p, widths.first, None, &[], label, &widths.then);
+        let end = pl.lines.len();
+        let (first, last) = (pl.lines.get(line)?, pl.lines.last()?);
+        let h = last.top + last.height - first.top;
+        let mut items = Vec::new();
+        push_para(&mut items, story, &[block], &pl, line, end, 0.0, 0.0, width, BorderRoom::default(), (0.0, 0.0), &ctx.doc.palette());
+        if !p.objects.is_empty() {
+            let at = ObjFrame { page: None, col: (0.0, width), para_y: (0.0, 0.0), table_chr: None, shifts: &[] };
+            let (back, front) = place_objects(ctx, story, &[block], p, &pl, (line, end), (0.0, 0.0), &at, &HashMap::new(), 0).flatten();
+            items.splice(0..0, back);
+            items.extend(front);
+        }
+        let down = h - bottom;
+        items.extend(whole.items.into_iter().filter(|it| !here(it) && v_span(it).0 >= bottom - 0.01).map(|mut it| {
+            it.translate(0.0, down);
+            it
+        }));
+        Some(NoteBox { id: self.id, items, h: whole.h + down, cont: true, width, before: self.before.clone(), widths })
     }
 }
 
@@ -1413,34 +1685,72 @@ impl PageBuilder<'_> {
     fn foot(&self) -> f32 {
         if self.stays { f32::MAX / 4.0 } else { self.bottom }
     }
-    /// The lowest bottom of the body text and tables on the current page, and of what takes no room but is
+    /// The lowest bottom of the body text and tables in the current column, and of what takes no room but is
     /// there to see.
     fn body_floor(&self) -> f32 {
         let Some(pg) = self.pages.last() else { return self.top };
         pg.items
             .iter()
-            .skip(self.page_items_start)
+            .skip(self.column_items_start)
             .filter(|it| matches!(it, Placed::Lines { story: StoryRef::Body, .. } | Placed::Cell { story: StoryRef::Body, .. }))
             .filter(|it| !is_mark(&self.marks, it) || is_framed(it, &self.palette, self.paper))
             .map(|it| v_span(it).1)
             .fold(self.top, f32::max)
     }
-    /// Place the collected footnotes at the bottom of the current page. When they don't all fit
-    /// below the body (`bottom`), the note that doesn't is split at a line and its rest, with
-    /// the notes after it, continues on the next page.
-    fn flush_notes(&mut self) {
+    /// How wide the footnotes of the current column are.
+    fn note_width(&self) -> f32 {
+        if self.cols.len() > 1 { self.col_w() } else { self.sect.text_width() }
+    }
+    /// Where the text of the current column must end with `notes` at its foot too.
+    fn above(&self, notes: &[NoteBox]) -> f32 {
+        let gap = if self.notes.is_empty() { NOTE_SEP } else { 0.0 };
+        let more = gap + notes.iter().map(|n| n.h).sum::<f32>();
+        if notes.is_empty() { self.bottom } else { self.bottom.min(self.orig_bottom - self.notes_h() - more) }
+    }
+    /// Takes `notes` to the foot of the current column: its text ends above them.
+    fn add_notes(&mut self, notes: Vec<NoteBox>) {
+        self.bottom = self.above(&notes);
+        self.notes.extend(notes);
+    }
+    /// Whether footnote `id` is at the foot of a column of the current page.
+    fn has_note(&self, id: u32) -> bool {
+        let at_foot = |it: &Placed| matches!(it, Placed::Lines { story, .. } if *story == StoryRef::Part(id));
+        self.notes.iter().any(|n| n.id == id) || self.feet.iter().any(at_foot)
+    }
+    /// Starts the next column: what is left of the footnotes too long for the one before is at its foot.
+    fn start_column(&mut self, ctx: &mut Ctx) {
+        self.y = self.top;
+        if !self.web && !self.carry.is_empty() {
+            let width = self.note_width();
+            let carry = std::mem::take(&mut self.carry);
+            self.notes.extend(carry.into_iter().map(|note| note.widened(ctx, width)));
+        }
+        self.open_column();
+    }
+    /// The current column takes text from here to its foot.
+    fn open_column(&mut self) {
+        self.bottom = self.limit.min(self.orig_bottom - self.notes_h());
+        self.column_items_start = self.pages.last().map_or(0, |page| page.items.len());
+    }
+    /// The collected footnotes go to the foot of the current column. When they don't all fit below the
+    /// text (`bottom`), the note that doesn't is split at a line and its rest, with the notes after it,
+    /// continues in the next column.
+    fn end_column(&mut self) {
         if self.notes.is_empty() {
             return;
         }
         let total = self.notes_h();
-        let x = self.sect.margin_left + self.sect.gutter;
+        let (x, width) = match self.region.cols.get(self.col) {
+            Some((x, w)) if self.region.cols.len() > 1 => (self.region.x + x, *w),
+            _ => (self.region.x, self.region.width),
+        };
         // The note area starts below the text (a page of continued notes alone: at its top).
         let area = self.bottom.max(self.body_floor());
         let fits = total <= self.orig_bottom - area + 0.01;
         let top = if fits { self.orig_bottom - total } else { area };
         let mut y = top + NOTE_SEP;
         let notes = std::mem::take(&mut self.notes);
-        // A page that starts with a continued note gets the full-width continuation separator.
+        // A column that starts with a continued note gets a continuation separator as wide as it is.
         let cont = notes.first().is_some_and(|n| n.cont);
         let mut placed = Vec::new();
         let mut rest = notes.into_iter();
@@ -1452,7 +1762,7 @@ impl PageBuilder<'_> {
                 placed.push((n, ny));
                 continue;
             }
-            // Split at the last line that fits. The page's first note always leaves something
+            // Split at the last line that fits. The column's first note always leaves something
             // here (its first line, or all of it if it can't be split), so continuing ends.
             let first = placed.is_empty();
             let cuts = n.cuts();
@@ -1460,6 +1770,7 @@ impl PageBuilder<'_> {
                 Some(c) => {
                     let (head, tail) = n.split(c);
                     placed.push((head, y));
+                    y += c;
                     self.carry.push(tail);
                 }
                 None if first => placed.push((n, y)),
@@ -1468,16 +1779,45 @@ impl PageBuilder<'_> {
             self.carry.extend(rest.by_ref());
             break;
         }
-        if let Some(pg) = self.pages.last_mut() {
-            let len = if cont { self.sect.text_width() } else { 144.0 };
-            let sy = top + NOTE_SEP / 2.0;
-            pg.items.push(Placed::Rule { x0: x, y0: sy, x1: x + len, y1: sy, border: Border::single(0.5) });
-            for (n, ny) in placed {
-                for mut it in n.items {
-                    it.translate(x, ny);
-                    pg.items.push(it);
+        // What the last line leaves over is above the notes.
+        let down = if fits { 0.0 } else { (self.orig_bottom - y).max(0.0) };
+        let len = if cont { width } else { width.min(144.0) };
+        let sy = top + NOTE_SEP / 2.0 + down;
+        self.feet_top = self.feet_top.min(top + down);
+        self.feet.push(Placed::Rule { x0: x, y0: sy, x1: x + len, y1: sy, border: Border::single(0.5) });
+        for (n, ny) in placed {
+            for mut it in n.items {
+                it.translate(x, ny + down);
+                self.feet.push(it);
+            }
+        }
+    }
+    /// The footnotes on the current page so far stay there when columns laid out in another way go on below
+    /// its text: those of a section in one column go to the foot of the first of the new columns (`lay` lays a
+    /// note out as wide as it), others stay where they are, and what comes ends above them.
+    fn change_columns(&mut self, sect: &SectionProps, mut lay: impl FnMut(u32, f32) -> Option<NoteBox>) {
+        let cols = sect.column_boxes();
+        if self.cols.len() == 1 && cols.len() > 1 && self.feet.is_empty() && self.notes.iter().all(|n| !n.cont) {
+            let width = cols.first().map_or(0.0, |c| c.1);
+            for note in &mut self.notes {
+                if let Some(laid) = lay(note.id, width) {
+                    *note = laid;
                 }
             }
+        } else if self.cols.len() > 1 || cols.len() > 1 {
+            self.end_column();
+            self.orig_bottom = self.orig_bottom.min(self.feet_top);
+        }
+    }
+    /// The page is full or done: its footnotes join it.
+    fn end_page(&mut self) {
+        self.end_column();
+        self.end_region(None);
+        self.apply_valign();
+        let feet = std::mem::take(&mut self.feet);
+        self.feet_top = f32::MAX;
+        if let Some(page) = self.pages.last_mut() {
+            page.items.extend(feet);
         }
     }
     /// Section vertical alignment: move the page's body down (centre/bottom).
@@ -1490,7 +1830,7 @@ impl PageBuilder<'_> {
         if self.web {
             return;
         }
-        let space = (self.orig_bottom - self.notes_h() - self.y).max(0.0) * k;
+        let space = (self.orig_bottom.min(self.feet_top) - self.y).max(0.0) * k;
         let start = self.page_items_start;
         if let Some(pg) = self.pages.last_mut() {
             for it in pg.items.iter_mut().skip(start) {
@@ -1505,10 +1845,8 @@ impl PageBuilder<'_> {
         self.excl.extend(seeds);
     }
 
-    fn new_page(&mut self, first_block: usize, body_top: f32) {
-        self.end_region(None);
-        self.apply_valign();
-        self.flush_notes();
+    fn new_page(&mut self, ctx: &mut Ctx, first_block: usize, body_top: f32) {
+        self.end_page();
         self.excl.clear();
         self.join_seeds(self.pages.len());
         self.float_tables.clear();
@@ -1546,11 +1884,24 @@ impl PageBuilder<'_> {
                         (body.x - sp(&b.left, 0.0), body.right() + sp(&b.right, 0.0), body_top - sp(&b.top, 0.0), body_bottom + sp(&b.bottom, 0.0))
                     }
                 };
-                let (from, to) = (x0 - half_width(b.left.as_ref()), x1 + half_width(b.right.as_ref()));
-                for (e, a, bb) in
-                    [(&b.top, (from, y0), (to, y0)), (&b.bottom, (from, y1), (to, y1)), (&b.left, (x0, y0), (x0, y1)), (&b.right, (x1, y0), (x1, y1))]
-                {
-                    if let Some(e) = e.clone().filter(Border::is_visible) {
+                let half = |e: &Option<Border>| borders::half(e.as_ref());
+                let (from, to) = (x0 - half(&b.left), x1 + half(&b.right));
+                // One line ends at the middle of those it meets, several at the far side.
+                let past = |e: &Option<Border>| if e.as_ref().is_some_and(borders::several) { half(e) } else { 0.0 };
+                let (head, foot) = (y0 - past(&b.top), y1 + past(&b.bottom));
+                let (sides, ends) = ((b.left.as_ref(), b.right.as_ref()), (b.top.as_ref(), b.bottom.as_ref()));
+                for (edge, e, a, bb, corners) in [
+                    (borders::Edge::Top, &b.top, (from, y0), (to, y0), sides),
+                    (borders::Edge::Bottom, &b.bottom, (from, y1), (to, y1), sides),
+                    (borders::Edge::Left, &b.left, (x0, head), (x0, foot), ends),
+                    (borders::Edge::Right, &b.right, (x1, head), (x1, foot), ends),
+                ] {
+                    let Some(e) = e.clone().filter(Border::is_visible) else { continue };
+                    if borders::several(&e) {
+                        let flat = matches!(edge, borders::Edge::Top | borders::Edge::Bottom);
+                        let (across, along) = if flat { (a.1, (a.0, bb.0)) } else { (a.0, (a.1, bb.1)) };
+                        decor.extend(borders::rules(edge, across - borders::extent(&e) / 2.0, along, corners, &e));
+                    } else {
                         decor.push(Placed::Rule { x0: a.0, y0: a.1, x1: bb.0, y1: bb.1, border: e });
                     }
                 }
@@ -1564,18 +1915,11 @@ impl PageBuilder<'_> {
         self.cols = s.column_boxes();
         self.top = body_top;
         self.mid_page = false;
-        self.bottom = body_bottom;
-        if let Some((_, bottom)) = self.balance_at.filter(|(at, _)| *at + 1 == self.pages.len()) {
-            self.bottom = self.bottom.min(bottom).max(body_top + 1.0);
-        }
-        self.orig_bottom = self.bottom;
+        self.orig_bottom = body_bottom;
+        let balanced = self.balance_at.filter(|(at, _)| *at + 1 == self.pages.len());
+        self.limit = balanced.map_or(f32::MAX, |(_, bottom)| bottom.max(body_top + 1.0));
         self.stays = false;
-        self.y = self.top;
-        // Notes continued from the page before come first in this page's note area.
-        if !self.carry.is_empty() && !self.web {
-            self.notes = std::mem::take(&mut self.carry);
-            self.bottom -= self.notes_h();
-        }
+        self.start_column(ctx);
     }
     /// Ends the current page's column region: lines between its columns (Layout › Columns › Line
     /// between), each beside a column that holds something. A region
@@ -1595,12 +1939,15 @@ impl PageBuilder<'_> {
             None => region.bottom,
         };
         let mut rules = Vec::new();
-        for pair in region.cols.windows(2) {
+        // (What reaches over from the column before, a table wider than that, fills no column.)
+        for pair in region.cols.windows(2).take(self.col) {
             let [(ax, aw), (bx, bw)] = pair else { continue };
             let (left, right) = (region.x + bx, region.x + bx + bw);
             let filled = items.iter().filter(|it| region_content(it)).any(|it| item_left(it).is_some_and(|x| x >= left - 0.5 && x < right));
             if filled && bottom > region.top {
-                let x = region.x + (ax + aw + bx) / 2.0;
+                // In the middle between the two, its width on the side of the first.
+                let middle = if ax < bx { (ax + aw + bx) / 2.0 } else { (bx + bw + ax) / 2.0 };
+                let x = region.x + middle;
                 rules.push(Placed::Rule { x0: x, y0: region.top, x1: x, y1: bottom, border: Border::single(0.5) });
             }
         }
@@ -1621,12 +1968,13 @@ impl PageBuilder<'_> {
         self.y <= self.top + 0.01 && !(self.mid_page && self.cols.len() <= 1)
     }
     /// Move to the next column or page.
-    fn advance(&mut self, block: usize, body_top: f32) {
+    fn advance(&mut self, ctx: &mut Ctx, block: usize, body_top: f32) {
         if self.col + 1 < self.cols.len() {
+            self.end_column();
             self.col += 1;
-            self.y = self.top;
+            self.start_column(ctx);
         } else {
-            self.new_page(block, body_top);
+            self.new_page(ctx, block, body_top);
         }
     }
     fn page(&mut self) -> Option<&mut Page> {
@@ -1642,6 +1990,8 @@ impl PageBuilder<'_> {
             floats: page.and_then(|i| self.floats.get(&i)).cloned(),
             notes: self.notes.clone(),
             carry: self.carry.clone(),
+            feet: self.feet.clone(),
+            feet_top: self.feet_top,
             excl: self.excl.clone(),
             float_tables: self.float_tables.clone(),
             apart: self.apart.clone(),
@@ -1651,9 +2001,11 @@ impl PageBuilder<'_> {
             top: self.top,
             bottom: self.bottom,
             orig_bottom: self.orig_bottom,
+            limit: self.limit,
             number: self.number,
             line_no: self.line_no,
             page_items_start: self.page_items_start,
+            column_items_start: self.column_items_start,
             mid_page: self.mid_page,
             after_break: self.after_break,
             region: self.region.clone(),
@@ -1673,6 +2025,8 @@ impl PageBuilder<'_> {
         }
         self.notes = s.notes.clone();
         self.carry = s.carry.clone();
+        self.feet = s.feet.clone();
+        (self.feet_top, self.limit, self.column_items_start) = (s.feet_top, s.limit, s.column_items_start);
         self.excl = s.excl.clone();
         self.float_tables = s.float_tables.clone();
         self.apart = s.apart.clone();
@@ -1692,6 +2046,8 @@ struct PageSnapshot {
     floats: Option<Vec<Layered>>,
     notes: Vec<NoteBox>,
     carry: Vec<NoteBox>,
+    feet: Vec<Placed>,
+    feet_top: f32,
     excl: Vec<(Rect, para::Clear)>,
     float_tables: Vec<Rect>,
     apart: Apart,
@@ -1701,9 +2057,11 @@ struct PageSnapshot {
     top: f32,
     bottom: f32,
     orig_bottom: f32,
+    limit: f32,
     number: u32,
     line_no: Option<u32>,
     page_items_start: usize,
+    column_items_start: usize,
     mid_page: bool,
     after_break: bool,
     region: ColumnRegion,
@@ -1755,7 +2113,11 @@ fn place_blocks(ctx: &mut Ctx, pb: &mut PageBuilder, first: usize, last: usize, 
         let pages = pb.pages.len();
         let mut before = watched.then(|| (pb.snapshot(), ctx.snapshot()));
         if next_page.contains(&block) && !pb.stays {
-            pb.col = pb.cols.len().saturating_sub(1);
+            if pb.col + 1 < pb.cols.len() {
+                pb.end_column();
+                pb.col = pb.cols.len() - 1;
+                pb.start_column(ctx);
+            }
             pb.y = pb.foot();
         }
         match &**b {
@@ -1874,6 +2236,7 @@ fn balance_columns(ctx: &mut Ctx, pb: &mut PageBuilder, first: usize, last: usiz
         return;
     }
     let items = page.page.as_ref().map_or(0, |p| p.items.len());
+    let first_end = pb.first_end.unwrap_or(page.y);
     // A lower bottom may only split paragraphs as their own rules allow (as the section's
     // unbalanced placement did): never a paragraph kept together, nor leaving a single line of
     // a paragraph under widow control.
@@ -1881,14 +2244,15 @@ fn balance_columns(ctx: &mut Ctx, pb: &mut PageBuilder, first: usize, last: usiz
     let fits = |ctx: &mut Ctx, pb: &mut PageBuilder, bottom: f32| {
         pb.restore(page);
         ctx.restore(walk);
+        pb.limit = bottom;
         pb.bottom = bottom.min(page.bottom);
         place_blocks(ctx, pb, first, last, body_top);
         pb.pages.len() == page.pages && broken_splits(pb, items) <= allowed
     };
-    // The lowest bottom that holds the section on this page, to half a point.
-    let (mut lo, mut hi) = (page.y, page.bottom);
+    // The lowest bottom that holds the section on this page, and its first line with the space after it.
+    let (mut lo, mut hi) = (first_end.min(page.bottom), page.bottom);
     for _ in 0..24 {
-        if hi - lo <= 0.5 {
+        if hi - lo <= BALANCE_EDGE {
             break;
         }
         let mid = (lo + hi) / 2.0;
@@ -1905,15 +2269,39 @@ fn balance_columns(ctx: &mut Ctx, pb: &mut PageBuilder, first: usize, last: usiz
         place_blocks(ctx, pb, first, last, body_top);
         return;
     }
-    // The section ends below its tallest column; the empty paragraph that only ends it takes no
-    // room there either (see `place_para`).
-    let tallest = pb
-        .pages
-        .last()
-        .map(|p| p.items.iter().skip(items).filter(|it| !is_mark(&pb.marks, it)).map(|it| v_span(it).1).fold(pb.y, f32::max))
-        .unwrap_or(pb.y);
-    pb.bottom += page.bottom - hi;
-    pb.y = tallest;
+    let own = pb.pages.last().and_then(|p| p.items.get(items..)).unwrap_or(&[]);
+    let foot = balanced_foot(pb, own.iter()).max(first_end);
+    end_balanced(pb, foot);
+}
+
+/// How much lower than it has to be the bottom of balanced columns may be, points: less than what the same
+/// lines beside each other differ by.
+const BALANCE_EDGE: f32 = 0.05;
+
+/// Where a balanced section ends: below the tallest of its columns, which hold `items`. The spaces after
+/// their last paragraphs, the line of a column break and the empty paragraph that only ends the section (see
+/// `place_para`) take no room there.
+fn balanced_foot<'a>(pb: &PageBuilder, items: impl Iterator<Item = &'a Placed>) -> f32 {
+    let spaced = pb.prev.as_ref().map_or(0.0, |(_, _, after)| *after);
+    let bottom = |it: &Placed| match it {
+        Placed::Lines { para, l0, l1, y, .. } => {
+            let broken = l1.checked_sub(1).and_then(|k| para.lines.get(k)).is_some_and(|l| l.end == LineEnd::ColumnBreak && l.c1 <= l.c0 + 1);
+            let end = if broken { l1 - 1 } else { *l1 };
+            (end > *l0).then(|| item_bottom(*y, para, *l0, end)).flatten()
+        }
+        _ => Some(v_span(it).1),
+    };
+    items.filter(|it| !is_mark(&pb.marks, it)).filter_map(bottom).fold(pb.y - spaced, f32::max)
+}
+
+/// The columns are balanced and end at `foot`: what comes goes on there.
+fn end_balanced(pb: &mut PageBuilder, foot: f32) {
+    pb.limit = f32::MAX;
+    pb.bottom = pb.orig_bottom - pb.notes_h();
+    pb.y = foot;
+    if let Some(mark) = pb.mark_end.take() {
+        pb.prev = Some(mark);
+    }
 }
 
 /// [`balance_columns`] for a section that runs on to later pages: its last page is balanced,
@@ -1934,7 +2322,7 @@ fn balance_last_page(ctx: &mut Ctx, pb: &mut PageBuilder, first: usize, last: us
     };
     let (mut lo, mut hi) = (top, natural);
     for _ in 0..24 {
-        if hi - lo <= 0.5 {
+        if hi - lo <= BALANCE_EDGE {
             break;
         }
         let mid = (lo + hi) / 2.0;
@@ -1950,13 +2338,9 @@ fn balance_last_page(ctx: &mut Ctx, pb: &mut PageBuilder, first: usize, last: us
         place_blocks(ctx, pb, first, last, body_top);
         return;
     }
-    let tallest = pb
-        .pages
-        .last()
-        .map(|p| p.items.iter().filter(|it| region_content(it) && !is_mark(&pb.marks, it)).map(|it| v_span(it).1).fold(pb.y, f32::max))
-        .unwrap_or(pb.y);
-    pb.bottom += natural - hi;
-    pb.y = tallest;
+    let items = pb.pages.last().map_or(&[][..], |p| &p.items);
+    let foot = balanced_foot(pb, items.iter().filter(|it| region_content(it)));
+    end_balanced(pb, foot);
 }
 
 /// Lay out the whole document.
@@ -2046,6 +2430,7 @@ fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions
         cells: None,
         vertical: false,
         margins: None,
+        gone: false,
         upright: para::Upright::default(),
         kern_marks: doc.kerns_punctuation(),
         held: para::Held::Page,
@@ -2090,13 +2475,18 @@ fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions
         web,
         notes: Vec::new(),
         carry: Vec::new(),
+        feet: Vec::new(),
+        feet_top: f32::MAX,
         orig_bottom: 0.0,
+        limit: f32::MAX,
         stays: false,
         prev: None,
         excl: Vec::new(),
         para_excl: Vec::new(),
         apart: Apart::default(),
         balance_at: None,
+        first_end: None,
+        mark_end: None,
         marks: doc
             .body
             .iter()
@@ -2109,6 +2499,7 @@ fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions
         float_tables: Vec::new(),
         line_no: None,
         page_items_start: 0,
+        column_items_start: 0,
         section_first: 0,
         next_continuous: false,
         mid_page: false,
@@ -2172,22 +2563,24 @@ fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions
             if restart.is_some() {
                 pb.next_number = restart;
             }
-            pb.new_page(block, first_top);
+            pb.new_page(&mut ctx, block, first_top);
             if !web && matches!(start, SectionStart::EvenPage | SectionStart::OddPage) {
                 let want_even = start == SectionStart::EvenPage;
                 if pb.number.is_multiple_of(2) != want_even {
                     if let Some(page) = pb.pages.last_mut() {
                         page.blank = true;
                     }
-                    pb.new_page(block, body_top);
+                    pb.new_page(&mut ctx, block, body_top);
                 }
             }
-        } else if pb.y >= pb.bottom - 0.01 {
+        } else if pb.y >= pb.bottom.min(pb.feet_top) - 0.01 {
             // Continuous, but the page is full: the section starts the next page.
-            pb.new_page(block, body_top);
+            pb.new_page(&mut ctx, block, body_top);
         } else {
             // Continuous: new column layout below the current text.
             let y = pb.y;
+            let columns = pb.cols.len().max(sect.column_boxes().len());
+            pb.change_columns(sect, |id, width| note_box(&mut ctx, id, width));
             pb.end_region(Some(y));
             let start = pb.pages.last().map_or(0, |page| page.items.len());
             pb.region = ColumnRegion::start(sect, y, start, web);
@@ -2195,6 +2588,9 @@ fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions
             pb.col = 0;
             pb.mid_page = pb.y > pb.pages.last().map_or(pb.y, |p| p.body.y) + 0.01;
             pb.top = pb.y;
+            if columns > 1 {
+                pb.open_column();
+            }
         }
         let last = (*end).min(doc.body.len().saturating_sub(1));
         pb.section_first = block;
@@ -2202,6 +2598,7 @@ fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions
         let balance = pb.next_continuous && sect.columns.count > 1;
         let before = balance.then(|| (pb.snapshot(), ctx.snapshot()));
         if block <= last {
+            (pb.first_end, pb.mark_end) = (None, None);
             place_blocks(&mut ctx, &mut pb, block, last, body_top);
             if let Some((page, walk)) = &before {
                 balance_columns(&mut ctx, &mut pb, block, last, body_top, page, walk);
@@ -2210,7 +2607,7 @@ fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions
         block = block.max(last + 1);
     }
     if pb.pages.is_empty() {
-        pb.new_page(0, sect_ref.margin_top);
+        pb.new_page(&mut ctx, 0, sect_ref.margin_top);
     }
     // Endnotes after the last paragraph.
     let endnotes: Vec<u32> = {
@@ -2224,51 +2621,23 @@ fn layout_numbered(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions
         ids.sort();
         ids.into_iter().map(|(_, id)| id).collect()
     };
-    if !endnotes.is_empty() && !web {
-        pb.y += 12.0;
-        let (x, ry) = (pb.col_x(), pb.y);
-        if let Some(pg) = pb.page() {
-            pg.items.push(Placed::Rule {
-                x0: x,
-                y0: ry,
-                x1: x + 144.0,
-                y1: ry,
-                border: Border { style: kition_doc_doc::props::BorderStyle::Single, width: 0.5, color: None, space: 0.0, color_kept: None },
-            });
-        }
-        pb.y += 8.0;
-        for id in endnotes {
-            let Some(part) = doc.parts.get(&id) else { continue };
-            let blocks = part.blocks.clone();
-            let BoxLayout { items, height: h, .. } = layout_box(&mut ctx, StoryRef::Part(id), &blocks, &[], pb.col_w(), None, 0, None);
-            if pb.y + h > pb.bottom && !pb.at_top() {
-                pb.advance(block, pb.top);
-            }
-            let (x, y) = (pb.col_x(), pb.y);
-            if let Some(pg) = pb.page() {
-                for mut it in items {
-                    it.translate(x, y);
-                    pg.items.push(it);
-                }
-            }
-            pb.y += h;
-        }
+    if !web {
+        place_endnotes(&mut ctx, &mut pb, endnotes, block);
     }
-    pb.end_region(None);
-    pb.apply_valign();
-    pb.flush_notes();
-    // Footnotes still continuing after the last page get pages of their own. Each page takes at
-    // least a line of the first note, so this ends; the cap is a backstop.
+    pb.end_column();
+    // Footnotes still continuing after the last column get more columns and pages of their own. Each takes
+    // at least a line of the first note, so this ends; the cap is a backstop.
     let last_block = doc.body.len().saturating_sub(1);
     for _ in 0..MAX_NOTE_PAGES {
         if pb.carry.is_empty() {
             break;
         }
         let top = pb.top;
-        pb.new_page(last_block, top);
-        pb.flush_notes();
+        pb.advance(&mut ctx, last_block, top);
+        pb.end_column();
     }
     pb.carry.clear();
+    pb.end_page();
     let mut pages = pb.pages;
     for (i, floats) in pb.floats {
         if let Some(page) = pages.get_mut(i) {
@@ -2390,7 +2759,7 @@ fn story_areas(ctx: &mut Ctx, sect: &SectionProps, story: Option<u32>, top: f32,
     let origin = (sect.margin_left + sect.gutter, top);
     let (counters, eq_count) = (ctx.counters.clone(), ctx.eq_count);
     let frame = PageFrame { sect, origin, even };
-    let laid = off_grid(ctx, |ctx| layout_box(ctx, StoryRef::Part(id), &blocks, &[], sect.text_width(), None, 0, Some(frame)));
+    let laid = off_grid(ctx, |ctx| layout_box(ctx, StoryRef::Part(id), &blocks, &[], sect.text_width(), None, 0, Some(frame), None));
     (ctx.counters, ctx.eq_count) = (counters, eq_count);
     laid.areas.into_iter().map(|(r, clear)| (Rect::new(r.x + origin.0, r.y + origin.1, r.w, r.h), clear)).collect()
 }
@@ -2402,7 +2771,7 @@ fn body_top_for(ctx: &mut Ctx, sect: &SectionProps, header: Option<u32>) -> f32 
     let blocks = part.blocks.clone();
     // Placed as `headers_footers` draws it, so page-relative floats wrap the same way.
     let frame = PageFrame { sect, origin: (sect.margin_left + sect.gutter, sect.header), even: false };
-    let h = off_grid(ctx, |ctx| layout_box(ctx, StoryRef::Part(id), &blocks, &[], sect.text_width(), None, 0, Some(frame)).height);
+    let h = off_grid(ctx, |ctx| layout_box(ctx, StoryRef::Part(id), &blocks, &[], sect.text_width(), None, 0, Some(frame), None).height);
     // The body starts right below a header that reaches past the top margin, no gap.
     sect.margin_top.max(sect.header + h)
 }
@@ -2412,7 +2781,7 @@ fn footer_top_for(ctx: &mut Ctx, sect: &SectionProps, footer: Option<u32>) -> f3
     let Some(id) = footer else { return f32::MAX };
     let Some(part) = ctx.doc.parts.get(&id) else { return f32::MAX };
     let blocks = part.blocks.clone();
-    let h = off_grid(ctx, |ctx| layout_box(ctx, StoryRef::Part(id), &blocks, &[], sect.text_width(), None, 0, None).height);
+    let h = off_grid(ctx, |ctx| layout_box(ctx, StoryRef::Part(id), &blocks, &[], sect.text_width(), None, 0, None, None).height);
     sect.page_height - sect.footer - h
 }
 
@@ -2439,11 +2808,14 @@ struct PageFrame<'a> {
 /// it never wraps.
 const FIT_SLACK: f32 = 0.1;
 
+/// How often a text box that takes its size from its text is measured again at most.
+const FIT_ROUNDS: usize = 4;
+
 /// [`layout_box`] for measuring only: the list counters and equation numbers are left as they
 /// were, so a text box measured before it is laid out numbers its lists from 1.
 fn measure_box(ctx: &mut Ctx, story: StoryRef, blocks: &Blocks, width: f32, depth: usize) -> BoxLayout {
     let (counters, eq_count) = (ctx.counters.clone(), ctx.eq_count);
-    let laid = layout_box(ctx, story, blocks, &[], width, None, depth, None);
+    let laid = layout_box(ctx, story, blocks, &[], width, None, depth, None, None);
     (ctx.counters, ctx.eq_count) = (counters, eq_count);
     laid
 }
@@ -2454,17 +2826,18 @@ fn warped(o: &InlineObject) -> Option<&kition_doc_doc::drawing::Geom> {
     warp.preset_name().is_some_and(kition_office_core::warp::is_warp).then_some(warp)
 }
 
-/// The size (`w` × `h`) a floating object is placed at: its own, or for a text box that fits its
+/// The size (`w` × `h`) an object is placed at: its own, or for a text box that fits its
 /// text: unwrapped (`wrap="none"` with `a:spAutoFit`), its widest line and its
 /// text's height within its margins; wrapped (`a:spAutoFit` alone), its own width and its text's
-/// height. Art text that isn't wrapped fills a shape as wide as its widest line, whatever width the
+/// height. An unwrapped one of a VML drawing is as wide as its widest line in any case. Art text that isn't wrapped fills a shape as wide as its widest line, whatever width the
 /// shape was given.
 fn placed_size(ctx: &mut Ctx, o: &InlineObject, w: f32, h: f32, depth: usize) -> (f32, f32) {
     let InlineObject::Shape { story: Some(id), text: Some(_), .. } = o else { return (w, h) };
-    let frame = text_frame(o);
-    let art = !frame.wrap && warped(o).is_some() && !matches!(o, InlineObject::Shape { vml: Some(_), .. });
+    let frame = text_frame(o, w, h);
+    let vml = matches!(o, InlineObject::Shape { vml: Some(_), .. });
+    let wide = !frame.wrap && warped(o).is_some() != vml;
     let Some(blocks) =
-        ctx.doc.parts.get(id).filter(|p| (frame.resize || art) && p.kind == kition_doc_doc::PartKind::TextBox).map(|p| p.blocks.clone())
+        ctx.doc.parts.get(id).filter(|p| (frame.resize || wide) && p.kind == kition_doc_doc::PartKind::TextBox).map(|p| p.blocks.clone())
     else {
         return (w, h);
     };
@@ -2472,24 +2845,57 @@ fn placed_size(ctx: &mut Ctx, o: &InlineObject, w: f32, h: f32, depth: usize) ->
         return (w, h);
     }
     let [il, it, ir, ib] = frame.insets;
+    let as_wide = |text: f32| grown_to(w, text, |w| text_frame(o, w, h).insets.iter().step_by(2).sum());
+    let as_tall = |w: f32, text: f32| grown_to(h, text, |h| text_frame(o, w, h).insets.iter().skip(1).step_by(2).sum());
     let size = if !frame.wrap {
         // Laid out unwrapped: wide enough for any line.
         let laid = measure_box(ctx, StoryRef::Part(*id), &blocks, MAX_FIT_WIDTH, depth + 1);
         let along = widest_line(&laid.items) + FIT_SLACK;
         if frame.turn().is_turned() {
-            (if frame.resize { laid.height + il + ir } else { w }, along + it + ib)
+            let w = if frame.resize { as_wide(laid.height) } else { w };
+            (w, as_tall(w, along))
         } else {
-            (along + il + ir, if frame.resize { laid.height + it + ib } else { h })
+            let w = as_wide(along);
+            (w, if frame.resize { as_tall(w, laid.height) } else { h })
         }
-    } else if frame.turn().is_turned() {
-        let laid = measure_box(ctx, StoryRef::Part(*id), &blocks, (h - it - ib).max(12.0), depth + 1);
-        (laid.height + il + ir, h)
     } else {
-        let laid = measure_box(ctx, StoryRef::Part(*id), &blocks, (w - il - ir).max(12.0), depth + 1);
-        (w, laid.height + it + ib)
+        // Its outline may leave less room beside the text the taller the text makes it: then that wraps again.
+        let turned = frame.turn().is_turned();
+        let mut size = (w, h);
+        let mut beside = if turned { it + ib } else { il + ir };
+        for _ in 0..FIT_ROUNDS {
+            let along = if turned { h } else { w };
+            let laid = measure_box(ctx, StoryRef::Part(*id), &blocks, (along - beside).max(12.0), depth + 1);
+            size = if turned { (as_wide(laid.height), h) } else { (w, as_tall(w, laid.height)) };
+            let [l, t, r, b] = text_frame(o, size.0, size.1).insets;
+            let now = if turned { t + b } else { l + r };
+            if now <= beside + 0.01 {
+                break;
+            }
+            beside = now;
+        }
+        size
     };
     ctx.boxes.leave();
     size
+}
+
+/// How large a box is, which was `size`, that takes its size from `text` between `margins`, which depend on its
+/// size: as large as those it had ask for, and larger where its own leave too little room for the text.
+fn grown_to(size: f32, text: f32, margins: impl Fn(f32) -> f32) -> f32 {
+    let first = text + margins(size);
+    let mut grown = first;
+    for _ in 0..64 {
+        let next = text + margins(grown);
+        if next <= grown + 0.005 {
+            break;
+        }
+        grown = next;
+        if !(0.0..=MAX_OBJECT).contains(&grown) {
+            return first;
+        }
+    }
+    grown
 }
 
 /// A floating object's width from its share of an area of the page (`wp14:sizeRelH`); else
@@ -2506,19 +2912,25 @@ fn rel_width(float: &Float, sect: Option<&SectionProps>, w: f32) -> f32 {
     if width.is_finite() && width > 0.0 { width.clamp(1.0, MAX_OBJECT) } else { w }
 }
 
-/// The width of the widest laid-out line in `items`: its indent and its letters, wherever its
-/// alignment set them.
+/// The width of the widest laid-out line in `items`: its indent, its number and its letters,
+/// wherever its alignment set them.
 fn widest_line(items: &[Placed]) -> f32 {
-    items
-        .iter()
-        .filter_map(|item| match item {
-            Placed::Lines { para, l0, l1, .. } => para
-                .lines
-                .get(*l0..*l1)
-                .map(|lines| lines.iter().map(|l| l.left.max(0.0) + l.end_x() - l.xs.first().copied().unwrap_or(l.left)).fold(0.0f32, f32::max)),
-            _ => None,
-        })
-        .fold(0.0f32, f32::max)
+    let mut widest = 0.0f32;
+    for item in items {
+        let Placed::Lines { para, l0, l1, .. } = item else { continue };
+        for (k, line) in para.lines.iter().enumerate().take(*l1).skip(*l0) {
+            let (mut from, mut to) = if line.vis.is_empty() {
+                (line.xs.first().copied().unwrap_or(line.left), line.end_x())
+            } else {
+                line.vis.iter().fold((f32::MAX, f32::MIN), |(from, to), v| (from.min(v.x), to.max(v.x + v.w)))
+            };
+            if let Some(label) = para.label.as_ref().filter(|_| k == 0) {
+                (from, to) = (from.min(label.x), to.max(label.x + label.width));
+            }
+            widest = widest.max(line.left.min(from).max(0.0) + to - from);
+        }
+    }
+    widest
 }
 
 /// The width a text box that fits its text is laid out in to measure its lines, points.
@@ -3021,7 +3433,7 @@ fn place_objects(
             } else {
                 let cx = x + line.cl_left(k).unwrap_or(0.0);
                 let shift = pl.styles.get(c.style as usize).map_or(0.0, |st| st.shift);
-                display::inline_rect(Some(obj), cx, y + (line.baseline - fl.top) - shift, c.adv, c.obj_h)
+                display::inline_rect_of(pl, oi, Some(obj), cx, y + (line.baseline - fl.top) - shift, c.adv, c.obj_h)
             };
             let behind_text = float.wrap == Wrap::BehindText;
             // A floating object's drawing (in its layer), its area and its text boxes' text go
@@ -3051,26 +3463,27 @@ fn place_objects(
                     Point::new(at.col.0 + shift.x, y + shift.y)
                 },
             });
-            // Its text (a group: its text boxes', each where the group's turn carries it; the
-            // text itself stays upright), unless the box budget says no (a box inside itself,
-            // too deep, too many).
+            // Its text (a group: its text boxes', each where the group's turn carries it),
+            // unless the box budget says no (a box inside itself, too deep, too many).
             let centre = Point::new(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
             let flat = flattened(obj);
-            let boxes: Vec<(u32, Rect, TextFrame)> = match obj {
+            let boxes: Vec<(u32, Rect, Spin, TextFrame)> = match obj {
                 InlineObject::Group { .. } => group_members(obj, rect)
                     .into_iter()
                     .filter_map(|(r, c)| {
-                        c.text_box()
-                            .filter(|id| ctx.doc.parts.get(id).is_some_and(|p| p.kind == kition_doc_doc::PartKind::TextBox))
-                            .map(|id| (id, carried(r, float.spin(), centre), text_frame(c)))
+                        c.text_box().filter(|id| ctx.doc.parts.get(id).is_some_and(|p| p.kind == kition_doc_doc::PartKind::TextBox)).map(|id| {
+                            let own = c.frame().map(|(_, _, f)| f.spin()).unwrap_or_default();
+                            (id, carried(r, float.spin(), centre), own.within(float.spin()), text_frame(c, r.w, r.h))
+                        })
                     })
                     .collect(),
-                _ => text_box.map(|id| (id, rect, text_frame(obj))).into_iter().collect(),
+                _ => text_box.map(|id| (id, rect, float.spin(), text_frame(obj, rect.w, rect.h))).into_iter().collect(),
             };
-            for (id, rect, frame) in boxes {
+            for (id, rect, spin, frame) in boxes {
                 if !ctx.boxes.enter(id) {
                     continue;
                 }
+                let (rect, spin) = text_turn(rect, spin, frame.upright);
                 // The text within the frame's margins, set up and down by its anchor.
                 let [il, it, ir, ib] = frame.insets;
                 let mut margins = Rect::new(rect.x + il, rect.y + it, (rect.w - il - ir).max(12.0), (rect.h - it - ib).max(0.0));
@@ -3092,7 +3505,7 @@ fn place_objects(
                         margins.h = margins.h.max(unwrapped.height);
                     }
                 }
-                let laid = layout_box(ctx, StoryRef::Part(id), &blocks, &[], width, None, depth + 1, None);
+                let laid = layout_box(ctx, StoryRef::Part(id), &blocks, &[], width, None, depth + 1, None, None);
                 ctx.upright = around;
                 ctx.boxes.leave();
                 let layer = if behind_text { &mut drawn } else { &mut over };
@@ -3121,8 +3534,13 @@ fn place_objects(
                         },
                         _ => false,
                     });
+                // Art text turns with its own outline.
+                let spun = warp.is_none() && !spin.is_identity();
                 if flat {
-                    layer.push(Placed::Flat { rect, items: fitted.len() + usize::from(warp.is_some()) + usize::from(clip) });
+                    layer.push(Placed::Flat { rect, items: fitted.len() + [warp.is_some(), spun, clip].into_iter().filter(|on| *on).count() });
+                }
+                if spun {
+                    layer.push(Placed::Spun { rect, spin, text_box: id, items: fitted.len() + usize::from(clip) });
                 }
                 layer.extend(warp);
                 if clip {
@@ -3142,21 +3560,40 @@ fn place_objects(
                     layer.push(item);
                 }
             }
+            // In a table cell it is marked as one: an inline one goes with its line.
+            let area = if floating { float.spin().bounds(rect) } else { Rect::new(rect.x, y + line.top - fl.top, rect.w, line.height) };
+            let marked = |items: Vec<Placed>| {
+                let mark = (ctx.held == para::Held::Cell && !items.is_empty()).then_some(Placed::Whole { rect: area, items: items.len() });
+                mark.into_iter().chain(items).collect::<Vec<_>>()
+            };
             if floating {
                 if behind_text {
-                    out.floats.push(Layered { behind: true, z: float.z, items: drawn });
-                    out.floats.push(Layered { behind: false, z: float.z, items: over });
+                    out.floats.push(Layered { behind: true, z: float.z, items: marked(drawn) });
+                    out.floats.push(Layered { behind: false, z: float.z, items: marked(over) });
                 } else {
                     drawn.extend(over);
-                    out.floats.push(Layered { behind: false, z: float.z, items: drawn });
+                    out.floats.push(Layered { behind: false, z: float.z, items: marked(drawn) });
                 }
             } else {
-                out.flow.extend(drawn);
-                out.flow.extend(over);
+                drawn.extend(over);
+                out.flow.extend(marked(drawn));
             }
         }
     }
     out
+}
+
+/// The frame a text box's text is laid out in and how it is turned with the box, which is at `rect`
+/// turned by `spin` about its centre: text is never mirrored, and a box turned upside down by a
+/// flip turns its text half round. `upright` text stays level, in the box as it stands on the page:
+/// one on its side is as wide as it was tall.
+fn text_turn(rect: Rect, spin: Spin, upright: bool) -> (Rect, Spin) {
+    if !upright {
+        return (rect, Spin::new(spin.deg + if spin.flip_v { 180.0 } else { 0.0 }, false, false));
+    }
+    let on_its_side = (45.0..135.0).contains(&(Spin::new(spin.deg, false, false).deg % 180.0));
+    let stood = Rect::new(rect.x + (rect.w - rect.h) / 2.0, rect.y + (rect.h - rect.w) / 2.0, rect.h, rect.w);
+    (if on_its_side { stood } else { rect }, Spin::default())
 }
 
 /// Whether a group is printed as one picture: one of its members (at any depth) has a blurred
@@ -3202,8 +3639,20 @@ fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: usize, 
         place_para_lines(ctx, pb, p, block, section_end, body_top);
         pb.stays = false;
         if pb.next_continuous {
-            (pb.y, pb.prev) = (y, prev);
+            pb.mark_end = std::mem::replace(&mut pb.prev, prev);
+            pb.y = y;
         }
+        pb.first_end = None;
+        return;
+    }
+    // One that is hidden whole stays where it is too, and the next one starts there.
+    let next = ctx.doc.body.get(block + 1).map(AsRef::as_ref);
+    if ctx.hides(p, next, None) {
+        let (y, prev, after_break) = (pb.y, pb.prev.clone(), pb.after_break);
+        (pb.stays, ctx.gone) = (true, true);
+        place_para_lines(ctx, pb, p, block, section_end, body_top);
+        (pb.stays, ctx.gone) = (false, false);
+        (pb.y, pb.prev, pb.after_break) = (y, prev, after_break);
         return;
     }
     // A paragraph holding only a page break stays at the foot of a full page rather than making
@@ -3271,7 +3720,7 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
     let spot = |pb: &PageBuilder| (pb.pages.len(), pb.col);
     let placed_at = spot(pb);
     if pl.rp.page_break_before && !pb.at_top() && !pb.web {
-        pb.new_page(block, body_top);
+        pb.new_page(ctx, block, body_top);
     }
     let previous = pb.prev.take();
     let at_top = pb.at_top();
@@ -3330,7 +3779,7 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
             }
         }
         if need > room + 0.01 && !at_top && !section_head {
-            pb.advance(block, body_top);
+            pb.advance(ctx, block, body_top);
             top = pb.y;
             pb.y += if starts_section { before } else { pl.rp.space_before.min(0.0) };
             moved = true;
@@ -3373,6 +3822,8 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
     // How far objects push down the first of the lines that go on in a column, and how much was laid out
     // anew so that the rest goes around the objects of another one.
     let (mut pushed_down, mut anew) = (0.0, 0);
+    // The drop cap above the text ended a column, as a line of its own.
+    let mut cap_alone = false;
     while l0 < n {
         // Leading spacing does not occupy an otherwise empty column. An oversized
         // first line must overflow here instead of manufacturing a blank page.
@@ -3387,28 +3838,16 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         let notes = para_notes(ctx.doc, p, &pl);
         while l1 < n {
             let Some(l) = pl.lines.get(l1) else { break };
-            // Footnotes referenced on this line go to the bottom of this page.
-            let mut line_notes = Vec::new();
+            // Footnotes referenced on this line go to the foot of this column.
+            let before_line = new_notes.len();
             if !pb.web {
                 for (ci, id) in &notes {
-                    if *ci >= l.c0
-                        && *ci < l.c1
-                        && !pb.notes.iter().chain(new_notes.iter()).any(|x| x.id == *id)
-                        && let Some(part) = ctx.doc.parts.get(id).filter(|p| p.kind == kition_doc_doc::PartKind::Footnote)
-                    {
-                        let blocks = part.blocks.clone();
-                        let BoxLayout { items, height: h, .. } =
-                            layout_box(ctx, StoryRef::Part(*id), &blocks, &[], pb.sect.text_width(), None, 0, None);
-                        line_notes.push(NoteBox { id: *id, items, h, cont: false });
+                    if *ci >= l.c0 && *ci < l.c1 && !pb.has_note(*id) && !new_notes.iter().any(|x| x.id == *id) {
+                        new_notes.extend(note_box(ctx, *id, pb.note_width()));
                     }
                 }
             }
-            let extra: f32 = line_notes.iter().map(|n| n.h).sum::<f32>()
-                + if pb.notes.is_empty() && new_notes.is_empty() && !line_notes.is_empty() { NOTE_SEP } else { 0.0 };
-            let limit = pb.foot()
-                - new_notes.iter().map(|n| n.h).sum::<f32>()
-                - if pb.notes.is_empty() && !new_notes.is_empty() { NOTE_SEP } else { 0.0 }
-                - extra;
+            let limit = if pb.stays { pb.foot() } else { pb.above(&new_notes) };
             // A line fits when its text ends above the limit; the room a grid or line spacing
             // adds below the text may reach into the bottom margin. A line holding a display
             // equation fits only whole.
@@ -3417,21 +3856,19 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
             let bottom = pb.y + lead + text_bottom - first.top;
             // The paragraph's last line fits with its bottom border's room below it.
             let bottom = if l1 + 1 >= n { bottom + room.bottom } else { bottom };
-            // Notes too long for the rest of the page continue on the next one: the line still
+            // Notes too long for the rest of the column continue in the next one: the line still
             // fits if the notes before its last one, and that one's first line, fit below it.
-            // The notes then take the rest of the page.
+            // The notes then take the rest of the column.
             let split = bottom > limit + 0.01
-                && line_notes.split_last().is_some_and(|(last, others)| {
-                    let before: f32 = pb.notes.iter().chain(&new_notes).chain(others).map(|n| n.h).sum();
+                && bottom <= pb.limit + 0.01
+                && new_notes.split_last().filter(|_| new_notes.len() > before_line).is_some_and(|(last, others)| {
+                    let before: f32 = pb.notes.iter().chain(others).map(|n| n.h).sum();
                     pb.body_floor().max(bottom) + NOTE_SEP + before + last.first_piece() <= pb.orig_bottom + 0.01
                 });
-            if bottom > limit + 0.01 && l1 > l0 && !split {
+            if bottom > limit + 0.01 && !split && (l1 > l0 || !column_start) {
+                new_notes.truncate(before_line);
                 break;
             }
-            if bottom > limit + 0.01 && l1 == l0 && !column_start && !split {
-                break;
-            }
-            new_notes.extend(line_notes);
             l1 += 1;
             if matches!(l.end, LineEnd::PageBreak | LineEnd::ColumnBreak) && !pb.web {
                 forced_break = Some(l.end);
@@ -3455,11 +3892,29 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         while l1 > l0 && l1 < n && pl.lines.get(l1).is_some_and(|l| l.beside) {
             l1 -= 1;
         }
+        // The letter of a drop cap stands whole beside its text, or above it at the end of a column whose
+        // next one the text starts.
+        if cap_alone && l0 == 0 {
+            l1 = 1;
+        } else if l0 == 0 && !column_start && forced_break.is_none() {
+            let foot = if pb.stays { pb.foot() } else { pb.above(&[]) };
+            if let Some((room, (_, lines, _))) = pl.drop_cap_room().zip(pl.drop_cap) {
+                let over = pb.y + room.bottom() > foot + 0.01;
+                if if pl.rp.drop_cap_height.is_some() || n < lines as usize { over } else { l1 < lines as usize } {
+                    l1 = 0;
+                }
+            } else if l1 == 0
+                && let Some(capped) = pl.with_cap_line().filter(|pl| pl.lines.first().is_some_and(|cap| pb.y + cap.height <= foot + 0.01))
+            {
+                (pl, n, cap_alone) = (Arc::new(capped), n + 1, true);
+                continue;
+            }
+        }
         if l1 == l0 {
             if column_start {
                 l1 = l0 + 1; // can't fit even one line on an empty page: overflow
             } else {
-                pb.advance(block, body_top);
+                pb.advance(ctx, block, body_top);
                 if l0 == 0 {
                     // A section's first paragraph takes its collapsed space before to the new top.
                     let top = pb.y;
@@ -3489,9 +3944,7 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         // Keep only the notes of the lines that are placed.
         let placed_end = pl.lines.get(l1.saturating_sub(1)).map(|l| l.c1).unwrap_or(0);
         new_notes.retain(|n| notes.iter().any(|(ci, nid)| *nid == n.id && *ci < placed_end));
-        let before = pb.notes_h();
-        pb.notes.extend(new_notes);
-        pb.bottom -= pb.notes_h() - before;
+        pb.add_notes(new_notes);
         let x = pb.col_x();
         let y = pb.y + lead;
         // Notes that no longer fit below the text (a long one, or the rest of one continued from
@@ -3519,14 +3972,14 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         };
         let placed = place_objects(ctx, StoryRef::Body, &[block as u32], p, &pl, (l0, l1), (x, y), &at, &float_rects, 0);
         items.extend(placed.flow);
-        // Line numbers in the left margin.
+        // Line numbers, left of the column.
         // The empty paragraph that only carries a section break has no line number.
         let section_mark = p.section.is_some() && p.text.trim().is_empty();
         if let Some(ln) = pb
             .sect
             .line_numbers
             .clone()
-            .filter(|_| !pb.web && !section_mark && pl.rp.style != "Header" && p.props.suppress_line_numbers != Some(true))
+            .filter(|_| !pb.web && !section_mark && !ctx.gone && pl.rp.style != "Header" && p.props.suppress_line_numbers != Some(true))
             && let Some(first) = pl.lines.get(l0)
         {
             for li in l0..l1 {
@@ -3540,7 +3993,8 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
                 }
                 let num = ctx.number_para(n);
                 let w = num.lines.first().and_then(|l| l.xs.last().copied()).unwrap_or(10.0);
-                let dist = if ln.distance > 0.0 { ln.distance } else { 18.0 };
+                let gap = if pb.cols.len() > 1 { LINE_NUMBER_GAP_COLUMNS } else { LINE_NUMBER_GAP };
+                let dist = if ln.distance > 0.0 { ln.distance } else { gap };
                 let ly = y + (line.top - first.top) + (line.baseline - line.top) - num.lines.first().map(|l| l.baseline).unwrap_or(10.0);
                 items.push(Placed::Lines {
                     story: StoryRef::Part(u32::MAX),
@@ -3548,7 +4002,7 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
                     para: num.clone(),
                     l0: 0,
                     l1: 1,
-                    x: pb.sect.margin_left + pb.sect.gutter - dist - w,
+                    x: pb.col_x() - dist - w,
                     y: ly,
                     turn: TextDirection::Horizontal,
                 });
@@ -3563,6 +4017,16 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         }
         if let (Some(f), Some(l)) = (pl.lines.get(l0), pl.lines.get(l1 - 1)) {
             pb.y = y + (l.top + l.height - f.top);
+            // The paragraphs after one shorter than its drop cap go on beside the letter.
+            if (l0, l1) == (0, n)
+                && !pb.web
+                && let Some(room) = pl.drop_cap_room()
+            {
+                let area = Rect::new(x + room.x, y + room.y - f.top, room.w, room.h - 2.0 * para::CAP_EDGE);
+                if area.bottom() > pb.y {
+                    pb.excl.push((area, para::Clear::Beside));
+                }
+            }
         }
         l0 = l1;
         match forced_break {
@@ -3578,7 +4042,7 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
                     pb.prev = None;
                     return;
                 }
-                pb.new_page(block, body_top);
+                pb.new_page(ctx, block, body_top);
                 // A page break ending the paragraph leaves its space after on the page it ends.
                 if l0 >= n {
                     pb.prev = None;
@@ -3586,14 +4050,14 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
                     return;
                 }
             }
-            Some(LineEnd::ColumnBreak) => pb.advance(block, body_top),
-            _ if l0 < n => pb.advance(block, body_top),
+            Some(LineEnd::ColumnBreak) => pb.advance(ctx, block, body_top),
+            _ if l0 < n => pb.advance(ctx, block, body_top),
             _ => {}
         }
         // The rest runs as wide as the column it continues in (unequal columns).
         pushed_down = 0.0;
         let equations = ctx.eq_count;
-        if l0 < n && (pb.col_w() - laid_width).abs() > 0.01 {
+        if l0 < n && !cap_alone && (pb.col_w() - laid_width).abs() > 0.01 {
             let rel = std::mem::take(&mut pb.para_excl);
             widths.push((l0, ctx.line_width(p, pb.col_w())));
             (ctx.margins, ctx.eq_count) = (Some(pb.margins()), first_equation);
@@ -3604,7 +4068,7 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
             n = pl.lines.len();
         }
         // And around the objects that stand there.
-        if l0 < n && anew + pl.clusters.len() <= MOST_ANEW {
+        if l0 < n && !cap_alone && anew + pl.clusters.len() <= MOST_ANEW {
             let end = pl.lines.iter().take(l0).map(|line| line.top + line.height).fold(0.0, f32::max);
             let spaced = after > 0.0 && keeps_space_after(ctx.doc, p, neighbors.1);
             if let Some(rel) = around_next(&pb.para_excl, rel_exclusions(&pb.excl, pb.col_x(), (pb.y, pb.y), spaced), (l0, end), pb.col_w()) {
@@ -3627,6 +4091,9 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
     }
     pb.y += room.bottom + after;
     pb.prev = Some((pl.rp.style.clone(), pl.rp.contextual_spacing, after));
+    if block == pb.section_first {
+        pb.first_end = (n == 1 && pb.col == 0).then_some(pb.y);
+    }
 }
 
 /// How many characters of one paragraph are laid out anew at most, over all the pages it goes on to: a
@@ -3686,15 +4153,8 @@ fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &kition_doc_doc::Table, b
     below_floats(pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width);
     let header_rows: Vec<usize> = (0..t.rows.len()).take_while(|r| t.rows.get(*r).is_some_and(|row| row.props.header)).collect();
     let place = |pb: &mut PageBuilder, row: &table::RowLayout| {
-        let (x, y) = (pb.col_x() + tl.x, pb.y);
-        if let Some(pg) = pb.page() {
-            for it in &row.items {
-                let mut it = it.clone();
-                it.translate(x, y);
-                pg.items.push(it);
-            }
-        }
-        pb.y += row.height;
+        let x = pb.col_x() + tl.x;
+        pb.place_row(row, x);
     };
     // Repeats the header rows on a page the row `ri` starts or goes on on.
     let repeat_headers = |pb: &mut PageBuilder, ri: usize| {
@@ -3711,9 +4171,19 @@ fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &kition_doc_doc::Table, b
     let first_kept: Vec<usize> = (0..t.rows.len())
         .filter(|ri| in_text && keeps(*ri) && ri.checked_sub(1).map_or_else(|| !kept_with_previous(ctx.doc, block), |above| !keeps(above)))
         .collect();
+    // The merged cells whose rows are being placed.
+    let mut open: Vec<merged::Open> = Vec::new();
+    let next_page = |ctx: &mut Ctx, pb: &mut PageBuilder, open: &mut [merged::Open], ri: usize| {
+        pb.part_merged(ctx, open);
+        pb.advance(ctx, block, body_top);
+        repeat_headers(pb, ri);
+        let x = pb.col_x() + tl.x;
+        pb.resume_merged(open, x);
+    };
     for (ri, row) in tl.rows.iter().enumerate() {
-        let splittable = !header_rows.contains(&ri) && !t.rows.get(ri).is_some_and(|r| r.props.cant_split);
-        let mut rest: Option<table::RowLayout> = None;
+        // One that may not be parted is where no page has room for all of it.
+        let whole = t.rows.get(ri).is_some_and(|r| r.props.cant_split) && row.own <= pb.orig_bottom - body_top - header_height + 0.01;
+        let splittable = !header_rows.contains(&ri) && !whole;
         // On a new page holding only the repeated header rows.
         let mut fresh = false;
         // Rows kept together that do not fit in the rest of the page start on the next one, unless
@@ -3724,64 +4194,135 @@ fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &kition_doc_doc::Table, b
             let room = pb.bottom - pb.y;
             let following = if kept.open { lookahead::height(ctx, block, section_end, width, None, room - kept.height, capacity).0 } else { 0.0 };
             if kept.height + following > room + 0.01 {
-                pb.advance(block, body_top);
-                repeat_headers(pb, ri);
+                next_page(ctx, pb, &mut open, ri);
                 fresh = true;
             }
         }
-        // Footnotes referenced in the row go to the foot of the page it starts on, leaving the
+        // Footnotes referenced in the row go to the foot of the column it starts in, leaving the
         // rows that much less room.
         let mut notes = row_notes(ctx, pb, t, ri);
-        let room = |pb: &PageBuilder, notes: &[NoteBox]| {
-            pb.bottom - if notes.is_empty() { 0.0 } else { notes.iter().map(|n| n.h).sum::<f32>() + if pb.notes.is_empty() { NOTE_SEP } else { 0.0 } }
-        };
-        let take_notes = |pb: &mut PageBuilder, notes: &mut Vec<NoteBox>| {
-            if !notes.is_empty() {
-                let before = pb.notes_h();
-                pb.notes.append(notes);
-                pb.bottom -= pb.notes_h() - before;
-            }
-        };
+        // What is left of the row, and its cells merged with cells below until a part of it is placed.
+        let (mut rest, mut cells) = merged::apart(row, ri);
+        let mut set = t.rows.get(ri).map_or(0.0, lookahead::set_height);
         // Each pass places the part of the row that fits, then breaks the page.
         for _ in 0..1000 {
-            let cur = rest.as_ref().unwrap_or(row);
-            if pb.y + cur.height <= room(pb, &notes) + 0.01 {
+            let alone = pb.at_top() || fresh;
+            let left = pb.above(&notes) - pb.y;
+            // The row is as tall as the cells merged down to it need, but for the space below their text.
+            if rest.height <= left + 0.01 && (merged::needed(&open, ri, pb.y) <= left + 0.01 || merged::fits(ctx, &open, ri, pb.y + left)) {
                 break;
             }
             // The part of a row that stays here is as tall as the height set for the row: with less
             // room, the row moves on whole.
-            let left = room(pb, &notes) - pb.y;
-            let too_low = rest.is_none() && !pb.at_top() && !fresh && t.rows.get(ri).is_some_and(|r| lookahead::set_height(r) > left + 0.01);
-            let split = if splittable && !too_low { table::split_row(cur, left) } else { None };
+            let too_low = !alone && (set > left + 0.01 || merged::starts_below(&cells, left));
+            let split = if rest.height <= left + 0.01 {
+                // Only the text merged down to it does not fit.
+                let on = (splittable || alone) && !merged::is_one_piece(&open, ri, pb.y + left);
+                on.then(|| (rest.grown(left - rest.height), rest.bare(4.0)))
+            } else if splittable && !too_low {
+                let shown = merged::shown(&open, ri, pb.y, left);
+                table::part_row(&rest, table::part_height(&rest, left, alone).max(set).max(shown).min(left), alone)
+            } else {
+                None
+            };
             match split {
-                Some((a, b)) => {
-                    take_notes(pb, &mut notes);
-                    place(pb, &a);
-                    rest = Some(b);
+                Some((part, below)) => {
+                    pb.add_notes(std::mem::take(&mut notes));
+                    let x = pb.col_x() + tl.x;
+                    pb.open_merged(&part, std::mem::take(&mut cells), x, alone, &mut open);
+                    place(pb, &part);
+                    (rest, set) = (Cow::Owned(below), 0.0);
                 }
                 // A row that does not fit on an empty page, or under the header rows repeated
                 // there, is placed anyway and runs into the bottom margin.
-                None if pb.at_top() || fresh => break,
+                None if alone => break,
                 None => {}
             }
-            pb.advance(block, body_top);
-            repeat_headers(pb, ri);
+            next_page(ctx, pb, &mut open, ri);
             fresh = true;
         }
-        take_notes(pb, &mut notes);
-        place(pb, rest.as_ref().unwrap_or(row));
+        let alone = pb.at_top() || fresh;
+        pb.add_notes(notes);
+        let mut more = merged::needed(&open, ri, pb.y) - rest.height;
+        if merged::fits(ctx, &open, ri, pb.bottom) {
+            more = more.min(pb.bottom - pb.y - rest.height);
+        }
+        if more > 0.01 {
+            rest = Cow::Owned(rest.grown(more));
+        }
+        let x = pb.col_x() + tl.x;
+        pb.open_merged(&rest, cells, x, alone, &mut open);
+        place(pb, &rest);
+        pb.close_merged(ctx, ri, &mut open);
     }
 }
 
 /// Puts the footnotes referenced in `rows` of the floating table `t`, placed on the current page, at
 /// the page's foot.
 fn take_row_notes(ctx: &mut Ctx, pb: &mut PageBuilder, t: &kition_doc_doc::Table, rows: std::ops::Range<usize>) {
-    let before = pb.notes_h();
     for ri in rows {
         let notes = row_notes(ctx, pb, t, ri);
-        pb.notes.extend(notes);
+        pb.add_notes(notes);
     }
-    pb.bottom -= pb.notes_h() - before;
+}
+
+/// Places the endnotes `ids` below the text, which ends with `block`: in every column they stand in with a
+/// line above them. One that does not fit there goes on in the next column or page, from line to line.
+fn place_endnotes(ctx: &mut Ctx, pb: &mut PageBuilder, ids: Vec<u32>, block: usize) {
+    let mut ruled = false;
+    for id in ids {
+        let mut rest = note_of(ctx, kition_doc_doc::PartKind::Endnote, id, pb.col_w());
+        while let Some(note) = rest.take() {
+            let gap = if ruled { 0.0 } else { NOTE_SEP };
+            let room = pb.bottom - pb.y - gap;
+            let fits = note.h <= room + 0.01;
+            let cuts = if fits { Vec::new() } else { note.cuts() };
+            // A column always takes something, so this ends.
+            let cut = cuts.iter().rev().find(|&&cut| cut <= room + 0.01).or(cuts.first().filter(|_| pb.at_top())).copied();
+            let (head, tail) = match cut {
+                Some(cut) => {
+                    let (head, tail) = note.split(cut);
+                    (Some(head), Some(tail))
+                }
+                None if fits || pb.at_top() => (Some(note), None),
+                None => (None, Some(note)),
+            };
+            if let Some(head) = head {
+                let (x, y) = (pb.col_x(), pb.y + gap);
+                if let Some(page) = pb.page() {
+                    if !ruled {
+                        let (y, border) = (y - gap / 2.0, Border::single(0.5));
+                        page.items.push(Placed::Rule { x0: x, y0: y, x1: x + 144.0, y1: y, border });
+                    }
+                    page.items.extend(head.items.into_iter().map(|mut item| {
+                        item.translate(x, y);
+                        item
+                    }));
+                }
+                pb.y = y + head.h;
+                ruled = true;
+            }
+            if tail.is_some() {
+                let top = pb.top;
+                pb.advance(ctx, block, top);
+                ruled = false;
+            }
+            rest = tail.map(|note| note.widened(ctx, pb.col_w()));
+        }
+    }
+}
+
+/// Footnote `id` laid out `width` wide, to stand at the foot of a column; `None` when there is no such note.
+fn note_box(ctx: &mut Ctx, id: u32, width: f32) -> Option<NoteBox> {
+    note_of(ctx, kition_doc_doc::PartKind::Footnote, id, width)
+}
+
+/// Note `id`, of `kind`, laid out `width` wide; `None` when there is no such note.
+fn note_of(ctx: &mut Ctx, kind: kition_doc_doc::PartKind, id: u32, width: f32) -> Option<NoteBox> {
+    let blocks = ctx.doc.parts.get(&id).filter(|p| p.kind == kind)?.blocks.clone();
+    let before = Arc::new((ctx.counters.clone(), ctx.eq_count));
+    let BoxLayout { items, height: h, .. } = layout_box(ctx, StoryRef::Part(id), &blocks, &[], width, None, 0, None, None);
+    Some(NoteBox { id, items, h, cont: false, width, before, widths: Widths::default() })
 }
 
 /// The footnotes referenced in row `ri` of `t` (its cells' paragraphs, their text boxes and nested
@@ -3818,14 +4359,9 @@ fn row_notes(ctx: &mut Ctx, pb: &PageBuilder, t: &kition_doc_doc::Table, ri: usi
     }
     let mut notes: Vec<NoteBox> = Vec::new();
     for id in ids {
-        if pb.notes.iter().chain(&notes).any(|n| n.id == id) {
-            continue;
+        if !pb.has_note(id) && !notes.iter().any(|n| n.id == id) {
+            notes.extend(note_box(ctx, id, pb.note_width()));
         }
-        let Some(blocks) = ctx.doc.parts.get(&id).filter(|p| p.kind == kition_doc_doc::PartKind::Footnote).map(|p| p.blocks.clone()) else {
-            continue;
-        };
-        let BoxLayout { items, height: h, .. } = layout_box(ctx, StoryRef::Part(id), &blocks, &[], pb.sect.text_width(), None, 0, None);
-        notes.push(NoteBox { id, items, h, cont: false });
     }
     notes
 }
@@ -3836,7 +4372,6 @@ fn row_notes(ctx: &mut Ctx, pb: &PageBuilder, t: &kition_doc_doc::Table, ri: usi
 fn place_floating_table(pb: &mut PageBuilder, tl: &table::TableLayout, f: &TableFloat, outset: f32) -> bool {
     let h: f32 = tl.rows.iter().map(|r| r.height).sum::<f32>().clamp(0.0, 100_000.0);
     let w = tl.width.clamp(1.0, 100_000.0);
-    let [dl, dt, dr, db] = f.dist_from_text();
     {
         let s = pb.sect;
         // The text a table anchored to it stands in: where the next paragraph starts.
@@ -3853,15 +4388,14 @@ fn place_floating_table(pb: &mut PageBuilder, tl: &table::TableLayout, f: &Table
         if let Some(pg) = pb.page() {
             let mut y = r.y;
             for row in &tl.rows {
-                for it in &row.items {
-                    let mut it = it.clone();
+                pg.items.extend(unmarked(row.items.iter().cloned()).map(|mut it| {
                     it.translate(r.x, y);
-                    pg.items.push(it);
-                }
+                    it
+                }));
                 y += row.height;
             }
         }
-        let area = r.inset(-dl, -dt, -dr, -db);
+        let area = float_table_area(r, tl, f);
         pb.excl.push((area, para::Clear::Beside));
         pb.float_tables.push(area);
     }
@@ -3881,42 +4415,64 @@ fn split_floating_table(
     body_top: f32,
 ) {
     let outset = float_table_outset(ctx, t, f);
-    let [dl, dt, dr, db] = f.dist_from_text();
     let w = tl.width.clamp(1.0, 100_000.0);
-    let x = float_table_x(pb, w, f, outset);
-    let top = pb.y + f.y.clamp(0.0, (pb.bottom - pb.y).max(0.0));
-    let fits = tl.rows.iter().scan(top, |y, row| {
-        *y += row.height;
-        Some(*y)
-    });
-    let first = fits.take_while(|y| *y <= pb.bottom + 0.01).count();
-    let place = |pb: &mut PageBuilder, rows: &[table::RowLayout], y0: f32| {
-        let mut y = y0;
-        if let Some(pg) = pb.page() {
-            for row in rows {
-                for it in &row.items {
-                    let mut it = it.clone();
-                    it.translate(x, y);
-                    pg.items.push(it);
-                }
-                y += row.height;
-            }
-        }
-        let area = Rect::new(x, y0, w, y - y0).inset(-dl, -dt, -dr, -db);
+    let mut x = float_table_x(pb, w, f, outset);
+    let from = pb.y + f.y.clamp(0.0, (pb.bottom - pb.y).max(0.0));
+    // The text beside the rows from `y0` down to where they end keeps clear of them.
+    let beside = |pb: &mut PageBuilder, x: f32, y0: f32| {
+        let area = float_table_area(Rect::new(x, y0, w, pb.y - y0), tl, f);
         pb.excl.push((area, para::Clear::Beside));
         pb.float_tables.push(area);
     };
-    let (here, rest) = tl.rows.split_at(first.min(tl.rows.len()));
-    if !here.is_empty() {
-        place(pb, here, top);
-        take_row_notes(ctx, pb, t, 0..here.len());
+    pb.y = from;
+    let mut open: Vec<merged::Open> = Vec::new();
+    // The first of the rows that are on the next page, and where the text goes on there.
+    let mut second: Option<usize> = None;
+    let mut after = pb.top;
+    for (ri, row) in tl.rows.iter().enumerate() {
+        let (mut row, cells) = merged::apart(row, ri);
+        let room = pb.bottom - pb.y;
+        let fits = row.height <= room + 0.01
+            && (merged::needed(&open, ri, pb.y) <= room + 0.01 || merged::fits(ctx, &open, ri, pb.bottom))
+            && !merged::starts_below(&cells, room);
+        if second.is_none() && !fits {
+            if ri > 0 {
+                pb.part_merged(ctx, &mut open);
+                beside(pb, x, from);
+                take_row_notes(ctx, pb, t, 0..ri);
+            }
+            pb.advance(ctx, block, body_top);
+            (after, pb.y) = (pb.y, pb.top);
+            x = float_table_x(pb, w, f, outset);
+            pb.resume_merged(&mut open, x);
+            second = Some(ri);
+        }
+        let mut more = merged::needed(&open, ri, pb.y) - row.height;
+        if merged::fits(ctx, &open, ri, pb.bottom) {
+            more = more.min(pb.bottom - pb.y - row.height);
+        }
+        if more > 0.01 {
+            row = Cow::Owned(row.grown(more));
+        }
+        pb.open_merged(&row, cells, x, second.is_some(), &mut open);
+        pb.place_row(&row, x);
+        pb.close_merged(ctx, ri, &mut open);
     }
-    pb.advance(block, body_top);
-    if !rest.is_empty() {
-        let y = pb.top;
-        place(pb, rest, y);
-        take_row_notes(ctx, pb, t, here.len()..tl.rows.len());
+    match second {
+        Some(ri) => {
+            let top = pb.top;
+            beside(pb, x, top);
+            take_row_notes(ctx, pb, t, ri..tl.rows.len());
+        }
+        // It fits after all, its merged text without the space below it.
+        None => {
+            beside(pb, x, from);
+            take_row_notes(ctx, pb, t, 0..tl.rows.len());
+            pb.advance(ctx, block, body_top);
+            after = pb.y;
+        }
     }
+    pb.y = after;
 }
 
 /// The area a floating table's `x` is measured in: its start and width on the page.
@@ -3996,7 +4552,7 @@ fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(usize, &Secti
         {
             let blocks = part.blocks.clone();
             let frame = PageFrame { sect, origin: (x, sect.header), even: page.number.is_multiple_of(2) };
-            let mut items = layout_box(ctx, StoryRef::Part(id), &blocks, &[], w, None, 0, Some(frame)).items;
+            let mut items = layout_box(ctx, StoryRef::Part(id), &blocks, &[], w, None, 0, Some(frame), None).items;
             for it in &mut items {
                 it.translate(x, sect.header);
             }
@@ -4008,9 +4564,9 @@ fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(usize, &Secti
         {
             let blocks = part.blocks.clone();
             // The footer's height fixes where it sits, which page-relative floats need.
-            let h = layout_box(ctx, StoryRef::Part(id), &blocks, &[], w, None, 0, None).height;
+            let h = layout_box(ctx, StoryRef::Part(id), &blocks, &[], w, None, 0, None, None).height;
             let frame = PageFrame { sect, origin: (x, sect.page_height - sect.footer - h), even: page.number.is_multiple_of(2) };
-            let mut items = layout_box(ctx, StoryRef::Part(id), &blocks, &[], w, None, 0, Some(frame)).items;
+            let mut items = layout_box(ctx, StoryRef::Part(id), &blocks, &[], w, None, 0, Some(frame), None).items;
             for it in &mut items {
                 it.translate(x, sect.page_height - sect.footer - h);
             }
@@ -4092,6 +4648,8 @@ mod tests_kept_rows;
 mod tests_line_end_marks;
 #[cfg(test)]
 mod tests_metafile_text;
+#[cfg(test)]
+mod tests_narrow_spaces;
 #[cfg(test)]
 mod tests_note_numbers;
 #[cfg(test)]

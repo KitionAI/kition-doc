@@ -61,7 +61,7 @@ fn same(a: &Placed, b: &Placed) -> bool {
 /// Items drawn together with the ones after them (a warped or flattened group, a clip): a change
 /// near them is bounded by the page only.
 fn groups(items: &[Placed]) -> bool {
-    items.iter().any(|item| matches!(item, Placed::Warp { .. } | Placed::Flat { .. } | Placed::Clip { .. }))
+    items.iter().any(|item| matches!(item, Placed::Warp { .. } | Placed::Flat { .. } | Placed::Spun { .. } | Placed::Clip { .. }))
 }
 
 /// What draws `line` of `para` (its place, clusters, glyphs, their faces, the squiggles on it, and

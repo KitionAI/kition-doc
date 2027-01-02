@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-cell-spacing-of-nought
+feature: doc.layout.table-cell-spacing
+intent: >-
+  Cells with a space of nought between them touch and keep all of their borders, which their rows
+  make room for, and the space comes back in a saved file.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_cell_spacing.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: cells_with_a_space_of_nought_touch_and_keep_all_their_borders }
+  - cargo-test: { package: kition-doc-docx, filter: a_cell_spacing_of_nought_is_not_none }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

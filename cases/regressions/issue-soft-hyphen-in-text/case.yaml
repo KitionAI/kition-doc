@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-soft-hyphen-in-text
+feature: doc.layout.line-break-opportunities
+intent: >-
+  A soft hyphen written in the text of a file shows and ends no line; one written as an element of
+  its own shows only where a line ends.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_soft_hyphen_in_the_text_shows_and_ends_no_line }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

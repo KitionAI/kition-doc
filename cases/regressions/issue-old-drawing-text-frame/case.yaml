@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-old-drawing-text-frame
+feature: doc.drawing.vml-shape-line
+intent: >-
+  The outline of an old drawing and the margins of its text are read from its element, its type or
+  its path, and come back when its text is changed.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: an_old_drawings_outline_and_text_margins_are_read_and_come_back }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

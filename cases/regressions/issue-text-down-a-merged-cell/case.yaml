@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-text-down-a-merged-cell
+feature: doc.layout.table-row-split
+intent: >-
+  Text that runs up or down a cell merged over rows is set in the part of the cell on the page it
+  starts on, or the next one that has room for it between the sides of the cell, in the middle of
+  which it stands.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: text_down_a_merged_cell_is_whole_on_the_page_it_starts_on }
+  - cargo-test: { package: kition-doc-engine, filter: text_down_a_merged_cell_is_in_the_part_where_it_fits_between_its_sides }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

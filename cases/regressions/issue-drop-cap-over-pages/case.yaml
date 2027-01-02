@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-drop-cap-over-pages
+feature: doc.layout.drop-cap
+intent: >-
+  The text after a paragraph shorter than its drop cap goes on beside the letter, which is whole
+  on the page its text starts on; above its text it can end the page before.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: the_text_after_a_short_paragraph_goes_on_beside_its_drop_cap }
+  - cargo-test: { package: kition-doc-engine, filter: a_drop_cap_is_whole_on_the_page_its_text_starts_on }
+  - cargo-test: { package: kition-doc-engine, filter: a_drop_cap_above_its_text_can_end_a_page }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

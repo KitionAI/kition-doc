@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-word-behind-float
+feature: doc.layout.float-position
+intent: >-
+  A word with no room between the margin and a floating object goes to the far side of the object
+  on the same line, and an object that touches a line is in its way.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_word_with_no_room_before_an_object_goes_behind_it }
+  - cargo-test: { package: kition-doc-engine, filter: an_object_that_touches_a_line_is_in_its_way }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

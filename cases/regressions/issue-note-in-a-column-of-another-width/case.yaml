@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-note-in-a-column-of-another-width
+feature: doc.references.notes-toc
+intent: >-
+  A footnote that goes on in a column of another width fills that column.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_footnote_goes_on_as_wide_as_the_column_it_goes_on_in }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

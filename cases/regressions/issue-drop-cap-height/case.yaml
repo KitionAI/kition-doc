@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-drop-cap-height
+feature: doc.layout.drop-cap
+intent: >-
+  A drop cap whose line has an exact height stands at four fifths of it, text is beside it down to
+  its foot, and its height, space and indent come back in a saved file.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_drop_caps_frame_says_how_high_its_letter_is_and_where_it_starts }
+  - cargo-test: { package: kition-doc-engine, filter: a_drop_caps_frame_comes_back_as_it_was }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

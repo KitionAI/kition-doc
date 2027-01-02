@@ -122,6 +122,19 @@ fn a_cell_over_several_columns_widens_the_last_of_them() {
 }
 
 #[test]
+fn cells_over_different_columns_say_how_wide_each_is() {
+    let over = |width: f32| -> Cell { (Some(width), "x", 2, false) };
+    let each: &[Cell] = &[(None, "x", 1, false); 5];
+    // A column is as wide as the sides of the cells over it stand apart, whichever row comes first.
+    let (three, two): (&[Cell], &[Cell]) = (&[cell(144.0, "x"), over(144.0), cell(144.0, "x")], &[over(216.0), over(216.0)]);
+    for rows in [[three, two, &each[..4]], [two, three, &each[..4]]] {
+        assert_widths(table(None, &[108.0; 4], &rows), &[144.0, 72.0, 72.0, 144.0]);
+    }
+    let (first, second): (&[Cell], &[Cell]) = (&[cell(50.0, "x"), over(100.0), over(130.0)], &[over(110.0), over(120.0), cell(45.0, "x")]);
+    assert_widths(table(None, &[50.0; 5], &[first, second, each]), &[50.0, 60.0, 40.0, 80.0, 50.0]);
+}
+
+#[test]
 fn a_title_too_long_for_its_columns_widens_them_by_what_they_ask_for() {
     let word = "Incomprehensibilities";
     let below: &[Cell] = &[cell(20.0, "x"), cell(40.0, "x")];
@@ -143,6 +156,21 @@ fn columns_narrowed_to_the_page_keep_their_cells_margins() {
     let (a, b) = (text_width(short), text_width(long));
     assert!(a + b > 468.0 && found.iter().sum::<f32>() < 510.0, "{found:?}");
     assert!(((found[0] - 40.0) / (found[1] - 40.0) - a / b).abs() < 0.005, "{found:?} for {a} and {b}");
+}
+
+#[test]
+fn columns_stored_for_words_too_wide_for_the_page_are_kept_under_a_title() {
+    let (short, long): (&'static str, &'static str) =
+        ("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz");
+    let below: &[Cell] = &[cell(100.0, short), cell(100.0, long)];
+    let over: &[Cell] = &[(Some(200.0), "t", 2, false)];
+    assert_widths(table(None, &[168.0, 300.0], &[over, below]), &[168.0, 300.0]);
+    // Columns that do not add up to the page's width are worked out, and so are those of a table without a
+    // cell over several of them.
+    let found = widths(table(None, &[168.0, 200.0], &[over, below]));
+    assert!((found[0] - 168.0).abs() > 1.0, "{found:?}");
+    let found = widths(table(None, &[168.0, 300.0], &[below]));
+    assert!((found[0] - 168.0).abs() > 1.0, "{found:?}");
 }
 
 #[test]

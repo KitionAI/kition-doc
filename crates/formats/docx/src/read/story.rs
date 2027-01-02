@@ -11,7 +11,7 @@ use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, Line};
 use kition_doc_doc::fields::is_ref_instr;
 use kition_doc_doc::graphic::{Embedded, Graphic, GraphicItem, GraphicKind};
 use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, MAX_GROUP_CHILDREN, NoteKind, RelSize, Wrap, WrapPolygon};
-use kition_doc_doc::props::{CharProps, ControlMarks, NumChange, PropChange, Rgb, Wrapper};
+use kition_doc_doc::props::{CharProps, ControlMarks, LineSpacing, NumChange, ParaProps, PropChange, Rgb, Wrapper};
 use kition_doc_doc::table::{CELL_MARGINS, Cell, MAX_COLS, MAX_ROWS, Row, Table};
 use kition_doc_doc::{Block, Blocks, InlineObject, MAX_TABLE_DEPTH, Paragraph, PartKind, RevisionKind, Run, WrapperKind, para_block};
 
@@ -440,15 +440,24 @@ impl Reader<'_> {
             && p.props.drop_cap.is_none()
             && let Some(Block::Para(mut first)) = out.pop().map(|b| (*b).clone())
         {
-            let (lines, space, margin) = (first.props.drop_cap, first.props.drop_cap_space, first.props.drop_cap_in_margin);
+            let cap = std::mem::take(&mut first.props);
             let (mut props, mark) = (p.props.clone(), p.mark.clone());
             if first.text.chars().nth(1).is_some() && first.objects.is_empty() {
                 first.dropped_word = Some(first.text.as_str().into());
             }
             first.append(p);
-            props.drop_cap = lines;
-            props.drop_cap_space = space;
-            props.drop_cap_in_margin = margin;
+            (props.drop_cap, props.drop_cap_space, props.drop_cap_in_margin) = (cap.drop_cap, cap.drop_cap_space, cap.drop_cap_in_margin);
+            // The letter's line has a height and a place of its own.
+            if let Some(LineSpacing::Exactly(height)) = cap.line_spacing {
+                props.drop_cap_height = Some(height);
+                props.drop_cap_space_before = cap.space_before.filter(|space| *space > 0.0);
+            }
+            // One indented as its text starts where the text does.
+            let indents = |p: &ParaProps| (p.style.clone(), p.indent_left, p.indent_first);
+            let own = cap.drop_cap_in_margin == Some(true) || indents(&cap) != indents(&props);
+            if own && (cap.indent_left.is_some() || cap.indent_first.is_some()) {
+                props.drop_cap_indent = Some(cap.indent_left.unwrap_or(0.0) + cap.indent_first.unwrap_or(0.0));
+            }
             // The paragraph ends in the text's mark, not in one of the letter's size.
             (first.props, first.mark) = (props, mark);
             out.push(para_block(first));
@@ -1010,7 +1019,9 @@ impl Reader<'_> {
     fn read_run_item(&mut self, sc: &mut StoryCtx, pb: &mut PB, k: &El, props: &CharProps, note: &mut Option<PendingNote>) {
         match k.name.as_str() {
             "w:t" | "w:delText" => {
-                let t = clean_text(&k.text());
+                // A soft hyphen in the text itself always shows and never ends a line, as a
+                // non-breaking hyphen does; one that only shows where a line ends is `w:softHyphen`.
+                let t = clean_text(&k.text()).replace('\u{00AD}', "\u{2011}");
                 self.emit_text(sc, pb, &t, props);
             }
             "w:instrText" | "w:delInstrText" => {
@@ -1838,9 +1849,9 @@ impl Reader<'_> {
             }
             let story = Some(self.read_textbox(sc, t, rels));
             let (fill, stroke) = vml_look(shape);
-            let mut o = InlineObject::new_shape(DrawingKind::TextBox, kition_doc_doc::drawing::rect(), w, h);
-            if let InlineObject::Shape { fill: f, stroke: s, float: fl, story: st, .. } = &mut o {
-                (*f, *s, *fl, *st) = (fill, stroke, float, story);
+            let mut o = InlineObject::new_shape(DrawingKind::TextBox, super::vml::geometry(shape, w, h), w, h);
+            if let InlineObject::Shape { fill: f, stroke: s, float: fl, story: st, text, .. } = &mut o {
+                (*f, *s, *fl, *st, *text) = (fill, stroke, float, story, super::vml::text_frame(shape));
             }
             return Some(o);
         }
@@ -2253,7 +2264,7 @@ fn vml_off(v: &str) -> bool {
 
 /// A VML fraction (`opacity`): 65536ths with an `f` suffix, a percentage, or a plain number;
 /// within 0 and 1 (1 when it can't be read).
-fn vml_fraction(v: &str) -> f64 {
+pub(super) fn vml_fraction(v: &str) -> f64 {
     let v = v.trim();
     let value = if let Some(f) = v.strip_suffix('f') {
         f.trim().parse::<f64>().ok().map(|f| f / 65_536.0)
@@ -2320,11 +2331,16 @@ fn vml_image_id(pict: &El) -> Option<&str> {
 pub(crate) fn vml_frame(shape: &El) -> (f32, f32, Float) {
     let style = shape.attr("style").unwrap_or("");
     let len = |k: &str| vml_style(style, k).and_then(|v| measure(v, 1.0)).unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT);
-    (len("width"), len("height"), vml_float(shape, style))
+    let mut float = vml_float(shape, style);
+    // In a line of text, a box with text has its border around it.
+    if float.wrap == Wrap::Inline && shape.find("w:txbxContent").is_some() {
+        float.effect = [vml_paint(shape).2 / 2.0; 4];
+    }
+    (len("width"), len("height"), float)
 }
 
 /// The value of property `key` in a VML `style` attribute (CSS declarations; the last one wins).
-fn vml_style<'a>(style: &'a str, key: &str) -> Option<&'a str> {
+pub(super) fn vml_style<'a>(style: &'a str, key: &str) -> Option<&'a str> {
     style.rsplit(';').filter_map(|d| d.split_once(':')).find(|(k, _)| k.trim().eq_ignore_ascii_case(key)).map(|(_, v)| v.trim())
 }
 
@@ -2470,8 +2486,14 @@ fn text_frame(body: &El) -> Option<kition_doc_doc::graphic::TextFrame> {
         Some("mongolianVert") => Some(TextDirection::MongolianVertical),
         _ => None,
     };
-    let frame =
-        TextFrame { vertical_align: anchor, insets, wrap: body.attr("wrap") != Some("none"), resize: body.child("a:spAutoFit").is_some(), direction };
+    let frame = TextFrame {
+        vertical_align: anchor,
+        insets,
+        wrap: body.attr("wrap") != Some("none"),
+        resize: body.child("a:spAutoFit").is_some(),
+        direction,
+        upright: body.attr("upright").is_some_and(|v| matches!(v, "1" | "true")),
+    };
     (frame != TextFrame::default()).then_some(frame)
 }
 

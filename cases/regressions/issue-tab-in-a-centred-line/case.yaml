@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-tab-in-a-centred-line
+feature: doc.layout.line-break-opportunities
+intent: >-
+  A centred or right aligned line with tabs moves whole, its tab stops with it.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_tab_breaks.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: a_centred_or_right_aligned_line_moves_whole_with_its_tab_stops }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

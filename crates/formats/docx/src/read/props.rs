@@ -430,7 +430,7 @@ impl PropCtx {
                 "w:jc" => t.align = k.attr("w:val").map(align),
                 "w:tblInd" => t.indent = tw(k, "w:w"),
                 "w:tblCellSpacing" if k.attr("w:type").is_none_or(|t| t == "dxa") => {
-                    t.cell_spacing = tw(k, "w:w").filter(|s| s.is_finite() && *s > 0.0).map(|s| s.min(1584.0));
+                    t.cell_spacing = tw(k, "w:w").filter(|s| s.is_finite() && *s >= 0.0).map(|s| s.min(1584.0));
                 }
                 "w:tblBorders" => t.borders = Some(self.borders(k)),
                 "w:shd" => {

@@ -255,13 +255,15 @@ pub struct LabelRun {
 }
 
 /// Where a drop cap's letter hangs, from its place in the first line: how far to the left, and how far
-/// below that line's baseline its own baseline and the edges of the lines it spans are.
+/// below that line's baseline its own baseline and the edges of the lines it spans are. `above`: it stands
+/// above the text, with no room for a line beside it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DropCapPlace {
     pub left: f32,
     pub baseline: f32,
     pub top: f32,
     pub bottom: f32,
+    pub above: bool,
 }
 
 /// A laid-out paragraph.
@@ -300,6 +302,8 @@ pub struct ParaLayout {
     pub drop_cap_place: DropCapPlace,
     /// Laid-out equations by object index.
     pub maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
+    /// The text boxes in its lines that take their text's size, by object index ([`ParaEnv::fitted`]).
+    pub fitted: Vec<(usize, f32, f32)>,
     /// Uncached `EQ` fields drawn from their field codes, by object index.
     pub eq_fields: Vec<(usize, Arc<crate::math::MathLayout>)>,
     /// Display equations (on lines of their own): cluster index and justification.
@@ -371,6 +375,9 @@ pub struct ParaEnv<'a> {
     /// The lines from each of these on run as wide as it says: a paragraph that goes on in columns of
     /// other widths, in order.
     pub widths: &'a [(usize, f32)],
+    /// The text boxes in the lines that take their text's size, by index among the objects: how wide and
+    /// how tall they are.
+    pub fitted: &'a [(usize, f32, f32)],
 }
 
 /// Which characters stand upright in text that runs top to bottom; the others lie along the line.
@@ -606,16 +613,27 @@ impl<'a> Builder<'a> {
                 return i;
             }
         }
-        let size = rc.draw_size() * if small { 0.8 } else { 1.0 };
         // A missing family with a known line height of its own takes that height, whatever face
         // stands in for it here; a face filling in characters the family lacks has its own.
         let other = face_override.is_some_and(|f| f.id() != r.face.id()) && !kition_doc_fonts::word::stands_for_math_text(&rc.font);
         let stands_for = if other { rc.font_ea.as_str() } else { rc.font.as_str() };
+        let script = match rc.vert_align {
+            kition_doc_doc::props::VertAlign::Baseline => 1.0,
+            _ => kition_doc_fonts::word::script_scale(&face, stands_for) as f32,
+        };
+        let size = rc.size * script * if small { 0.8 } else { 1.0 };
         let measured = kition_doc_fonts::word::measured_line_metrics(stands_for)
             .filter(|_| !filler && kition_doc_fonts::word::resolve(stands_for, rc.bold, rc.italic).substituted)
             .map(|(a, d)| (a * face.upem, d * face.upem));
         let (a, d) = measured.unwrap_or_else(|| kition_doc_fonts::word::line_metrics(&face));
         let k = size as f64 / face.upem.max(1.0);
+        // Superscript text stands as high as text of full size would, and subscript text reaches as far down.
+        let full = f64::from(rc.size * (1.0 - script)) / face.upem.max(1.0);
+        let raised = match rc.vert_align {
+            kition_doc_doc::props::VertAlign::Baseline => 0.0,
+            kition_doc_doc::props::VertAlign::Superscript => a * full,
+            kition_doc_doc::props::VertAlign::Subscript => -d * full,
+        } as f32;
         let align = match self.alignment {
             TextAlignment::Baseline => 0.0,
             alignment => {
@@ -646,7 +664,7 @@ impl<'a> Builder<'a> {
             ascent: (a * k) as f32,
             descent: (d * k) as f32,
             effects: (above, below),
-            shift: rc.baseline_shift() + align,
+            shift: rc.position + raised + align,
             align,
             row_shift: 0.0,
         };
@@ -860,8 +878,8 @@ impl<'a> Builder<'a> {
                 } else {
                     ClKind::Text
                 });
-                // The Latin characters and quotation marks of a Chinese font that is missing are as
-                // wide as in the font named, and its other symbols one em, whatever the width of
+                // The Latin, Greek and Russian letters and quotation marks of a Chinese font that is missing are
+                // as wide as in the font named, and its other symbols one em, whatever the width of
                 // the stand-in's glyph: that glyph stands in the middle, a quotation mark's on the
                 // side of the text it quotes.
                 let em = st.size * hscale;
@@ -871,7 +889,7 @@ impl<'a> Builder<'a> {
                         || key.complex
                         || adv <= 0.0
                         || s.len() != ch.len_utf8()
-                        || !(symbol || ch.is_ascii() || matches!(ch, '“' | '”' | '‘' | '’'))
+                        || !(symbol || ch.is_ascii() || matches!(ch, '“' | '”' | '‘' | '’') || kition_doc_fonts::word::is_full_width_letter(ch))
                     {
                         return None;
                     }
@@ -1428,6 +1446,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
                             if let Some((w, h, float)) = o.frame()
                                 && float.wrap == kition_doc_doc::para::Wrap::Inline
                             {
+                                let (w, h) = env.fitted.iter().find(|(i, ..)| *i == k).map_or((w, h), |(_, w, h)| (*w, *h));
                                 // It keeps its size in a line or a cell narrower than it is.
                                 let (w, h) = (w.clamp(1.0, MAX_OBJECT), h.clamp(1.0, MAX_OBJECT));
                                 // The line makes room for effects (shadows) around the picture too, and
@@ -1544,15 +1563,21 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
     }
     // Break opportunities and hyphenation points come from the text as laid out: hidden text that is
     // not shown and, without markup, tracked deletions are left out, so a space or soft hyphen there
-    // is no place to break, and words are hyphenated as they read.
+    // is no place to break, and words are hyphenated as they read. So are the marks of links, comments
+    // and bookmarks: a word goes on over them.
+    let marker =
+        |c: &&Cluster| c.kind == ClKind::Marker && p.text.get(c.start..c.end).is_some_and(|text| text.starts_with(kition_doc_doc::para::OBJ));
+    let mut unseen = left.clone();
+    unseen.extend(b.clusters.iter().filter(marker).map(|c| c.start..c.end));
+    unseen.sort_by_key(|range| range.start);
     // The text and, for each char of it, its end there and in `p.text`.
-    let (text, ends): (std::borrow::Cow<str>, Vec<(usize, usize)>) = if left.is_empty() {
+    let (text, ends): (std::borrow::Cow<str>, Vec<(usize, usize)>) = if unseen.is_empty() {
         (p.text.as_str().into(), Vec::new())
     } else {
         let (mut text, mut ends) = (String::new(), Vec::new());
-        let mut next = left.iter().peekable();
+        let mut next = unseen.iter().peekable();
         for (i, c) in p.text.char_indices() {
-            // `left` is in order: skip the ranges that end here, then is `i` in the next one?
+            // `unseen` is in order: skip the ranges that end here, then is `i` in the next one?
             while next.next_if(|r| r.end <= i).is_some() {}
             if next.peek().is_some_and(|r| r.start <= i) {
                 continue;
@@ -1564,7 +1589,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
     };
     // The end of a char in `text` → the same place in `p.text`.
     let to_para = |i: usize| -> Option<usize> {
-        if left.is_empty() { Some(i) } else { ends.binary_search_by_key(&i, |e| e.0).ok().and_then(|k| ends.get(k)).map(|e| e.1) }
+        if unseen.is_empty() { Some(i) } else { ends.binary_search_by_key(&i, |e| e.0).ok().and_then(|k| ends.get(k)).map(|e| e.1) }
     };
     let mut found = crate::kinsoku::opportunities(&text);
     // Asian typography: kinsoku and breaking Latin words anywhere.
@@ -1583,6 +1608,12 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         let before_g = b.glyphs.len();
         b.shape_with(&text, 0, &rc, None, false);
         let mut cl: Vec<Cluster> = b.clusters.drain(before_c..).collect();
+        // The spaces that end a number are as wide as the one between it and the text.
+        if balanced_widths(doc) {
+            for c in cl.iter_mut().rev().take_while(|c| text.get(c.start..c.end) == Some(" ")) {
+                c.adv = b.styles.get(c.style as usize).map_or(c.adv, |st| number_space(st, true));
+            }
+        }
         // A right-to-left paragraph's label reads right to left too ("1." shows as ".1").
         if rp.bidi {
             let lv = bidi_levels(&text, true);
@@ -1616,8 +1647,8 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         Label { text, style, glyphs, runs, x: 0.0, width: x, open }
     });
 
-    // A space beside Chinese text or another space, or opening the paragraph, with single-byte and
-    // double-byte widths balanced: half an em. An ideographic space is a double-byte character and keeps its em.
+    // A space beside Chinese text, a picture in the line or another space, or opening the paragraph, with
+    // single-byte and double-byte widths balanced: half an em. An ideographic space is a double-byte character and keeps its em.
     let mut firm_spaces = Vec::new();
     let balanced = balanced_widths(env.doc);
     let double_byte: Vec<bool> = b
@@ -1629,7 +1660,23 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
                 || c.kind == ClKind::Text && ch.zip(b.styles.get(c.style as usize)).is_some_and(|(ch, st)| st.rc.uses_east_asian(ch))
         })
         .collect();
-    let beside = |k: usize| [k.checked_sub(1), Some(k + 1)].into_iter().flatten().any(|n| double_byte.get(n).copied().unwrap_or(false));
+    let picture: Vec<bool> = b
+        .clusters
+        .iter()
+        .map(|c| matches!(c.kind, ClKind::Object(oi) if p.objects.get(oi).is_some_and(|o| o.frame().is_some() && !o.is_floating())))
+        .collect();
+    // The marks of links, bookmarks and comments are in nobody's way.
+    let previous = crate::compression::previous(&b.clusters);
+    let mut next = vec![None; b.clusters.len()];
+    for (k, (cluster, before)) in b.clusters.iter().zip(&previous).enumerate() {
+        if let Some(next) = before.and_then(|before| next.get_mut(before)).filter(|_| cluster.kind != ClKind::Marker) {
+            *next = Some(k);
+        }
+    }
+    let beside = |k: usize| {
+        let beside = [previous.get(k).copied().flatten(), next.get(k).copied().flatten()];
+        beside.into_iter().flatten().any(|n| [&double_byte, &picture].into_iter().any(|wide| wide.get(n) == Some(&true)))
+    };
     let opening = b.clusters.iter().take_while(|c| matches!(c.kind, ClKind::Space | ClKind::Marker)).count();
     for (k, c) in b.clusters.iter_mut().enumerate() {
         if c.kind == ClKind::Space
@@ -1743,6 +1790,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         bidi_levels: b.levels,
         drop_cap_w,
         drop_cap_place: DropCapPlace::default(),
+        fitted: env.fitted.to_vec(),
         maths,
         eq_fields,
         displays,
@@ -1757,7 +1805,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
             c.break_after = true;
         }
     }
-    let mut auto_spacing = crate::auto_spacing::before(&pl.clusters, &pl.styles, &p.text, &pl.rp);
+    let mut auto_spacing = crate::auto_spacing::before(&pl.clusters, &pl.styles, &p.text, &pl.rp, crate::auto_spacing::Gap::of(env.doc));
     let (gaps, reach) = crate::compression::gaps(&pl.clusters, &p.text, &auto_spacing, env.doc.settings.char_spacing.as_deref());
     let squeeze = crate::compression::capacities(&pl.clusters, &pl.styles, &p.text, env.doc.settings.char_spacing.as_deref());
     let mut marks = crate::compression::Marks {
@@ -1766,6 +1814,14 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         hang: crate::compression::hangers(&pl.clusters, &pl.styles, &p.text, pl.rp.overflow_punct && env.held == Held::Page),
         gaps,
         reach,
+        spaces: crate::compression::spaces(
+            &pl.clusters,
+            &pl.styles,
+            &p.text,
+            &pl.firm_spaces,
+            balanced_widths(env.doc),
+            env.doc.settings.char_spacing.as_deref(),
+        ),
         spread: crate::compression::spreads(&pl.clusters, &pl.styles, &p.text),
         open: crate::compression::openers(&pl.clusters, &pl.styles, &p.text, pl.rp.top_line_punct),
         previous: crate::compression::previous(&pl.clusters),
@@ -1785,6 +1841,9 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
                 *value = false;
             }
             if let Some(value) = marks.gaps.get_mut(index) {
+                *value = 0.0;
+            }
+            if let Some(value) = marks.spaces.get_mut(index) {
                 *value = 0.0;
             }
             if index > 0
@@ -1999,9 +2058,12 @@ fn break_lines(
     let default_tab = env.doc.settings.default_tab;
     let first_left = rp.indent_left + rp.indent_first;
     // Compatibility mode 15 fits more text on a justified line by shrinking its
-    // spaces, up to MAX_SPACE_SHRINK of their width; never on lines with tabs.
-    let shrink_spaces =
-        rp.align == Align::Justify && rp.justify_by != JustifyBy::Character && env.doc.settings.compat_mode >= kition_doc_doc::COMPAT_MODE_CURRENT;
+    // spaces, up to MAX_SPACE_SHRINK of their width; never on lines with tabs, nor with single-byte
+    // and double-byte widths balanced, where the spaces of any line have their own measure.
+    let shrink_spaces = rp.align == Align::Justify
+        && rp.justify_by != JustifyBy::Character
+        && env.doc.settings.compat_mode >= kition_doc_doc::COMPAT_MODE_CURRENT
+        && !balanced_widths(env.doc);
     let hanging_at = if rp.indent_first < 0.0 { Some(rp.indent_left) } else { None };
     let n = pl.clusters.len();
     // A right-to-left paragraph is laid out from its start edge, as if mirrored: indents, tabs,
@@ -2042,28 +2104,28 @@ fn break_lines(
     // Where a drop cap stands: at the text's edge, or before it in the margin, on the paper.
     let cap_x = match pl.drop_cap {
         Some((_, _, dw)) if rp.drop_cap_in_margin => {
+            // Its own line's indent is part of what stands on the paper.
             let room = if rtl_para { env.margins.1 } else { env.margins.0 };
-            (first_left.min(rp.indent_left) - dw).max(-room.max(0.0))
+            (first_left.min(rp.indent_left) - dw).max(rp.drop_cap_indent.unwrap_or(0.0) - room.max(0.0))
         }
-        _ => first_left.max(rp.indent_left),
+        _ => rp.drop_cap_indent.unwrap_or(first_left.max(rp.indent_left)),
     };
+    // The bottom of a drop cap whose line has a height of its own: no line that starts above it
+    // passes under the letter.
+    let cap_bottom = pl.drop_cap.and(rp.drop_cap_height).map(|height| top + rp.drop_cap_space_before.unwrap_or(0.0) + height);
     // A drop cap that leaves no room for a line beside it stands above the text, as high as the lines
     // it would span.
-    let cap_above = pl
-        .drop_cap
-        .filter(|(_, _, dw)| base_right - (cap_x + dw) < MIN_SPAN)
-        .map(|(nc, dl, _)| dl as f32 * line_height(natural_height(pl, pl.clusters.get(nc).map_or(mark_style, |c| c.style))));
+    let cap_above = pl.drop_cap.filter(|(_, _, dw)| base_right - (cap_x + dw) < MIN_SPAN).map(|(nc, dl, _)| {
+        let lines = || dl as f32 * line_height(natural_height(pl, pl.clusters.get(nc).map_or(mark_style, |c| c.style)));
+        cap_bottom.map_or_else(lines, |bottom| bottom - top)
+    });
     top += cap_above.unwrap_or(0.0);
-    // Where line `k` starts: beside the drop cap while that goes on.
-    let line_left = |pl: &ParaLayout, k: usize, first: bool| {
+    // Where line `k`, from `top` on, starts: beside the drop cap while that goes on.
+    let line_left = |pl: &ParaLayout, k: usize, top: f32, first: bool| {
         let own = if first { first_left } else { rp.indent_left };
         match pl.drop_cap {
-            Some((_, dl, dw)) if cap_above.is_none() && k < dl as usize => {
-                if rp.drop_cap_in_margin {
-                    own.max(cap_x + dw)
-                } else {
-                    cap_x + dw
-                }
+            Some((_, dl, dw)) if cap_above.is_none() && cap_bottom.map_or(k < dl as usize, |bottom| top < bottom - CAP_EDGE) => {
+                if rp.drop_cap_in_margin { own.max(cap_x + dw) } else { cap_x + dw }
             }
             _ => own,
         }
@@ -2082,16 +2144,17 @@ fn break_lines(
             width = w.max(12.0);
             base_right = (width - rp.indent_right).max(1.0);
         }
-        let beside = !row_rest.is_empty();
+        // A span on the far side of a floating object, with text before it on the row.
+        let beside = !row_rest.is_empty() && lines.len() > row_first;
         // The first line's indent is from where the text starts, beside an object too.
         let indent = if first && pl.label.is_none() && pl.drop_cap.is_none() { (first_left - rp.indent_left).max(0.0) } else { 0.0 };
-        let (left, right_edge) = if let Some(span) = row_rest.pop_front() {
-            span
+        let (left, right_edge) = if let Some((a, b)) = row_rest.pop_front() {
+            (a + indent, b.max(a + indent + 12.0))
         } else {
             // Flow around floating objects: the spans beside them, or below them.
             let mut guard = 0;
             loop {
-                let lo = line_left(pl, lines.len(), first) - indent;
+                let lo = line_left(pl, lines.len(), top, first) - indent;
                 let after = (lines.len() >= closing).then_some(rp.space_after);
                 met.clear();
                 let here = exclusions.iter().filter(|e| (e.lines.0..e.lines.1).contains(&lines.len()));
@@ -2113,11 +2176,11 @@ fn break_lines(
                 }
             }
         };
-        // A word that doesn't fit the room beside a floating object isn't broken there: the line
-        // moves down a row and tries again.
-        let in_the_way = met.iter().any(|e| e.bottom > top && e.top < top + est_h);
-        if !beside && in_the_way && skipped_rows < 200 {
-            let normal_left = line_left(pl, lines.len(), first);
+        // A word that doesn't fit the room beside a floating object isn't broken there: it goes to
+        // the room on the object's far side, and where that is too narrow as well, down a row.
+        let in_the_way = met.iter().any(|e| reaches(e, top) && e.top < top + est_h);
+        if in_the_way && skipped_rows < 200 {
+            let normal_left = line_left(pl, lines.len(), top, first);
             let narrowed = right_edge < base_right - 0.5 || left > normal_left.max(0.0) + 0.5;
             if narrowed {
                 // Its punctuation gives up what it may at a line's end (as much as its largest
@@ -2136,8 +2199,10 @@ fn break_lines(
                 }
                 let word = word - squeeze - hung;
                 if word > right_edge - left + 0.01 {
-                    top += est_h;
-                    skipped_rows += 1;
+                    if row_rest.is_empty() {
+                        top += if beside { level_row(&mut lines, row_first) } else { est_h };
+                        skipped_rows += 1;
+                    }
                     continue;
                 }
             }
@@ -2181,6 +2246,10 @@ fn break_lines(
         let mut j = i;
         let mut pending_tab: Option<(usize, TabStop, f32)> = None; // tab cluster, stop, x where tab started
         let mut space_w = 0.0f32; // width of the spaces so far on this line
+        // What the spaces since the last tab give up for the text after them, and each tab with
+        // whether the text goes on from its stop.
+        let mut space_capacity = 0.0f32;
+        let mut line_tabs: Vec<(usize, bool)> = Vec::new();
         let mut punctuation_capacity = 0.0f32;
         // A line gives up at most its largest mark's capacity, however many marks share it.
         let mut punctuation_cap = 0.0f32;
@@ -2213,6 +2282,8 @@ fn break_lines(
                     resolve_tab(pl, &mut pending_tab, &mut xs, c0, x, &mut x);
                     let stop = next_tab(x, &rp.tabs, default_tab, hanging_at);
                     xs.push(x);
+                    space_capacity = 0.0;
+                    line_tabs.push((j, matches!(stop.align, TabAlign::Left | TabAlign::Bar | TabAlign::Clear)));
                     if stop.pos > right_edge + 0.01 && j > c0 && stop.align == TabAlign::Left {
                         // Tab past the right indent wraps (it moves to the next line).
                         if let Some(c) = pl.clusters.get_mut(j) {
@@ -2290,19 +2361,22 @@ fn break_lines(
             // The automatic gaps give up all they can with them; where a line may start, they do so after
             // a space, and for a part of the character on a line nothing else compresses on.
             let others = punctuation_capacity + punctuation > 0.0 || (shrink_spaces && space_w > 0.0);
+            // The spaces give up what they can before all of them, and leave them the rest.
+            let given = space_capacity.min(most);
             let gaps = match gap_capacity + squeezed_gap {
                 gaps if bound || spaced => gaps.min(most),
                 _ if others => 0.0,
-                gaps => gaps.min(marks.reach.get(j).copied().unwrap_or(0.0)),
+                gaps => gaps.min((marks.reach.get(j).copied().unwrap_or(0.0) - given).max(0.0)),
             };
             let spaces = if shrink_spaces { space_w * MAX_SPACE_SHRINK } else { 0.0 };
-            let shrink = if !has_tab { (punctuation_capacity + punctuation).min(most) + spaces + gaps } else { 0.0 };
+            let marks_give = (punctuation_capacity + punctuation).min(most - given);
+            let shrink = given + if !has_tab { marks_give + spaces + gaps } else { 0.0 };
             // A mark that hangs starts inside the edge, once the marks before it have given up what
             // they can. Where a line may start with it, it doesn't hang after another that does.
             let after_hung = !bound && j > c0 && x > right_edge + 0.01 && marks.hang.get(j - 1).copied().unwrap_or(false);
             let hangs = hangs
                 && !after_hung
-                && x + gap <= right_edge + if bound { punctuation_capacity + gap_capacity } else { punctuation_cap } + spaces + 0.01;
+                && x + gap <= right_edge + if bound { punctuation_capacity + gap_capacity } else { punctuation_cap } + given + spaces + 0.01;
             let fitted = fit.contains(j);
             let inside_group = j > 0 && fit.internal_after(j - 1);
             let fits = inside_group
@@ -2351,6 +2425,9 @@ fn break_lines(
             has_visible |= c.kind != ClKind::Marker;
             if c.kind == ClKind::Space && !fitted && pl.firm_spaces.binary_search(&(j as u32)).is_err() {
                 space_w += c.adv;
+            }
+            if line_tabs.last().is_none_or(|(_, left)| *left) {
+                space_capacity += marks.spaces.get(j).copied().unwrap_or(0.0);
             }
             // Decimal/center/right tab: shift pending text as it grows.
             if let Some((tj, stop, tx)) = pending_tab {
@@ -2576,8 +2653,10 @@ fn break_lines(
             top + height * 0.8
         } else if matches!(rp.line_spacing, LineSpacing::Multiple(_)) && !gridded {
             // Off a line grid, the room multiple line spacing adds goes below the text: the baseline
-            // sits one ascent below the line's top.
-            top + spaced.min(tall) - below
+            // sits one ascent below the line's top. Of the room a multiple below one takes away, four
+            // fifths are above the baseline, all of it in a line with nothing below.
+            let taken = (tall - spaced).max(0.0);
+            top + above - (taken - (taken * 0.2).min(below))
         } else if matches!(rp.line_spacing, LineSpacing::AtLeast(m) if gridded && m > rows + 0.01) {
             // A gridded line held open by its "at least" height keeps its text at the bottom, as off
             // the grid.
@@ -2607,34 +2686,48 @@ fn break_lines(
         // aligned; with more text right after it the line keeps its natural places from the left
         // edge on.
         let (mut to_edge, mut natural) = (None, false);
+        let spaces_from = match line_tabs.iter().rev().find(|(tab, _)| *tab < c1) {
+            Some((tab, left)) => left.then_some(tab + 1),
+            None => Some(c0),
+        };
         let hung = (c0..c1).rev().find(|k| !matches!(pl.clusters.get(*k).map(|c| c.kind), Some(ClKind::Space | ClKind::Marker)));
         if let Some(k) = hung.filter(|k| marks.hang.get(*k).copied().unwrap_or(false) && !has_tab)
             && let Some(start) = xs.get(k - c0).copied()
             && content_end > right_edge + 0.01
         {
             let next = (k + 1..c1).map(|k| pl.clusters.get(k).map(|c| c.kind)).find(|kind| *kind != Some(ClKind::Marker));
-            // The marks of the line give up their blank halves first, its own too. When that isn't
-            // enough, the text before it ends at the edge and the mark hangs whole.
-            let most: f32 = marks.squeeze.get(c0..c1).unwrap_or(&[]).iter().sum();
+            // The marks of the line give up their blank halves first, its own too, and the spaces
+            // what they can. When that isn't enough, the text before it ends at the edge and the mark
+            // hangs whole.
+            let give = |values: &[f32], end: usize| values.get(c0..end).unwrap_or(&[]).iter().sum::<f32>();
+            let most = give(&marks.squeeze, c1) + give(&marks.spaces, k);
             if most <= 0.0 || content_end - right_edge > most + 0.01 {
                 to_edge = (end == LineEnd::Wrap && next == Some(Some(ClKind::Space))).then_some(k);
                 natural = to_edge.is_none();
+                let mut over = crate::compression::apply_spaces(marks, c0..k, spaces_from, &mut xs, start, start - right_edge, 0.0);
+                over += crate::compression::apply(marks, c0..k, None, &mut xs, start - right_edge - over);
+                // The line's end has moved already.
+                let end = xs.len().saturating_sub(1);
+                for position in xs.iter_mut().take(end).skip(k - c0) {
+                    *position -= over;
+                }
+                line_gaps.retain(|(gap, _)| *gap < k);
+                over += crate::compression::apply_gaps(&line_gaps, c0, &mut xs, start - right_edge - over);
                 if to_edge.is_some() {
-                    content_end = start.min(content_end);
-                } else {
-                    let over = crate::compression::apply(marks, c0..k, &mut xs, start - right_edge);
-                    // The line's end has moved already.
-                    let end = xs.len().saturating_sub(1);
-                    for position in xs.iter_mut().take(end).skip(k - c0) {
-                        *position -= over;
-                    }
-                    line_gaps.retain(|(gap, _)| *gap < k);
-                    crate::compression::apply_gaps(&line_gaps, c0, &mut xs, start - right_edge - over);
+                    content_end = (start - over).min(content_end);
                 }
             }
         }
+        // A mark that ends the line gives up its blank half, then the spaces give way, then the other marks.
+        let ends = |kind: ClKind| matches!(kind, ClKind::Space | ClKind::Marker | ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak);
+        let last = (c0..c1).rev().find(|k| pl.clusters.get(*k).is_some_and(|c| !ends(c.kind)));
+        let last = last.filter(|k| to_edge.is_none() && !has_tab && marks.before.get(*k) != Some(&true));
+        if !natural {
+            let blank = last.and_then(|k| marks.squeeze.get(k)).copied().unwrap_or(0.0);
+            content_end -= crate::compression::apply_spaces(marks, c0..c1, spaces_from, &mut xs, content_end, content_end - right_edge, blank);
+        }
         if !has_tab && !natural {
-            content_end -= crate::compression::apply(marks, c0..c1, &mut xs, content_end - right_edge);
+            content_end -= crate::compression::apply(marks, c0..c1, last, &mut xs, content_end - right_edge);
             line_gaps.retain(|(k, _)| *k < c1);
             content_end -= crate::compression::apply_gaps(&line_gaps, c0, &mut xs, content_end - right_edge);
         }
@@ -2660,12 +2753,14 @@ fn break_lines(
             _ => 0.0,
         };
         if shift > 0.0 && slack > 0.0 {
-            for v in xs.iter_mut().skip(align_from - c0) {
+            // A centred or right aligned line moves whole, with the tab stops it was set at.
+            let from = if display.is_some() { align_from } else { c0 };
+            for v in xs.iter_mut().skip(from - c0) {
                 *v += shift;
             }
             // The number goes with its text, unless a tab in the text holds the line's start.
             if first
-                && last_tab.is_none()
+                && from == c0
                 && let Some(lab) = pl.label.as_mut()
             {
                 lab.x += shift;
@@ -2765,14 +2860,7 @@ fn break_lines(
             row_rest.clear();
         }
         if row_rest.is_empty() {
-            // The row is as tall as its tallest line.
-            let row = lines.get_mut(row_first..).unwrap_or_default();
-            let h = row.iter().map(|l| l.height).fold(0.0f32, f32::max);
-            for l in row {
-                l.baseline += h - l.height;
-                l.height = h;
-            }
-            top += h;
+            top += level_row(&mut lines, row_first);
         }
         if i >= n {
             // A paragraph ending with a line break gets an empty last line; one ending with a
@@ -2821,7 +2909,11 @@ fn break_lines(
         && let (Some(l0), Some(ln)) = (lines.first(), lines.get((dl as usize).min(lines.len()).saturating_sub(1)))
     {
         let short = cap_above.is_none() && lines.len() < dl as usize;
-        let dy = if let Some(room) = cap_above {
+        // The letter's baseline in an exact line of its own, four fifths down.
+        let own = cap_bottom.zip(rp.drop_cap_height).map(|(bottom, height)| (bottom - height, bottom));
+        let dy = if let Some((from, to)) = own {
+            from + (to - from) * 0.8 - l0.baseline
+        } else if let Some(room) = cap_above {
             // Its baseline as in a line of that exact height, clear of the text below.
             room * 0.8 - l0.baseline
         } else if short {
@@ -2833,7 +2925,10 @@ fn break_lines(
         let dx = if rp.drop_cap_in_margin || cap_above.is_some() { dx } else { dw.min(dx) };
         // Toward the start edge: left, or right (and from the letter's right edge) when mirrored.
         let dx = if rtl_para { pl.drop_cap_w - dx } else { dx };
-        let (from, to) = if let Some(room) = cap_above {
+        let (from, to) = if let Some((from, to)) = own {
+            top = top.max(to);
+            (from, to)
+        } else if let Some(room) = cap_above {
             (0.0, room)
         } else if short {
             top = top.max(l0.top + l0.height * dl as f32);
@@ -2841,7 +2936,8 @@ fn break_lines(
         } else {
             (l0.top, ln.top + ln.height)
         };
-        pl.drop_cap_place = DropCapPlace { left: dx, baseline: dy, top: from - l0.baseline, bottom: to - l0.baseline };
+        let (top, bottom) = (from - l0.baseline, to - l0.baseline);
+        pl.drop_cap_place = DropCapPlace { left: dx, baseline: dy, top, bottom, above: cap_above.is_some() };
         for c in pl.clusters.get(..nc).unwrap_or(&[]).to_vec() {
             for g in pl.glyphs.get_mut(c.g0 as usize..c.g1 as usize).into_iter().flatten() {
                 g.dy -= dy;
@@ -2854,6 +2950,55 @@ fn break_lines(
     }
     pl.height = top;
     pl.lines = lines;
+}
+
+impl ParaLayout {
+    /// The room its drop cap takes beside the text, from the paragraph's top: the letter and the gap to
+    /// the text, as high as the lines it spans or as its own line. `None` without one, or with the letter
+    /// above the text.
+    pub(crate) fn drop_cap_room(&self) -> Option<crate::Rect> {
+        let ((_, _, width), place, line) = (self.drop_cap?, self.drop_cap_place, self.lines.first()?);
+        if place.above {
+            return None;
+        }
+        let letter = line.cl_left(line.c0)? - place.left;
+        let left = if line.rtl { letter - (width - self.drop_cap_w) } else { letter };
+        Some(crate::Rect::new(left, line.baseline + place.top, width, place.bottom - place.top))
+    }
+
+    /// The paragraph with the drop cap that stands above its text as a line of its own, for the letter to
+    /// end a page whose next one the text starts. `None` where the letter is beside the text, and for a
+    /// numbered paragraph, whose number is beside its first line.
+    pub(crate) fn with_cap_line(&self) -> Option<ParaLayout> {
+        let ((clusters, ..), place) = (self.drop_cap?, self.drop_cap_place);
+        let first = self.lines.first().filter(|line| place.above && !line.rtl && line.vis.is_empty() && self.label.is_none())?;
+        let (c0, c1) = (first.c0, first.c0 + clusters);
+        let letter = self.clusters.get(c0..c1).filter(|_| c1 < first.c1)?;
+        let (x, stop) = (first.cl_left(c0)? - place.left, letter.last()?.end);
+        let mut cap = first.clone();
+        cap.top = 0.0;
+        cap.height = first.baseline + place.bottom;
+        cap.baseline = first.baseline + place.baseline;
+        cap.descent = letter.iter().filter_map(|c| self.styles.get(c.style as usize)).map(|style| style.descent).fold(0.0, f32::max);
+        (cap.c1, cap.stop, cap.end, cap.hyphen) = (c1, stop, LineEnd::Wrap, None);
+        cap.xs = letter.iter().map(|_| x).chain([x + self.drop_cap_w]).collect();
+        cap.leaders.clear();
+        let glyphs: Vec<std::ops::Range<usize>> = letter.iter().map(|c| c.g0 as usize..c.g1 as usize).collect();
+        let mut out = self.clone();
+        for range in glyphs {
+            for glyph in out.glyphs.get_mut(range).into_iter().flatten() {
+                glyph.dx += place.left;
+                glyph.dy += place.baseline;
+            }
+        }
+        if let Some(text) = out.lines.first_mut() {
+            (text.c0, text.start) = (c1, stop);
+            text.xs.drain(..clusters.min(text.xs.len()));
+        }
+        out.lines.insert(0, cap);
+        (out.drop_cap, out.drop_cap_place) = (None, DropCapPlace::default());
+        Some(out)
+    }
 }
 
 /// Finish a broken line of a bidirectional paragraph: resolve each cluster's level for the line
@@ -2921,6 +3066,30 @@ fn reorder_line(pl: &ParaLayout, line: &mut Line, width: f32) {
     line.xs = line.vis.iter().map(|v| v.x).chain(std::iter::once(end)).collect();
 }
 
+/// Make the lines of the row that starts with line `first` as tall as the tallest of them: the
+/// row's height.
+fn level_row(lines: &mut [Line], first: usize) -> f32 {
+    let row = lines.get_mut(first..).unwrap_or_default();
+    let h = row.iter().map(|l| l.height).fold(0.0f32, f32::max);
+    for l in row {
+        l.baseline += h - l.height;
+        l.height = h;
+    }
+    h
+}
+
+/// How much of a line beside a drop cap is to be above the letter's bottom, points.
+pub(crate) const CAP_EDGE: f32 = 0.05;
+
+/// How far below an object text goes around the next row starts, points.
+const ROW_EDGE: f32 = 0.05;
+
+/// Whether the object of `e` is in the way of a row at `top`, by where it ends: also where it only touches it.
+fn reaches(e: &Exclusion, top: f32) -> bool {
+    let edge = if e.clear == Clear::Beside { ROW_EDGE / 2.0 } else { 0.0 };
+    e.bottom + edge > top
+}
+
 /// Narrowest span text flows into beside a floating object, points. An empty paragraph goes
 /// beside a floating table in a 21.3pt gap but not in an 18.6pt one.
 const MIN_SPAN: f32 = 20.0;
@@ -2940,7 +3109,7 @@ pub(crate) fn row_spans(exclusions: &[Exclusion], top: f32, h: f32, pad: f32, lo
         let Clear::Through { above, below } = e.clear else { return false };
         e.top - above > top + pad + OUTLINE_EDGE && e.bottom + below < top + h - pad - OUTLINE_EDGE
     };
-    let meets = |e: &Exclusion| e.bottom > top + band(e) && e.top < top + h - band(e) && e.right > lo && e.left < hi;
+    let meets = |e: &Exclusion| reaches(e, top + band(e)) && e.top < top + h - band(e) && e.right > lo && e.left < hi;
     let here: Vec<&Exclusion> = exclusions.iter().filter(|e| meets(e) && !through(e)).collect();
     if here.is_empty() {
         return Ok(VecDeque::from([(lo, hi)]));
@@ -2965,7 +3134,8 @@ pub(crate) fn row_spans(exclusions: &[Exclusion], top: f32, h: f32, pad: f32, lo
     if spans.is_empty() {
         // Nothing wide enough: the line goes below the first object that ends (its text below an
         // outline's).
-        return Err(here.iter().map(|e| e.bottom - band(e)).reduce(f32::min).unwrap_or(top));
+        let below = |e: &&Exclusion| if e.clear == Clear::Beside { e.bottom + ROW_EDGE } else { e.bottom - band(e) };
+        return Err(here.iter().map(below).reduce(f32::min).unwrap_or(top));
     }
     Ok(spans.into())
 }
@@ -3108,6 +3278,19 @@ fn resolve_tab(pl: &mut ParaLayout, pending: &mut Option<(usize, TabStop, f32)>,
 }
 
 impl ParaLayout {
+    /// Takes the room of its lines and spacing, and the number, borders, shading and page break it would
+    /// show, away from a paragraph that is hidden whole or only closes a cell: only its place in the text is left.
+    pub(crate) fn take_no_room(&mut self) {
+        self.label = None;
+        (self.rp.space_before, self.rp.space_after) = (0.0, 0.0);
+        (self.rp.borders, self.rp.shading) = (None, None);
+        (self.rp.page_break_before, self.rp.keep_next, self.rp.keep_lines) = (false, false, false);
+        for line in &mut self.lines {
+            (line.top, line.height, line.baseline, line.descent) = (0.0, 0.0, 0.0, 0.0);
+        }
+        self.height = 0.0;
+    }
+
     /// x of byte offset `off` within line `li` (clamped to the line).
     pub fn x_of(&self, li: usize, off: usize) -> Option<f32> {
         let l = self.lines.get(li)?;
@@ -3220,6 +3403,10 @@ impl ParaLayout {
     /// Line ascent/descent of the paragraph mark (for empty paragraphs and caret height).
     pub fn caret_metrics(&self, li: usize) -> (f32, f32) {
         let Some(l) = self.lines.get(li) else { return (10.0, 3.0) };
+        // In a line without room, as high as its text, from the line on down.
+        if l.height == 0.0 {
+            return (0.0, self.styles.first().map_or(13.0, |s| s.ascent + s.descent));
+        }
         (l.baseline - l.top, l.top + l.height - l.baseline)
     }
 }

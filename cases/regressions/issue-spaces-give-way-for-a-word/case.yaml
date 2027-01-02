@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-spaces-give-way-for-a-word
+feature: doc.layout.punctuation-compression
+intent: >-
+  With single-byte and double-byte widths balanced and character compression on, the spaces
+  between Latin words of a line narrow evenly to a quarter of an em for the next word, after the
+  mark that ends the line has given up its blank half and before the other marks do.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests_narrow_spaces.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: spaces_give_way_to_a_quarter_of_an_em_for_the_next_word }
+  - cargo-test: { package: kition-doc-layout, filter: only_single_spaces_between_latin_words_give_way }
+  - cargo-test: { package: kition-doc-layout, filter: a_chinese_character_comes_back_by_half_its_width_for_the_spaces }
+  - cargo-test: { package: kition-doc-layout, filter: spaces_give_way_after_the_mark_at_the_lines_end_and_before_the_others }
+  - cargo-test: { package: kition-doc-layout, filter: the_text_before_a_hanging_mark_ends_at_the_edge_with_more_after_it }
+  - cargo-test: { package: kition-doc-layout, filter: spaces_after_a_left_tab_give_way_and_those_before_it_do_not }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

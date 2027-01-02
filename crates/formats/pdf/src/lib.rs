@@ -157,6 +157,7 @@ fn write(doc: &Document, lay: &DocLayout, opts: &PdfOptions, pages: &[usize], ou
         tags: Vec::new(),
         tag_index: HashMap::new(),
         links: Vec::new(),
+        place: kurbo::Affine::IDENTITY,
     };
     if let Some(o) = ex.outline(pages) {
         pdf.set_outline(o);
@@ -492,6 +493,8 @@ struct Exporter<'a> {
     tag_index: HashMap<(StoryRef, DocPath), usize>,
     /// Link rectangles on the current page: (x0, y0, x1, y1, target).
     links: Vec<(f32, f32, f32, f32, String)>,
+    /// Where what is drawn is on the page: how the text it is in is turned.
+    place: kurbo::Affine,
 }
 
 /// What the content being drawn is, for tagging.
@@ -701,6 +704,17 @@ impl Exporter<'_> {
         }
     }
 
+    /// What `draw` draws, put where `matrix` says, with the areas of its links.
+    fn turned(&mut self, s: &mut Surface, matrix: [f32; 6], draw: impl FnOnce(&mut Self, &mut Surface)) {
+        let [a, b, c, d, e, f] = matrix;
+        let outer = self.place;
+        self.place = outer * kurbo::Affine::new(matrix.map(f64::from));
+        s.push_transform(&Transform::from_row(a, b, c, d, e, f));
+        draw(self, s);
+        s.pop();
+        self.place = outer;
+    }
+
     /// Placed items of the body, each with its place in the document's structure.
     fn items(&mut self, s: &mut Surface, items: &[Placed], dopts: &DisplayOptions) {
         for one in together(items) {
@@ -716,6 +730,12 @@ impl Exporter<'_> {
                     if clip.is_some() {
                         s.pop();
                     }
+                    continue;
+                }
+                // A turned text box's text is turned with it.
+                Placed::Spun { rect, spin, .. } => {
+                    let turn = spin.matrix(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+                    self.turned(s, turn, |me, s| me.items(s, inside, dopts));
                     continue;
                 }
                 // The text in a group stays text in the file.
@@ -990,43 +1010,40 @@ impl Exporter<'_> {
                 if !ok(*x) || !ok(*y) {
                     return;
                 }
-                let [a, b, c, d, e, f] = Draw::turn_matrix(*turn, *x, *y);
-                s.push_transform(&Transform::from_row(a, b, c, d, e, f));
-                for it in items {
-                    self.draw(s, it);
-                }
-                s.pop();
+                self.turned(s, Draw::turn_matrix(*turn, *x, *y), |me, s| {
+                    for it in items {
+                        me.draw(s, it);
+                    }
+                });
             }
             Draw::Rotated { cx, cy, spin, items } => {
                 if !ok(*cx) || !ok(*cy) {
                     return;
                 }
-                let [a, b, c, d, e, f] = spin.matrix(*cx, *cy);
-                s.push_transform(&Transform::from_row(a, b, c, d, e, f));
-                for it in items {
-                    self.draw(s, it);
-                }
-                s.pop();
+                self.turned(s, spin.matrix(*cx, *cy), |me, s| {
+                    for it in items {
+                        me.draw(s, it);
+                    }
+                });
             }
             Draw::Seen { pieces, items } => {
                 // Each line of text is text in the piece it starts in, and outlines in the others.
                 let home: Vec<usize> = items.iter().map(|it| piece_of(pieces, it)).collect();
                 let outer = self.written;
                 for (index, piece) in pieces.iter().enumerate().filter(|(_, piece)| piece.place.iter().all(|v| ok(*v))) {
-                    let [a, b, c, d, e, f] = piece.place;
                     let clip = piece.clip.as_ref().and_then(rect_path);
-                    s.push_transform(&Transform::from_row(a, b, c, d, e, f));
-                    if let Some(clip) = &clip {
-                        s.push_clip_path(clip, &FillRule::NonZero);
-                    }
-                    for (it, home) in items.iter().zip(&home) {
-                        self.written = outer || *home != index;
-                        self.draw(s, it);
-                    }
-                    if clip.is_some() {
-                        s.pop();
-                    }
-                    s.pop();
+                    self.turned(s, piece.place, |me, s| {
+                        if let Some(clip) = &clip {
+                            s.push_clip_path(clip, &FillRule::NonZero);
+                        }
+                        for (it, home) in items.iter().zip(&home) {
+                            me.written = outer || *home != index;
+                            me.draw(s, it);
+                        }
+                        if clip.is_some() {
+                            s.pop();
+                        }
+                    });
                 }
                 self.written = outer;
             }
@@ -1326,6 +1343,8 @@ impl Exporter<'_> {
         let adv = face.advance(last.0) as f32 * size * width_scale / face.upem.max(1.0) as f32;
         let (x0, x1) = (first.1.min(last.1), first.1.max(last.1) + adv);
         let (y0, y1) = (first.2 - size * 0.85, first.2 + size * 0.25);
+        let area = self.place.transform_rect_bbox(kurbo::Rect::new(f64::from(x0), f64::from(y0), f64::from(x1), f64::from(y1)));
+        let (x0, y0, x1, y1) = (area.x0 as f32, area.y0 as f32, area.x1 as f32, area.y1 as f32);
         if ![x0, x1, y0, y1].iter().all(|v| ok(*v)) {
             return;
         }

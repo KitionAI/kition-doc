@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-columns-from-the-right
+feature: doc.layout.page-setup
+intent: >-
+  A section whose text runs from right to left fills its rightmost column first.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_section_from_right_to_left_fills_its_right_column_first }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

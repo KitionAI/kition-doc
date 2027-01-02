@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-merged-cell-over-pages
+feature: doc.layout.table-row-split
+intent: >-
+  The text of a cell merged over rows goes on over pages with its rows: each page shows the lines
+  that fit there.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_merged_cells_text_goes_on_over_pages_with_its_rows }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

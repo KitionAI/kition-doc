@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-floating-table-in-cell
+feature: doc.layout.table-position
+intent: >-
+  A floating table in a cell stands with its side where its position says, inside the sides of the
+  cell and below its top, and the text beside a floating table is clear of its borders.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_floating_table_in_a_cell_stays_inside_it }
+  - cargo-test: { package: kition-doc-engine, filter: text_beside_a_floating_table_is_clear_of_its_border }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

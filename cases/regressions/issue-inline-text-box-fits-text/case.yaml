@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-inline-text-box-fits-text
+feature: doc.drawing.objects
+intent: >-
+  A text box in a line of text that takes its size from its text is as tall as the text, and the
+  line makes room for it.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_text_box_in_a_line_is_as_tall_as_its_text }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

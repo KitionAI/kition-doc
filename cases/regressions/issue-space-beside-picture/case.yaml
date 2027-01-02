@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-space-beside-picture
+feature: doc.layout.east-asian-spacing
+intent: >-
+  With single-byte and double-byte widths balanced a space beside a picture in the line is half an
+  em wide, as one beside Chinese text is.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/layout/src/tests.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: balanced_widths_make_a_space_beside_a_picture_half_an_em }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

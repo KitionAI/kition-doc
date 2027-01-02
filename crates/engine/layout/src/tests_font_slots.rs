@@ -116,6 +116,28 @@ fn quotation_marks_in_a_missing_chinese_font_keep_its_widths() {
 }
 
 #[test]
+fn greek_and_russian_letters_of_a_missing_chinese_font_are_as_wide_as_its_characters() {
+    // Each in the middle of its em, in either slot; those of Microsoft YaHei have widths of their own.
+    for (family, full) in [("SimSun", true), ("SimHei", true), ("FangSong", true), ("Microsoft YaHei", false)] {
+        if !kition_doc_fonts::word::resolve(family, false, false).substituted {
+            continue;
+        }
+        for hint in [None, Some("eastAsia")] {
+            let mut doc = Document::from_text("\u{3b1}\u{3a9}\u{436}");
+            doc.styles.default_chr.font = Some(family.into());
+            doc.styles.default_chr.font_ea = Some(family.into());
+            doc.styles.default_chr.font_hint = hint.map(str::to_string);
+            doc.styles.default_chr.size = Some(20.0);
+            let layout = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+            let Placed::Lines { para, .. } = &layout.pages[0].items[0] else { panic!() };
+            let advances: Vec<f32> = para.clusters.iter().map(|cluster| cluster.adv).collect();
+            let wide = advances.iter().filter(|adv| (*adv - 20.0).abs() < 0.01).count();
+            assert!(if full { wide == 3 } else { advances[0] < 19.0 }, "{family}: {advances:?}");
+        }
+    }
+}
+
+#[test]
 fn chinese_text_emboldened_for_want_of_a_bold_is_a_unit_of_its_font_wider() {
     // A family without a bold is emboldened: each character is a thousandth of an em wider, one of DengXian,
     // whose units are finer, half of that, whatever font stands in for it.

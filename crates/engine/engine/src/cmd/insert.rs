@@ -79,7 +79,10 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("field.insert", "Field", "Insert › Text › Quick Parts", field).key("Mod+F9").params(r#"{"code": string (the field code), "result"?: string}"#),
         CommandSpec::new("dropCap.set", "Drop Cap", "Insert › Text", |s, v| {
             let lines = p::u64(v, "lines").unwrap_or(3).min(10) as u8;
-            super::para::fmt(s, &|p| p.drop_cap = Some(lines))
+            super::para::fmt(s, &|p| {
+                p.drop_cap = Some(lines);
+                p.plain_drop_cap();
+            })
         })
         .params(r#"{"lines"?: n (0 = none)}"#),
         CommandSpec::new("horizontalLine.insert", "Horizontal Line", "Home › Paragraph › Borders", |s, _| {

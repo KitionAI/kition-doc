@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-links-in-a-line
+feature: doc.layout.line-break-opportunities
+intent: >-
+  The ends of a link, a comment or a bookmark are no place where a line may end, and a space
+  beside one is beside the text after it.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_links_ends_are_no_place_to_end_a_line }
+  - cargo-test: { package: kition-doc-engine, filter: a_mark_between_a_space_and_chinese_text_leaves_them_side_by_side }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

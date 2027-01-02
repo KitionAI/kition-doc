@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-hidden-paragraph-line-numbers
+feature: doc.layout.line-numbers
+intent: >-
+  A hidden paragraph has no line number, and the lines after it go on with the next one.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: line_numbers_pass_over_a_paragraph_that_does_not_show }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

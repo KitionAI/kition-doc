@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-hidden-paragraph
+feature: doc.layout.paragraph-spacing
+intent: >-
+  A paragraph whose text and mark are hidden takes no room before another paragraph.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: crates/engine/engine/tests/page_structure.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_hidden_paragraph_takes_no_room }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

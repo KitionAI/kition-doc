@@ -77,7 +77,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `sort` | `recommended`, `alphabetical` | `style.manage` |
 | `style` | `apa`, `mla`, `chicago`, `ieee` | `citation.style` |
 | `style` | `simpleFrame`, `thickFrame`, `rounded`, `softEdge`, `shadow` | `image.style` |
-| `style` | `single`, `double`, `dotted`, `dashed`, `thick`, `triple`, `dotDash`, `wavy`, `wavyDouble` | `page.borders` |
+| `style` | `single`, `double`, `dotted`, `dashed`, `thick`, `triple`, `dotDash`, `wavy`, `wavyDouble`, `thinThick`, `thickThin`, `thinThickThin`, `thinThickMediumGap`, `thickThinMediumGap`, `thinThickThinMediumGap`, `thinThickLargeGap`, `thickThinLargeGap`, `thinThickThinLargeGap`, `emboss`, `engrave` | `page.borders` |
 | `to` | `heading`, `bookmark`, `figure`, `table` | `crossReference.insert` |
 | `to` | `professional`, `linear` | `equation.convert` |
 | `value` | `left`, `center`, `right` | `arrange.align` |
@@ -827,7 +827,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `color` object, the shared colour: {"rgb": "#RRGGBB"} or {"theme": "accent1", "mods"?: [{"kind": "luminanceMultiply", "amount": 0.75}]} ("alpha"? from 0 to 1)
   - `kind` string, one of `box` | `none`
   - `sides` object, exactly these sides, instead of `kind`
-  - `style` string, one of `single` | `double` | `dotted` | `dashed` | `thick` | `triple` | `dotDash` | `wavy` | `wavyDouble`
+  - `style` string, one of `single` | `double` | `dotted` | `dashed` | `thick` | `triple` | `dotDash` | `wavy` | `wavyDouble` | `thinThick` | `thickThin` | `thinThickThin` | `thinThickMediumGap` | `thickThinMediumGap` | `thinThickThinMediumGap` | `thinThickLargeGap` | `thickThinLargeGap` | `thinThickThinLargeGap` | `emboss` | `engrave`
   - `width` number, points
 
 ### References > Table of Contents
