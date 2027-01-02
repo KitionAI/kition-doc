@@ -307,9 +307,9 @@ export const FORMS: Readonly<Record<string, Form>> = {
   'arrange.position': {
     first: true,
     fields: {
+      // Not asked for: a place is one of these, or how far from the left and the top.
       preset: {
         label: 'field.place',
-        asked: true,
         choices: {
           topLeft: 'menuAlign.topLeft', top: 'menuAlign.top', topRight: 'menuAlign.topRight', left: 'menuAlign.left', center: 'menuAlign.center', right: 'menuAlign.right',
           bottomLeft: 'menuAlign.bottomLeft', bottom: 'menuAlign.bottom', bottomRight: 'menuAlign.bottomRight',
@@ -318,6 +318,7 @@ export const FORMS: Readonly<Record<string, Form>> = {
       x: { label: 'field.fromLeft' },
       y: { label: 'field.fromTop' },
     },
+    send: (filled) => (Object.keys(filled).length ? filled : null),
   },
   'arrange.align': { first: true, fields: { value: { label: 'field.alignTo', asked: true, choices: { left: 'choice.alignLeft', center: 'choice.alignCenter', right: 'choice.alignRight' } } } },
 

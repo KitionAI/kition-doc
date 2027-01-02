@@ -88,13 +88,23 @@ test('a form shows what the document has, and that it does not know what it has 
 })
 
 test('a choice nobody made yet is none: no form of actions opens on one of them', async () => {
-  for (const [id, param] of [['theme.styleSet', 'name'], ['image.effects', 'effect'], ['image.color', 'mode'], ['image.style', 'style'], ['arrange.position', 'preset'], ['arrange.align', 'value'], ['mailMerge.rules', 'rule'], ['field.insertDocProperty', 'name']]) {
+  for (const [id, param] of [['theme.styleSet', 'name'], ['image.effects', 'effect'], ['image.color', 'mode'], ['image.style', 'style'], ['arrange.align', 'value'], ['mailMerge.rules', 'rule'], ['field.insertDocProperty', 'name']]) {
     const { schema } = await opened(id)
     assert.equal(schema[param].enum[0], '', id)
     assert.equal(choiceName(FORMS[id].fields[param], '', english, 'en-US'), english('choice.choose'))
   }
   assert.equal((await opened('table.autofit')).schema.mode.enum[0], '')
   assert.equal((await opened('table.autofit', here(), { 'table.properties': { fixed: true } })).start.mode, 'fixed')
+})
+
+test('a position is one of the places or how far from the left and the top, and none of them is asked for', async () => {
+  const { send, fields } = FORMS['arrange.position']
+  const { schema } = await opened('arrange.position')
+  assert.deepEqual(schema.preset, { type: 'string', enum: Object.keys(fields.preset.choices) }, 'left alone unless it is chosen')
+  assert(!schema.x.required && !schema.y.required)
+  assert.deepEqual(send({ x: 0, y: 40 }, {}), { x: 0, y: 40 })
+  assert.deepEqual(send({ preset: 'top' }, {}), { preset: 'top' })
+  assert.equal(send({}, {}), null, 'nowhere to put it')
 })
 
 test('a picture corrected by nothing is not written again', () => {

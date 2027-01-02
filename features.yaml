@@ -1171,10 +1171,10 @@ features:
     priority: P1
     status: partial
     commands: [arrange.rotate, arrange.rotation, arrange.wrap, arrange.position, arrange.bringForward, arrange.sendBackward, arrange.align, arrange.selectionPane, arrange.bounds, arrange.nudge, arrange.group, arrange.ungroup]
-    paths: [crates/engine/engine/src/cmd/objects.rs, crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/session.rs]
+    paths: [crates/engine/engine/src/cmd/objects.rs, crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/session.rs, web/src/dialogs/forms.ts]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.arrange.objects/save-reopen, regressions/issue-turned-object-room, regressions/issue-float-from-its-line, regressions/issue-group-past-limit]
+    cases: [doc.arrange.objects/save-reopen, regressions/issue-turned-object-room, regressions/issue-float-from-its-line, regressions/issue-group-past-limit, regressions/issue-picture-place-by-numbers]
     since: "2026-11-17"
   - id: doc.drawing.objects
     title: "Drawing objects: insert, transform, format, connect, group, arrange; ink"

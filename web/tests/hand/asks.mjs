@@ -5,12 +5,12 @@
 // year stay two; Labels are made for each recipient; a list is read from a file whatever its letters are written in; a
 // suggestion is decided with the caret in it; an edited comment keeps whom it mentions; any field code can be written; a
 // saved part can be deleted; Change Picture puts the file's picture in the place of the other; Corrections with nothing
-// filled in leaves the picture. The bibliography another program made follows a changed source, and the index it made
-// from more than Kition writes stays, which a notice says.
+// filled in leaves the picture, and Position takes two numbers alone. The bibliography another program made follows a
+// changed source, and the index it made from more than Kition writes stays, which a notice says.
 // Cases: regressions/issue-forms-show-what-is-so, issue-cross-reference-target, issue-sources-replaced,
 // issue-labels-for-recipients, issue-recipients-file-encoding, issue-edit-comment-mentions,
 // issue-suggestion-at-the-caret, issue-codes-and-parts-by-hand, issue-change-picture-by-hand,
-// issue-lists-of-other-programs, issue-corrections-by-nothing.
+// issue-lists-of-other-programs, issue-corrections-by-nothing, issue-picture-place-by-numbers.
 import assert from 'node:assert/strict'
 import { crc32 } from 'node:zlib'
 import { makeDocument, open, segments } from './harness.mjs'
@@ -414,6 +414,23 @@ const list = [
     await ok(e)
     await e.wait(300)
     assert.deepEqual([await objects(e), await revision(e)], before, 'corrected by nothing it is the picture it was')
+  }],
+  ['picture-place', async (e) => {
+    await start(e, (run) => {
+      run('text.insert', { text: 'A paragraph beside the picture.' })
+      run('image.insert', { data: PICTURE })
+      run('arrange.wrap', { wrap: 'square' })
+      run('arrange.position', { preset: 'topRight' })
+    })
+    await e.until(async () => (await e.details()).picture != null, 30)
+    await asks(e, 'layout', 'arrange.position')
+    assert.equal(await field(e, 'preset').inputValue(), '', 'no place is chosen')
+    await field(e, 'x').fill('30')
+    await field(e, 'y').fill('40')
+    await ok(e)
+    const picture = async () => (await objects(e)).find((object) => object.kind === 'image')
+    const place = async () => ((object) => [object?.float?.x, object?.float?.y])(await picture())
+    assert(await e.until(async () => (await place()).join() === '30,40', 30), `it is where the numbers say (${JSON.stringify(await picture())})`)
   }],
   ['change-picture', async (e) => {
     await start(e, (run) => {

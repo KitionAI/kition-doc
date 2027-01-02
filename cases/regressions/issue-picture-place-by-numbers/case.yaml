@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-picture-place-by-numbers
+feature: doc.arrange.objects
+intent: >-
+  Position takes how far the picture is from the left and the top without one of the nine places, which the
+  numbers would replace.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: Position that could not be run until a place was chosen (2027-01-02)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/asks.mjs, chromium, picture-place]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 240
+since: "2027-01-02"
