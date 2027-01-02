@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { OmegaIcon, SigmaIcon, TypeIcon } from '@kition/tessera/icons/react'
 import { CommandButton, CommandItem, MenuSeparator, RibbonButton, RibbonGroup, RibbonMenu, useEngineQuery, useKitEditor } from '@kition/base/editor'
 import { Gallery } from '@kition/tessera/ui'
@@ -45,10 +44,9 @@ function InputFormats() {
   return <Choices command="equation.inputFormat" param="format" choices={[['unicode', 'UnicodeMath'], ['latex', 'LaTeX']]} now={now} />
 }
 
-/** Equation: what goes into the equation the caret is in, how it is shown, and out of it again. The engine's other equation commands are what typing and the keys do there, or answer an agent. */
-export function EquationTab() {
+/** Equation: what goes into the equation the caret is in, how it is shown, and out of it again. The engine's other equation commands are what typing and the keys do there, or answer an agent. `normalText`: what is typed is normal text. */
+export function EquationTab({ normalText }: { normalText: boolean }) {
   const { phrase: p, t, run, enabled } = useKitEditor()
-  const [normal, setNormal] = useState(false)
   return (
     <>
       <RibbonGroup id="menu:Equation/Structures" label={p('Structures')} icon={SigmaIcon}>
@@ -90,9 +88,9 @@ export function EquationTab() {
         <RibbonButton
           icon={TypeIcon}
           label={p('Normal Text')}
-          pressed={normal}
+          pressed={normalText}
           disabled={!enabled('equation.normalText')}
-          onClick={() => void run('equation.normalText', { value: !normal }).then((answer) => answer != null && setNormal(!normal))}
+          onClick={() => void run('equation.normalText', { value: !normalText })}
           data-testid="doc-equation-normal"
         />
       </RibbonGroup>

@@ -1151,6 +1151,8 @@ impl KitDocument for DocDocument {
                 },
             },
             "equation": session.math.is_some(),
+            // Whether what is typed in an equation is normal text (Equation › Normal Text).
+            "equationNormalText": session.math_normal_text,
             "shape": shape,
             "shapes": shapes,
             // The selected picture: where it is on the canvas and how text wraps it.

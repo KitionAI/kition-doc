@@ -24,6 +24,8 @@ export type DocInfo = {
   /** Where the caret is: `body`, `headerFooter`, `textBox`, `note` or `comment`. */
   story: string
   equation: boolean
+  /** Whether what is typed in an equation is normal text. */
+  equationNormalText: boolean
   /** The selected shape's id (`drawing.*`). */
   shape: string | null
   /** Every selected drawing object's id (the selected one, then those added with Shift). */
@@ -84,7 +86,7 @@ const preeditOf = (preedit: unknown): { text: string; cursor: number } | null =>
 }
 
 export function describe(info: KitEngineInfo): DocInfo {
-  const inspected = info.inspected as { documentRevision: number; page?: number; caret?: CaretRect | null; preedit?: unknown; inputAt?: unknown; pages?: Array<{ area?: Area }>; words?: number; selected?: number; selectedWords?: number; selectionCounted?: boolean; findSeed?: string; story?: unknown; equation?: boolean; shape?: string | null; shapes?: string[]; picture?: unknown; chart?: string | null; escape?: boolean; all?: boolean; painter?: unknown; selectsTable?: boolean; cells?: unknown; pasted?: unknown; idle?: string[] }
+  const inspected = info.inspected as { documentRevision: number; page?: number; caret?: CaretRect | null; preedit?: unknown; inputAt?: unknown; pages?: Array<{ area?: Area }>; words?: number; selected?: number; selectedWords?: number; selectionCounted?: boolean; findSeed?: string; story?: unknown; equation?: boolean; equationNormalText?: boolean; shape?: string | null; shapes?: string[]; picture?: unknown; chart?: string | null; escape?: boolean; all?: boolean; painter?: unknown; selectsTable?: boolean; cells?: unknown; pasted?: unknown; idle?: string[] }
   return {
     documentRevision: inspected.documentRevision,
     page: inspected.page ?? 0,
@@ -99,6 +101,7 @@ export function describe(info: KitEngineInfo): DocInfo {
     selectionCounted: inspected.selectionCounted !== false,
     story: typeof inspected.story === 'string' ? inspected.story : 'body',
     equation: inspected.equation === true,
+    equationNormalText: inspected.equationNormalText === true,
     shape: inspected.shape ?? null,
     shapes: Array.isArray(inspected.shapes) ? inspected.shapes : [],
     picture: pictureOf(inspected.picture),

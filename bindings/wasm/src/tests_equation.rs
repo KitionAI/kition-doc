@@ -627,3 +627,17 @@ fn a_new_equation_is_a_tracked_insertion() {
     doc.execute("change.rejectAll", json!({})).unwrap();
     assert_eq!((text(&doc).as_str(), equations(&doc)), ("See # here", vec!["f(x)=x/2".to_owned()]), "the insertion is taken back");
 }
+
+/// The editor shows whether what is typed in an equation is normal text, as the engine has it: after the
+/// caret left the equation and came back too.
+#[test]
+fn normal_text_is_shown_as_it_is() {
+    let mut doc = document();
+    doc.execute("equation.insert", json!({})).unwrap();
+    let normal = |doc: &DocDocument| doc.inspect().unwrap()["equationNormalText"].clone();
+    assert_eq!(normal(&doc), json!(false));
+    doc.execute("equation.normalText", json!({ "value": true })).unwrap();
+    key(&mut doc, "ArrowRight");
+    key(&mut doc, "ArrowLeft");
+    assert_eq!((doc.inspect().unwrap()["equation"].clone(), normal(&doc)), (json!(true), json!(true)));
+}

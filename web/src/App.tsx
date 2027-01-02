@@ -1016,7 +1016,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
     ...contextTabs.map((context) => ({
       id: context.id,
       label: context.label ? t(context.label) : phrase(context.menu),
-      ribbon: context.id === 'equation' ? <EquationTab /> : (
+      ribbon: context.id === 'equation' ? <EquationTab normalText={state?.equationNormalText === true} /> : (
         <>
           {context.id === 'shapeFormat' && state?.shape ? <DrawingFormatGroup ids={state.shapes?.length ? state.shapes : [state.shape]} testId="doc-drawing" /> : null}
           {context.id === 'chartDesign' && state?.chart ? <ChartDesignGroups id={state.chart} testId="doc-chart" /> : null}
