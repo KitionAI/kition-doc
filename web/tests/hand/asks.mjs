@@ -4,12 +4,13 @@
 // A cross-reference goes to the heading that was chosen, of two with the same words too; two sources of one author and
 // year stay two; Labels are made for each recipient; a list is read from a file whatever its letters are written in; a
 // suggestion is decided with the caret in it; an edited comment keeps whom it mentions; any field code can be written; a
-// saved part can be deleted; Change Picture puts the file's picture in the place of the other. The bibliography another
-// program made follows a changed source, and the index it made from more than Kition writes stays, which a notice says.
+// saved part can be deleted; Change Picture puts the file's picture in the place of the other; Corrections with nothing
+// filled in leaves the picture. The bibliography another program made follows a changed source, and the index it made
+// from more than Kition writes stays, which a notice says.
 // Cases: regressions/issue-forms-show-what-is-so, issue-cross-reference-target, issue-sources-replaced,
 // issue-labels-for-recipients, issue-recipients-file-encoding, issue-edit-comment-mentions,
 // issue-suggestion-at-the-caret, issue-codes-and-parts-by-hand, issue-change-picture-by-hand,
-// issue-lists-of-other-programs.
+// issue-lists-of-other-programs, issue-corrections-by-nothing.
 import assert from 'node:assert/strict'
 import { crc32 } from 'node:zlib'
 import { makeDocument, open, segments } from './harness.mjs'
@@ -398,6 +399,21 @@ const list = [
     await e.kit.getByTestId('doc-delete-part-name').selectOption({ label: 'Opening' })
     await ok(e)
     assert(await e.until(async () => JSON.stringify(await parts()) === '["Closing"]', 30), `the one chosen is gone (${JSON.stringify(await parts())})`)
+  }],
+  ['corrections', async (e) => {
+    await start(e, (run) => run('image.insert', { data: PICTURE }))
+    assert(await e.until(() => e.kit.getByTestId('ribbon-tab-pictureFormat').isVisible(), 30), 'setup: the picture is the one meant')
+    const before = [await objects(e), await revision(e)]
+    // Corrections has no button: the command search has it.
+    await e.kit.getByTestId('kit-text-sink').focus()
+    await e.page.keyboard.press('ControlOrMeta+Alt+Shift+P')
+    await e.kit.getByTestId('doc-palette-field').fill('Corrections')
+    await e.wait(200)
+    await e.page.keyboard.press('Enter')
+    assert(await e.until(async () => (await field(e, 'brightness').count()) === 1, 40), 'Corrections opens a window')
+    await ok(e)
+    await e.wait(300)
+    assert.deepEqual([await objects(e), await revision(e)], before, 'corrected by nothing it is the picture it was')
   }],
   ['change-picture', async (e) => {
     await start(e, (run) => {

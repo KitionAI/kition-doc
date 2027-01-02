@@ -286,7 +286,12 @@ export const FORMS: Readonly<Record<string, Form>> = {
     },
   },
   'image.effects': { first: true, fields: { effect: { label: 'field.effect', asked: true, choices: { blur: 'choice.blur', sharpen: 'choice.sharpen', invert: 'choice.invert', posterize: 'choice.posterize', pixelate: 'choice.pixelate' } } } },
-  'image.corrections': { first: true, fields: { brightness: { label: 'field.brightness' }, contrast: { label: 'field.contrast' }, sharpen: { label: 'field.sharpness' } } },
+  'image.corrections': {
+    first: true,
+    fields: { brightness: { label: 'field.brightness' }, contrast: { label: 'field.contrast' }, sharpen: { label: 'field.sharpness' } },
+    // A picture corrected by nothing is the picture there is.
+    send: (filled) => (Object.values(filled).some(Number) ? filled : null),
+  },
   'image.transparency': {
     first: true,
     fields: { opacity: { label: 'field.transparency', asked: true } },

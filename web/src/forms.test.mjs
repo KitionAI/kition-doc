@@ -97,6 +97,13 @@ test('a choice nobody made yet is none: no form of actions opens on one of them'
   assert.equal((await opened('table.autofit', here(), { 'table.properties': { fixed: true } })).start.mode, 'fixed')
 })
 
+test('a picture corrected by nothing is not written again', () => {
+  const { send } = FORMS['image.corrections']
+  assert.equal(send({}, {}), null)
+  assert.equal(send({ brightness: 0, contrast: 0 }, {}), null)
+  assert.deepEqual(send({ brightness: 0, sharpen: -5 }, {}), { brightness: 0, sharpen: -5 })
+})
+
 test('a value of the document that is not offered is one more choice, by its name', async () => {
   const language = FORMS['spelling.language'].fields.lang
   for (const [lang, name] of [['uk-UA', /Ukrainian/], ['et-EE', /Estonian/], ['sr-Cyrl-RS', /Serbian/], ['yo-NG', /Yoruba/], ['de-AT', /Austrian/]]) {

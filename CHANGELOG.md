@@ -96,6 +96,7 @@
   whose end is not known, or that has more than Kition writes, stays as it is, and the editor says which and what to
   do. A saved .docx keeps the field around such a list. What you wrote in an index by hand stays until you ask for an
   update.
+- Corrections with nothing filled in leaves the picture as it is: it was saved again, often as a larger file.
 
 ## 0.2.2027010117
 
