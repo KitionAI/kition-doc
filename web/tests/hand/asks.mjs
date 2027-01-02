@@ -63,6 +63,84 @@ const picks = (e, name, bytes) => e.page.evaluate(([path, list]) => {
 }, [name, [...bytes]])
 
 const list = [
+  ['settings', async (e) => {
+    await start(e)
+    for (const [name, id, param, command, value, key] of [
+      ['design', 'theme.set', 'name', 'theme.set', 'Studio', 'theme'],
+      ['design', 'theme.colors', 'name', 'theme.colors', 'Gallery', 'themeColors'],
+      ['design', 'theme.paragraphSpacing', 'value', 'theme.paragraphSpacing', 'double', 'paragraphSpacing'],
+      ['review', 'file.restrictEditing', 'mode', 'file.restrictEditing', 'readOnly', 'restriction'],
+    ]) {
+      await e.setup(command, { [param]: value })
+      assert(await e.until(async () => (await now(e))[key] === value, 30), `setup: ${id}`)
+      await asks(e, name, id)
+      assert.equal(await field(e, param).inputValue(), value, `${id} opens on what the document has`)
+      await ok(e)
+      assert.equal((await now(e))[key], value, `${id}: looking and pressing Run leaves it`)
+    }
+    await e.setup('file.restrictEditing', { mode: 'none' })
+    // A style set leaves nothing to read it by: the form says so, and waits for a choice.
+    await asks(e, 'design', 'theme.styleSet')
+    assert.equal(await field(e, 'name').inputValue(), '', 'no style set is shown as the present one')
+    assert(await okButton(e).isDisabled(), 'nothing is set until one is chosen')
+    await field(e, 'name').selectOption('lines')
+    assert(await okButton(e).isEnabled())
+    await cancel(e)
+  }],
+  ['language', async (e) => {
+    await start(e)
+    await e.setup('edit.selectAll')
+    await e.setup('spelling.language', { lang: 'uk-UA', noProof: true })
+    await asks(e, 'review', 'spelling.language')
+    assert.equal(await field(e, 'lang').inputValue(), 'uk-UA')
+    assert.match(await field(e, 'lang').locator('option:checked').textContent(), /Ukrainian/)
+    assert(await field(e, 'noProof').isChecked(), 'the text is not checked')
+    await field(e, 'lang').selectOption('et-EE')
+    await ok(e)
+    const text = async () => (await e.read('format.state'))?.effective
+    assert(await e.until(async () => (await text())?.language === 'et-EE', 30), `the text is Estonian (${JSON.stringify(await text())})`)
+    // Two languages, one part checked and one not: neither is changed by what is not chosen.
+    await e.setup('select.range', { anchor: at([0], 0), focus: at([0], 5) })
+    await e.setup('spelling.language', { lang: 'de-DE', noProof: false })
+    await e.setup('edit.selectAll')
+    await asks(e, 'review', 'spelling.language')
+    assert.deepEqual([await field(e, 'lang').inputValue(), await field(e, 'noProof').inputValue()], ['', ''], 'the form does not know')
+    assert(await okButton(e).isDisabled())
+    await field(e, 'lang').selectOption('fr-FR')
+    await ok(e)
+    assert(await e.until(async () => (await text())?.language === 'fr-FR', 30))
+    await e.setup('select.range', { anchor: at([0], 0), focus: at([0], 5) })
+    assert(await e.until(async () => (await text())?.proofing === true, 30), 'the first part is checked still')
+    await e.setup('select.range', { anchor: at([0], 6), focus: at([0], 10) })
+    assert(await e.until(async () => (await text())?.proofing === false, 30), 'and the rest is not')
+  }],
+  ['alt-text', async (e) => {
+    await start(e, (run) => {
+      run('text.insert', { text: 'Before ' })
+      run('edit.selectAll')
+      run('comment.add', { body: 'Check this' })
+      run('caret.docEnd')
+      run('image.insert', { data: PICTURE })
+      run('image.altText', { text: 'A river at dusk' })
+    })
+    const described = async () => (await objects(e)).map((object) => object.altText).filter((text) => text !== undefined)
+    assert.deepEqual(await described(), ['A river at dusk'], 'setup')
+    await e.setup('caret.docEnd')
+    await e.until(async () => await e.kit.getByTestId('ribbon-tab-pictureFormat').isVisible(), 30)
+    await asks(e, 'pictureFormat', 'image.altText')
+    assert.equal(await field(e, 'text').inputValue(), 'A river at dusk', 'the picture after the comment’s mark is the one read')
+    await ok(e)
+    assert.deepEqual(await described(), ['A river at dusk'], 'its description stays')
+    await asks(e, 'pictureFormat', 'image.altText')
+    await field(e, 'text').fill('')
+    await ok(e)
+    assert(await e.until(async () => (await described()).join() === '', 30), 'taken out by hand it is empty')
+    const before = await revision(e)
+    await asks(e, 'pictureFormat', 'image.altText')
+    await ok(e)
+    await e.wait(300)
+    assert.equal(await revision(e), before, 'an empty window over no description changes nothing')
+  }],
   ['headings', async (e) => {
     await start(e, (run) => {
       for (const text of ['Results and discussion', 'Results', 'Results']) {

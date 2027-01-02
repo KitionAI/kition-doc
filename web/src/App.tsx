@@ -36,7 +36,7 @@ import { DocFrame, PaletteAction, RegexOption } from './DocFrame'
 import { engineManifest } from './engine'
 import { useEngineBackdrop } from './backdrop'
 import { CATALOGS } from './strings'
-import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, SHAPE_OWN, describe, wordsShown } from './doc'
+import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, SHAPE_OWN, describe, wordsShown, type PresentValues } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
 import { DocAssets, completeForCopy, waitsForAssets, type AssetStore, type LeftOut, type PageAssets } from './assets'
@@ -64,7 +64,7 @@ import { focusText, keyboardLost, takeKeyboardOnOpen, textInput, useKeyboardFall
 import { keyMatches, pressKey, type KeyContext } from './keys'
 import { pastedSince } from './pasteEvents'
 import type { PickPicture } from './pickPicture'
-import { clipOf, copySelection, pasteClip, pasteCommand, pastedClip, pasteFromClipboard, type ClipboardEditor } from './clipboard'
+import { clipOf, copySelection, holdsOwnCopy, pasteClip, pasteCommand, pastedClip, pasteFromClipboard, type ClipboardEditor } from './clipboard'
 import { PasteOptions, type PasteChoice } from './PasteOptions'
 import { FloatingBar, useFloatingBar } from './FloatingBar'
 import { SuggestBox, type Suggesting } from './SuggestBox'
@@ -76,7 +76,7 @@ import { DocContextMenu, type MenuAnswer, type OpenMenu } from './ContextMenu'
 import { DocDialogs } from './dialogs/DocDialogs'
 import { openDialog } from './dialogs/store'
 import { ASKING, NOTICES, NOT_OFFERED, OWN_WINDOWS, PARAMS_FIRST, REQUESTS, unfilled, type AskContext } from './dialogs/asks'
-import { FORMS, formSchema } from './dialogs/forms'
+import { FORMS, choiceName, formSchema, type Here } from './dialogs/forms'
 import { ReviewTab, REVIEW_OWN } from './ribbon/ReviewTab'
 import { ReadModeBar } from './ReadModeBar'
 import { TableDesignGroups, TableLayoutGroups, TABLE_DESIGN_OWN, TABLE_LAYOUT_OWN } from './ribbon/TableGroups'
@@ -366,7 +366,11 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   const afterRun = useRef<(id: string, answer: Promise<string | null>) => void>(() => undefined)
   // The comment thread a form is about, and what the command it runs is given beside the form's fields.
   const threadHere = useRef<string | null>(null)
-  const beside = useRef<{ id: string; values: Record<string, unknown> } | null>(null)
+  const beside = useRef<{ id: string; start: Record<string, unknown>; values: Record<string, unknown> } | null>(null)
+  // What the document has now of what the forms set, and the editor's words, as the last drawing of the editor has them.
+  const presentValues = useRef<PresentValues | null>(null)
+  const translate = useRef(t)
+  translate.current = t
   const [threadCount, setThreadCount] = useState(0)
   const [commentsAvailable, setCommentsAvailable] = useState(false)
   const editor = useMemo(() => {
@@ -383,15 +387,19 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       const form = FORMS[id]
       const command = ownEditor.byId.get(id)
       if (!form || !command || !ownEditor.enabled(id)) return false
-      const show = (now: Record<string, unknown> | null) => {
-        if (!now) return
+      const here: Here = { thread: threadHere.current, now: presentValues.current, given, own: holdsOwnCopy(given.text) }
+      const show = (values: Record<string, unknown> | null) => {
+        if (!values) return
         // Of what the document has, only the thread a comment's form is about.
-        const kept = { ...(now.id === undefined ? {} : { id: now.id }), ...given }
-        beside.current = { id, values: Object.fromEntries(Object.entries(kept).filter(([name]) => !(name in form.fields))) }
-        ownEditor.setDialog({ ...command, schema: formSchema(command.schema ?? {}, form) }, { ...now, ...given })
+        const kept = { ...(values.id === undefined ? {} : { id: values.id }), ...given }
+        const start = Object.fromEntries(Object.entries({ ...values, ...given }).filter(([name]) => name in form.fields))
+        beside.current = { id, start, values: Object.fromEntries(Object.entries(kept).filter(([name]) => !(name in form.fields))) }
+        const schema = formSchema(command.schema ?? {}, form, start, form.offers?.(here))
+        for (const [name, value] of Object.entries((here.now && form.hints?.(here.now)) ?? {})) schema[name] = { ...(schema[name] as object), description: translate.current('formNow', { value }) }
+        ownEditor.setDialog({ ...command, schema }, Object.fromEntries(Object.entries(start).filter(([, value]) => value != null)))
       }
-      if (form.now) void ownEditor.query<Record<string, unknown>>(form.now, {}).then((now) => now && show(Object.fromEntries(Object.entries(now).filter(([name]) => name in form.fields))))
-      else if (form.values) void form.values(ownEditor.query, { thread: threadHere.current }).then(show)
+      if (form.now) void ownEditor.query<Record<string, unknown>>(form.now, {}).then((now) => now && show({ ...(form.from?.(now) ?? now), id: undefined }))
+      else if (form.values) void form.values(ownEditor.query, here).then(show)
       else show({})
       return true
     }
@@ -412,12 +420,18 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       if (id === 'table.insert' || id === 'table.quick' || id === 'table.fromText') tableMade.current = true
       personActed.current()
       if (ownWindow(id, params)) return Promise.resolve(null)
-      if (PARAMS_FIRST.has(id) && unfilled(params, [])) {
+      // The answer of the form that is open (nothing of it filled in, too), with what goes beside it.
+      const form = beside.current?.id === id && ownEditor.dialog?.command.id === id ? beside.current : null
+      if (form) {
+        const send = FORMS[id]?.send
+        const filled = send ? send(params ?? {}, form.start) : params
+        // Nothing of it changes anything.
+        if (filled === null) return Promise.resolve(null)
+        params = { ...form.values, ...filled }
+      } else if (PARAMS_FIRST.has(id) && unfilled(params, [])) {
         if (!showForm(id)) ownEditor.ask(id)
         return Promise.resolve(null)
       }
-      // The answer of the form that is open, with what goes beside it.
-      if (beside.current?.id === id && ownEditor.dialog?.command.id === id) params = { ...beside.current.values, ...(FORMS[id]?.send?.(params ?? {}) ?? params) }
       const own = special.current(id, params, options)
       if (own) return own
       const answer = ownEditor.run(id, params, options)
@@ -468,6 +482,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   }
   const latestEscape = useRef(false)
   latestEscape.current = state?.escape === true
+  presentValues.current = state?.now ?? null
   refreshTools.current = tools.refresh
   // Keys typed while the engine is still answering go in together (typing.ts).
   const typingTools = useTypingBursts(tools, { doc, pending: session.pending, inOrder: session.inOrder, settle: () => session.tool('tool', [], true) }, host.readOnly !== true && !host.init.capabilities.includes('lease'))
@@ -982,11 +997,11 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
         return field ? t(field.label) : null
       },
       choice: (param, value, command) => {
-        const key = FORMS[command.id]?.fields[param]?.choices?.[String(value)]
-        return key ? t(key) : null
+        const field = FORMS[command.id]?.fields[param]
+        return field ? choiceName(field, value, t, host.init.locale) : null
       },
     }),
-    [t],
+    [host, t],
   )
   const contextTabs = state && !readOnly ? CONTEXT_TABS.filter((context) => context.when(editor.enabled, state)) : []
   const ribbons: Record<(typeof TABS)[number], ReactNode> = {

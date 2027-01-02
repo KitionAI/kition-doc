@@ -2,6 +2,28 @@ import type { KitEngineInfo, RasterRect } from '@kition/base/editor'
 import type { CaretRect } from './followCaret'
 
 /** What the editor reads from the engine's `inspect()`. */
+/**
+ * What the document, and the selection, have now of what a form sets (the kit's `present.rs`), as its
+ * command takes it; null: none of what the command offers, or there is none.
+ */
+export type PresentValues = {
+  restriction: string
+  theme: string | null
+  themeColors: string | null
+  headingFont: string
+  bodyFont: string
+  paragraphSpacing: string | null
+  watermark: { text: string; diagonal: boolean; color: unknown } | null
+  /** The selected picture's, chart's or diagram's description. */
+  altText: string | null
+  rotation: { rotation: number; flipH: boolean; flipV: boolean } | null
+  /** The kind of mail merge, and how many recipients it has. */
+  merge: string
+  recipients: number
+  /** The comment thread the selection is in, when it suggests a change nobody decided yet. */
+  suggestion: string | null
+}
+
 export type DocInfo = {
   documentRevision: number
   page: number
@@ -48,6 +70,8 @@ export type DocInfo = {
   pasted: PastedInfo | null
   /** The commands that have nothing to do where the caret is (Merge Cells with one cell): their buttons are grey. */
   idle: string[]
+  /** What the forms and the menus show of what there is now. */
+  now: PresentValues | null
 }
 
 /** The paste just made (`inspect().pasted`): the caret after it on the canvas (points), how it was pasted, its ends. */
@@ -86,7 +110,7 @@ const preeditOf = (preedit: unknown): { text: string; cursor: number } | null =>
 }
 
 export function describe(info: KitEngineInfo): DocInfo {
-  const inspected = info.inspected as { documentRevision: number; page?: number; caret?: CaretRect | null; preedit?: unknown; inputAt?: unknown; pages?: Array<{ area?: Area }>; words?: number; selected?: number; selectedWords?: number; selectionCounted?: boolean; findSeed?: string; story?: unknown; equation?: boolean; equationNormalText?: boolean; shape?: string | null; shapes?: string[]; picture?: unknown; chart?: string | null; escape?: boolean; all?: boolean; painter?: unknown; selectsTable?: boolean; cells?: unknown; pasted?: unknown; idle?: string[] }
+  const inspected = info.inspected as { documentRevision: number; page?: number; caret?: CaretRect | null; preedit?: unknown; inputAt?: unknown; pages?: Array<{ area?: Area }>; words?: number; selected?: number; selectedWords?: number; selectionCounted?: boolean; findSeed?: string; story?: unknown; equation?: boolean; equationNormalText?: boolean; shape?: string | null; shapes?: string[]; picture?: unknown; chart?: string | null; escape?: boolean; all?: boolean; painter?: unknown; selectsTable?: boolean; cells?: unknown; pasted?: unknown; idle?: string[]; now?: PresentValues }
   return {
     documentRevision: inspected.documentRevision,
     page: inspected.page ?? 0,
@@ -113,6 +137,7 @@ export function describe(info: KitEngineInfo): DocInfo {
     cells: inspected.cells != null,
     pasted: pastedOf(inspected.pasted),
     idle: Array.isArray(inspected.idle) ? inspected.idle : [],
+    now: inspected.now ?? null,
   }
 }
 

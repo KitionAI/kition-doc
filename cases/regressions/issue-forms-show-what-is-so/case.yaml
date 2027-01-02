@@ -1,0 +1,33 @@
+format: 1
+id: regressions/issue-forms-show-what-is-so
+feature: doc.editor.dialogs
+intent: >-
+  A form of the ribbon opens on what the document has now: the theme, its colours, the paragraph spacing, what
+  Restrict Editing allows, the text's language and whether it is checked, the selected picture's own
+  description, a picture's turning. What it cannot know, or what differs in the selection, it shows as not known
+  and leaves alone. OK without a change changes nothing. They opened on the first choice of the list, so looking
+  at one and pressing OK lifted a protection or changed the theme, and Alt Text read another object or stored an
+  empty description.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: forms that opened on the first choice and stored it (2027-01-01)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, filter: the_settings_are_read_as_their_commands_take_them }
+  - cargo-test: { package: kition-doc-kit, filter: a_picture_is_read_where_it_is }
+  - exec:
+      cmd: [node, web/tests/hand/asks.mjs, chromium, settings, language, alt-text]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 240
+since: "2027-01-01"

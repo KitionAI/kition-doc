@@ -1916,6 +1916,17 @@ fn without_objects_around(s: &Session, mut a: Pos, mut b: Pos, text: &str) -> (P
     (a, b)
 }
 
+/// The thread the selection is in, by its id, when it suggests a change nobody accepted or rejected:
+/// what Accept Suggestion and Reject Suggestion act on without an `id`.
+pub fn suggestion_at_caret(s: &Session) -> Value {
+    let open = |id: &u32| s.doc.comments.get(id).and_then(|c| c.suggest.as_ref()).is_some_and(|suggest| suggest.outcome.is_empty());
+    // Most documents have none: their text is not read for one.
+    if s.comment_only || !s.doc.comments.keys().any(open) {
+        return Value::Null;
+    }
+    comment_at_caret(s).map(|id| thread_root(s, id)).filter(open).map_or(Value::Null, |root| thread_key(s, root))
+}
+
 /// The open suggestion of thread `root` for `command`, refused for a commenter (accepting and
 /// rejecting is an editor's, D4) and when there is none.
 fn open_suggestion(s: &Session, root: u32, command: &str) -> Result<kition_doc_doc::Suggestion, CmdError> {

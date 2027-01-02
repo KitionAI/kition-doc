@@ -36,6 +36,7 @@ mod own_clipboard;
 mod params;
 mod pasted;
 mod place;
+mod present;
 mod settle;
 mod stories;
 mod table_tool;
@@ -1167,6 +1168,8 @@ impl KitDocument for DocDocument {
             "pasted": pasted,
             // The commands that could only answer that there is nothing for them here: grey for a person.
             "idle": idle::commands(&session, &shapes),
+            // What the forms and the menus show of what there is now.
+            "now": present::values(&session),
             "canUndo": session.can_undo(),
             "canRedo": session.can_redo(),
         }))

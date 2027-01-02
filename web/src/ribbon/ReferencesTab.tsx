@@ -3,7 +3,7 @@ import { CommandGroupButtons, CommandTab, RibbonGroup, useKitEditor } from '@kit
 import { ChoiceMenu, Choices } from './ChoiceMenu'
 
 /** The levels Add Text gives a paragraph in the table of contents; 0: none. */
-const LEVELS = [0, 1, 2, 3, 4, 5] as const
+const LEVELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const
 /** The citation styles the engine has (`citations.rs`); their names are the same in every language. */
 const CITATION_STYLES = [['apa', 'APA'], ['mla', 'MLA'], ['chicago', 'Chicago'], ['ieee', 'IEEE']] as const
 

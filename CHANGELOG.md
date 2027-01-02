@@ -73,6 +73,11 @@
   the heading's text in their place.
 - Edit Comment opens your last comment of the selected thread, lists your other ones there, and keeps the people a
   comment mentions where their names are still in it.
+- A ribbon button's form shows what the document has: what Restrict Editing allows, the theme, its colours and its
+  fonts, the paragraph spacing, the watermark, the language of the text and whether it is checked, the selected
+  picture's own description, its angle and flips. What is not known, or differs in the selection, is shown as such and
+  stays as it is unless it is chosen. The forms of a watermark, tracked changes, notes, pictures, objects and Paste
+  Special have all the choices there are, in the editor's language.
 
 ## 0.2.2027010117
 

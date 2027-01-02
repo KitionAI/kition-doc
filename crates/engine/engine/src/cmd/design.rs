@@ -3,7 +3,7 @@
 use kition_doc_doc::color::{Color, ColorBase};
 use kition_doc_doc::props::{Border, BorderStyle, Borders, CharProps, LineSpacing, Rgb};
 use kition_doc_doc::section::BordersFrom;
-use kition_doc_doc::{Watermark, styles};
+use kition_doc_doc::{Document, Watermark, styles};
 use serde_json::{Value, json};
 
 use super::sel_result;
@@ -200,21 +200,47 @@ fn style_set(s: &mut Session, v: &Value) -> CmdResult {
     sel_result(s)
 }
 
+/// The spacings Paragraph Spacing offers: the points before and after a paragraph, and the lines.
+const SPACINGS: [(&str, f32, f32, f32); 7] = [
+    ("default", 0.0, 8.0, 1.15),
+    ("none", 0.0, 0.0, 1.0),
+    ("compact", 0.0, 4.0, 1.0),
+    ("tight", 0.0, 6.0, 1.15),
+    ("open", 0.0, 10.0, 1.15),
+    ("relaxed", 0.0, 6.0, 1.5),
+    ("double", 0.0, 8.0, 2.0),
+];
+
 fn para_spacing(s: &mut Session, v: &Value) -> CmdResult {
-    let (before, after, line) = match p::req_str(v, "value")? {
-        "none" => (0.0, 0.0, 1.0),
-        "compact" => (0.0, 4.0, 1.0),
-        "tight" => (0.0, 6.0, 1.15),
-        "open" => (0.0, 10.0, 1.15),
-        "relaxed" => (0.0, 6.0, 1.5),
-        "double" => (0.0, 8.0, 2.0),
-        _ => (0.0, 8.0, 1.15),
-    };
+    let value = p::req_str(v, "value")?;
+    let (_, before, after, line) = SPACINGS.iter().find(|(name, ..)| *name == value).copied().unwrap_or(SPACINGS[0]);
     let all = &mut s.doc.styles.default_para;
     (all.space_before, all.space_before_lines, all.space_before_auto) = (Some(before), None, None);
     (all.space_after, all.space_after_lines, all.space_after_auto) = (Some(after), None, None);
     all.line_spacing = Some(LineSpacing::Multiple(line));
     sel_result(s)
+}
+
+/// The theme the document has, when it is one of [`THEMES`].
+pub fn theme_now(doc: &Document) -> Option<&'static str> {
+    THEMES.iter().map(|theme| theme.0).find(|name| *name == doc.theme.name)
+}
+
+/// The colours of [`THEMES`] the document has (Colors sets the first accent).
+pub fn colors_now(doc: &Document) -> Option<&'static str> {
+    let accent = doc.theme_colors().get(4).copied();
+    THEMES.iter().find(|theme| theme.3.first().copied() == accent).map(|theme| theme.0)
+}
+
+/// The spacing of [`SPACINGS`] the document's paragraphs have.
+pub fn spacing_now(doc: &Document) -> Option<&'static str> {
+    let all = &doc.styles.default_para;
+    let plain =
+        all.space_before_lines.is_none() && all.space_before_auto.is_none() && all.space_after_lines.is_none() && all.space_after_auto.is_none();
+    let is = |(_, before, after, line): &&(&str, f32, f32, f32)| {
+        all.space_before.unwrap_or(0.0) == *before && all.space_after == Some(*after) && all.line_spacing == Some(LineSpacing::Multiple(*line))
+    };
+    SPACINGS.iter().find(is).filter(|_| plain).map(|(name, ..)| *name)
 }
 
 fn watermark(s: &mut Session, v: &Value) -> CmdResult {

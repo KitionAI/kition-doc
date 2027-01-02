@@ -673,6 +673,9 @@ pub fn state(s: &Session) -> Value {
             "color": same(&|r| color_json(&r.color)),
             "colorShown": same(&|r| json!(pal.resolve(&r.color).map_or_else(|| "auto".to_string(), |c| c.hex()))),
             "highlight": same(&|r| json!(r.highlight.map(|c| c.hex()))),
+            // The language the text is checked in, and whether it is checked.
+            "language": same(&|r| json!(r.lang)),
+            "proofing": same(&|r| json!(!r.no_proof)),
             "paragraphStyle": style,
             "paragraphStyleName": style_name,
             // The caret's paragraph's alignment, as the ribbon's alignment buttons show it (G6).

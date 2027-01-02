@@ -92,6 +92,9 @@ export async function copySelection(editor: ClipboardEditor, cut: boolean, selec
  */
 let ownCopy: string | null = null
 
+/** Whether the clipboard's `text` is this editor's last copy (without it: whether there is one). */
+export const holdsOwnCopy = (text: unknown) => ownCopy !== null && (typeof text !== 'string' || text.replace(/\r\n/g, '\n') === ownCopy)
+
 /**
  * HTML with something in it: a browser makes the empty HTML of a picture's copy a bare `<meta>`,
  * which pastes nothing (the engine's own copy is the picture).
@@ -121,7 +124,7 @@ export function pasteCommand(clip: Clip, mode: RepasteMode): [string, Record<str
   if (mode === 'text') return ['edit.pasteText', given]
   if (mode === 'merge') return ['edit.pasteMerge', given]
   const html = withContent(clip.html)
-  if (html && !(ownCopy !== null && text.replace(/\r\n/g, '\n') === ownCopy)) return ['edit.pasteSpecial', { as: 'html', html, ...given }]
+  if (html && !holdsOwnCopy(text)) return ['edit.pasteSpecial', { as: 'html', html, ...given }]
   return ['edit.paste', given]
 }
 
