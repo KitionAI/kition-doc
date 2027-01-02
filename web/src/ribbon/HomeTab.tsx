@@ -28,7 +28,7 @@ export type ClipboardAction = 'copy' | 'cut' | 'paste' | 'pasteText' | 'pasteSpe
  * a double click until Escape or another click; the button is pressed meanwhile.
  */
 export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: boolean) => void; onClipboard: (action: ClipboardAction) => void; painter: 'once' | 'sticky' | null }) {
-  const { run, enabled, phrase: p, testId, host } = useKitEditor()
+  const { run, enabled, phrase: p, t, testId, host } = useKitEditor()
   const chinese = host.init.locale.toLowerCase().startsWith('zh')
   const reads = useDocQueries()
   const format: FormatState = reads.format ?? {}
@@ -81,7 +81,8 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
             <CommandButton command="format.superscript" icon={Superscript} size="icon" pressed={format.superscript} label={p('Superscript')} title={p('Superscript')} />
             <CommandButton command="format.border" icon={SquareDashed} size="icon" pressed={format.border} label={p('Character Border')} title={p('Character Border')} />
             <RibbonMenu icon={Type} label={p('Text Effects and Typography')} size="icon">
-              <CommandItem command="format.outline" label={p('Outline')} />
+              {/* "Outline" alone is the outline view's name in the phrase catalogues. */}
+              <CommandItem command="format.outline" label={t('textOutline')} />
               <CommandItem command="format.shadow" label={p('Shadow')} />
               <CommandItem command="format.smallCaps" label={p('Small Caps')} />
               <CommandItem command="format.allCaps" label={p('All Caps')} />
@@ -131,12 +132,12 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
               <CommandItem command="paragraph.restartNumbering" label={p('Restart at 1')} />
               <CommandItem command="paragraph.numbering" params={{ off: true }} label={p('None')} />
             </RibbonMenu>
-            <RibbonMenu icon={ListTree} label={p('Multilevel List')} size="icon">
+            <RibbonMenu icon={ListTree} label={p('Multilevel List')} size="icon" testId="doc-multilevel">
               <CommandItem command="paragraph.multilevel" params={{ kind: 'legal' }} label="1. 1.1. 1.1.1." />
               <CommandItem command="paragraph.multilevel" params={{ kind: 'outline' }} label="I. A. 1. a." />
               <MenuSeparator />
               {[0, 1, 2, 3, 4].map((level) => (
-                <CommandItem key={level} command="paragraph.listLevel" params={{ level }} label={p('Change to Level {n}').replace('{n}', String(level + 1))} />
+                <CommandItem key={level} command="paragraph.listLevel" params={{ level }} label={t('listLevel', { level: level + 1 })} />
               ))}
             </RibbonMenu>
             <CommandButton command="paragraph.outdent" icon={IndentDecrease} size="icon" label={p('Decrease Indent')} title={p('Decrease Indent')} />

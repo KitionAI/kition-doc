@@ -4,7 +4,6 @@ import { ChoiceMenu, Choices } from './ChoiceMenu'
 import { Labelled } from './Labelled'
 
 const MARGINS: Array<[string, string]> = [
-  ['Normal', 'normal'],
   ['Narrow', 'narrow'],
   ['Moderate', 'moderate'],
   ['Wide', 'wide'],
@@ -12,11 +11,11 @@ const MARGINS: Array<[string, string]> = [
   ['Office 2003 Default', 'office2003'],
 ]
 
-/** The Size gallery: the paper names `page.size` takes, and what the gallery shows. */
+/** The papers with a name of their own (`strings.ts`, `paper.*`), first in the Size gallery. */
+const PAPERS = ['letter', 'legal', 'executive'] as const
+
+/** The other papers of the Size gallery: the names `page.size` takes, and what the gallery shows in every language. */
 const SIZES: ReadonlyArray<readonly [string, string]> = [
-  ['letter', 'Letter'],
-  ['legal', 'Legal'],
-  ['executive', 'Executive'],
   ['a3', 'A3'],
   ['a4', 'A4'],
   ['a5', 'A5'],
@@ -24,9 +23,9 @@ const SIZES: ReadonlyArray<readonly [string, string]> = [
 ]
 
 const BREAKS: Array<[string, string]> = [
-  ['Page', 'page'],
-  ['Column', 'column'],
-  ['Text Wrapping', 'textWrapping'],
+  ['Page Break', 'page'],
+  ['Column Break', 'column'],
+  ['Text Wrapping Break', 'textWrapping'],
   ['Next Page', 'nextPage'],
   ['Continuous', 'continuous'],
   ['Even Page', 'evenPage'],
@@ -81,11 +80,13 @@ function VerticalAlignments() {
 }
 
 export function LayoutTab() {
-  const { phrase: p } = useKitEditor()
+  const { phrase: p, t } = useKitEditor()
   return (
     <>
       <RibbonGroup label={p('Page Setup')} icon={Ruler}>
         <RibbonMenu icon={Ruler} label={p('Margins')} size="large" testId="doc-margins">
+          {/* "Normal" alone is the style's name in the phrase catalogues. */}
+          <CommandItem command="page.margins" params={{ preset: 'normal' }} label={t('marginsNormal')} />
           {MARGINS.map(([label, preset]) => (
             <CommandItem key={preset} command="page.margins" params={{ preset }} label={p(label)} />
           ))}
@@ -95,6 +96,9 @@ export function LayoutTab() {
           <CommandItem command="page.orientation" params={{ value: 'landscape' }} label={p('Landscape')} />
         </RibbonMenu>
         <RibbonMenu icon={Scaling} label={p('Size')} size="large" testId="doc-page-size">
+          {PAPERS.map((name) => (
+            <CommandItem key={name} command="page.size" params={{ name }} label={t(`paper.${name}`)} />
+          ))}
           {SIZES.map(([name, label]) => (
             <CommandItem key={name} command="page.size" params={{ name }} label={label} />
           ))}

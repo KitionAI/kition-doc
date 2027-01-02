@@ -486,6 +486,7 @@
 	Merged PRs	已合并的 PR
 	Mirrored	对称
 	Moderate	适中
+	Narrow	窄
 	Modify Style	修改样式
 	Modify…	修改…
 	Move or Resize	移动或调整大小
@@ -793,6 +794,7 @@
 	Text indent at:	文本缩进位置：
 	Text to display:	要显示的文字：
 	Text Wrapping	文字环绕
+	Text Wrapping Break	自动换行符
 	Text:	文字：
 	Text\nBox	文本框
 	Text\nDirection	文字方向
@@ -1305,3 +1307,29 @@
 	Flip Vertical	垂直翻转
 	Flip Horizontal	水平翻转
 	Formatted	已设置格式
+	Accept Suggestion	接受建议
+	Reject Suggestion	拒绝建议
+	Reset Character Formatting	重置字符格式
+	Go to Comment	转到批注
+	Move Comment	移动批注
+	Comment Threads	批注列表
+	Selection as Comment Anchor	所选内容作为批注位置
+	Locate Comment Anchors	查找批注位置
+	Fields	表单域
+	Fill In Fields	填写表单域
+	Reset Fields	重置表单域
+	Field Properties	表单域属性
+	Delete Field	删除表单域
+	Remove Field	移除表单域
+	Table Grid	网格型
+	Normal Table	普通表格
+	Plain Table 1	无格式表格 1
+	Grid Table 1 Light	网格表 1 浅色
+	Grid Table 4 – Blue	网格表 4 – 蓝色
+	Grid Table 4 – Orange	网格表 4 – 橙色
+	Grid Table 4 – Green	网格表 4 – 绿色
+	Grid Table 4 – Purple	网格表 4 – 紫色
+	List Table 3 – Blue	列表 3 – 蓝色
+	List Table 3 – Orange	列表 3 – 橙色
+	List Table 3 – Green	列表 3 – 绿色
+	List Table 3 – Purple	列表 3 – 紫色

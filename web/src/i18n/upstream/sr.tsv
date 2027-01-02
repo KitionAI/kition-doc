@@ -530,6 +530,7 @@
 	Merged PRs	Спојени PR-ови
 	Mirrored	Зрцаљено
 	Moderate	Умерено
+	Narrow	Уско
 	Modify Style	Измени стил
 	Modify…	Измени…
 	Move or Resize	Помери или промени величину
@@ -844,6 +845,7 @@
 	Text indent at:	Увлачење текста на:
 	Text to display:	Текст за приказ:
 	Text Wrapping	Преламање текста
+	Text Wrapping Break	Прекид преламања текста
 	Text:	Текст:
 	Text\nBox	Оквир\nза текст
 	Text\nDirection	Смер\nтекста
@@ -1308,3 +1310,29 @@
 	Flip Vertical	Окрени вертикално
 	Flip Horizontal	Окрени хоризонтално
 	Formatted	Форматирано
+	Accept Suggestion	Прихвати предлог
+	Reject Suggestion	Одбиј предлог
+	Reset Character Formatting	Поништи обликовање знакова
+	Go to Comment	Иди на коментар
+	Move Comment	Премести коментар
+	Comment Threads	Нити коментара
+	Selection as Comment Anchor	Избор као место коментара
+	Locate Comment Anchors	Пронађи места коментара
+	Fields	Поља обрасца
+	Fill In Fields	Попуни поља
+	Reset Fields	Поништи поља
+	Field Properties	Својства поља
+	Delete Field	Избриши поље
+	Remove Field	Уклони поље
+	Table Grid	Координатна мрежа табеле
+	Normal Table	Обична табела
+	Plain Table 1	Једноставна табела 1
+	Grid Table 1 Light	Табела са мрежом 1 светла
+	Grid Table 4 – Blue	Табела са мрежом 4 – плава
+	Grid Table 4 – Orange	Табела са мрежом 4 – наранџаста
+	Grid Table 4 – Green	Табела са мрежом 4 – зелена
+	Grid Table 4 – Purple	Табела са мрежом 4 – љубичаста
+	List Table 3 – Blue	Табела са листом 3 – плава
+	List Table 3 – Orange	Табела са листом 3 – наранџаста
+	List Table 3 – Green	Табела са листом 3 – зелена
+	List Table 3 – Purple	Табела са листом 3 – љубичаста

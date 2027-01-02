@@ -476,6 +476,7 @@
 	Merged PRs	已合併的 PR
 	Mirrored	左右對稱
 	Moderate	中等
+	Narrow	窄
 	Modify Style	修改樣式
 	Modify…	修改…
 	Move or Resize	移動或調整大小
@@ -783,6 +784,7 @@
 	Text indent at:	文字縮排位置：
 	Text to display:	要顯示的文字：
 	Text Wrapping	文繞圖
+	Text Wrapping Break	自動換行符號
 	Text:	文字：
 	Text\nBox	文字方塊
 	Text\nDirection	文字方向
@@ -1295,3 +1297,29 @@
 	Flip Vertical	垂直翻轉
 	Flip Horizontal	水平翻轉
 	Formatted	已設定格式
+	Accept Suggestion	接受建議
+	Reject Suggestion	拒絕建議
+	Reset Character Formatting	重設字元格式
+	Go to Comment	移至註解
+	Move Comment	移動註解
+	Comment Threads	註解清單
+	Selection as Comment Anchor	以選取範圍作為註解位置
+	Locate Comment Anchors	尋找註解位置
+	Fields	表單欄位
+	Fill In Fields	填寫表單欄位
+	Reset Fields	重設表單欄位
+	Field Properties	表單欄位內容
+	Delete Field	刪除表單欄位
+	Remove Field	移除表單欄位
+	Table Grid	表格格線
+	Normal Table	表格內文
+	Plain Table 1	純表格 1
+	Grid Table 1 Light	格線表格 1 淺色
+	Grid Table 4 – Blue	格線表格 4 – 藍色
+	Grid Table 4 – Orange	格線表格 4 – 橙色
+	Grid Table 4 – Green	格線表格 4 – 綠色
+	Grid Table 4 – Purple	格線表格 4 – 紫色
+	List Table 3 – Blue	清單表格 3 – 藍色
+	List Table 3 – Orange	清單表格 3 – 橙色
+	List Table 3 – Green	清單表格 3 – 綠色
+	List Table 3 – Purple	清單表格 3 – 紫色

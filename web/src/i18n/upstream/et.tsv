@@ -402,6 +402,7 @@
 	Merged PRs	Ühendatud PR-id
 	Mirrored	Peegeldatud
 	Moderate	Mõõdukas
+	Narrow	Kitsas
 	Modify Style	Muuda stiili
 	Modify…	Muuda…
 	Move or Resize	Teisalda või muuda suurust
@@ -709,6 +710,7 @@
 	Text Effects and Typography	Tekstiefektid ja tüpograafia
 	Text Highlight Color	Teksti esiletõstuvärv
 	Text Wrapping	Tekstimähkimine
+	Text Wrapping Break	Teksti mähkimise piir
 	Text from File	Tekst failist
 	Text to display:	Kuvatav tekst:
 	Text:	Tekst:
@@ -1307,3 +1309,29 @@
 	Width and spacing	Laius ja vahe
 	from Unicode (hex)	Unicode (kuueteistkümnend)
 	Formatted	Vormindatud
+	Accept Suggestion	Nõustu ettepanekuga
+	Reject Suggestion	Lükka ettepanek tagasi
+	Reset Character Formatting	Lähtesta märgivorming
+	Go to Comment	Mine kommentaari juurde
+	Move Comment	Teisalda kommentaar
+	Comment Threads	Kommentaarilõimed
+	Selection as Comment Anchor	Valik kommentaari ankruna
+	Locate Comment Anchors	Leia kommentaaride ankrud
+	Fields	Vormiväljad
+	Fill In Fields	Täida väljad
+	Reset Fields	Lähtesta väljad
+	Field Properties	Välja atribuudid
+	Delete Field	Kustuta väli
+	Remove Field	Eemalda väli
+	Table Grid	Kontuurtabel
+	Normal Table	Tavaline tabel
+	Plain Table 1	Lihttabel 1
+	Grid Table 1 Light	Ruudustiktabel 1 hele
+	Grid Table 4 – Blue	Ruudustiktabel 4 – sinine
+	Grid Table 4 – Orange	Ruudustiktabel 4 – oranž
+	Grid Table 4 – Green	Ruudustiktabel 4 – roheline
+	Grid Table 4 – Purple	Ruudustiktabel 4 – lilla
+	List Table 3 – Blue	Loendtabel 3 – sinine
+	List Table 3 – Orange	Loendtabel 3 – oranž
+	List Table 3 – Green	Loendtabel 3 – roheline
+	List Table 3 – Purple	Loendtabel 3 – lilla

@@ -56,6 +56,8 @@
   editor does not show, are no longer offered to a person; agents have the commands as before. Merge Cells with one cell,
   Split Table in the first row, Delete Table Style on a built-in style, and Bring Forward and Send Backward
   on a shape in line with the text are grey.
+- In Chinese the kinds of break are named as breaks, and the margins, the papers and every dialog of the ribbon's buttons
+  are in Chinese: some showed the names of parameters and English choices.
 
 ## 0.2.2027010117
 

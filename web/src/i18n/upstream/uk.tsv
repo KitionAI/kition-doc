@@ -490,6 +490,7 @@
 	Merged PRs	Об'єднані PR
 	Mirrored	Дзеркальні
 	Moderate	Помірні
+	Narrow	Вузькі
 	Modify Style	Змінити стиль
 	Modify…	Змінити…
 	Move or Resize	Перемістити або змінити розмір
@@ -807,6 +808,7 @@
 	Text indent at:	Відступ тексту:
 	Text to display:	Текст для відображення:
 	Text Wrapping	Обтікання текстом
+	Text Wrapping Break	Розрив обтікання текстом
 	Text:	Текст:
 	Text\nBox	Текстове\nполе
 	Text\nDirection	Напрямок\nтексту
@@ -1306,3 +1308,29 @@
 	Flip Vertical	Віддзеркалити по вертикалі
 	Flip Horizontal	Віддзеркалити по горизонталі
 	Formatted	Відформатовано
+	Accept Suggestion	Прийняти пропозицію
+	Reject Suggestion	Відхилити пропозицію
+	Reset Character Formatting	Скинути форматування символів
+	Go to Comment	Перейти до коментаря
+	Move Comment	Перемістити коментар
+	Comment Threads	Гілки коментарів
+	Selection as Comment Anchor	Виділення як місце коментаря
+	Locate Comment Anchors	Знайти місця коментарів
+	Fields	Поля форми
+	Fill In Fields	Заповнити поля
+	Reset Fields	Скинути поля
+	Field Properties	Властивості поля
+	Delete Field	Видалити поле
+	Remove Field	Вилучити поле
+	Table Grid	Сітка таблиці
+	Normal Table	Звичайна таблиця
+	Plain Table 1	Проста таблиця 1
+	Grid Table 1 Light	Таблиця-сітка 1 (світла)
+	Grid Table 4 – Blue	Таблиця-сітка 4 – синя
+	Grid Table 4 – Orange	Таблиця-сітка 4 – оранжева
+	Grid Table 4 – Green	Таблиця-сітка 4 – зелена
+	Grid Table 4 – Purple	Таблиця-сітка 4 – фіолетова
+	List Table 3 – Blue	Таблиця-список 3 – синя
+	List Table 3 – Orange	Таблиця-список 3 – оранжева
+	List Table 3 – Green	Таблиця-список 3 – зелена
+	List Table 3 – Purple	Таблиця-список 3 – фіолетова

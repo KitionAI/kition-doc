@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-names-in-the-editors-language
+feature: doc.editor.dialogs
+intent: >-
+  In Chinese no dialog of the ribbon's buttons shows the name of a parameter or an English choice, and the kinds
+  of break, the margins and the papers have names of their own: the Breaks menu said page, column and text
+  wrapping where a break is meant, and two margins were in English.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/hand/forms.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/forms.mjs, chromium, asked, names]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 180
+since: "2027-01-01"

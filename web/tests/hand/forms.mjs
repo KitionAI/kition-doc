@@ -8,14 +8,19 @@
 // in the editor does is not offered, on the ribbon or in the command search.
 // Cases: regressions/issue-ribbon-buttons-ask, regressions/issue-names-in-the-editors-language.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { makeDocument, open, segments } from './harness.mjs'
 import { CATALOGS } from '../../src/strings.ts'
 
 const SAID = CATALOGS['zh-CN']
+const NAMES = readFileSync(new URL('../../src/i18n/upstream/zh-hans.tsv', import.meta.url), 'utf8').split('\n').map((line) => line.split('\t'))
 const at = (path, off = 0) => ({ story: 'body', path, off })
 const han = /\p{Script=Han}/u
 /** Words of another language: letters, but for numbers written with them (i, ii, iii) and a standard's name. */
 const english = (line) => /[a-z]{3}/i.test(line) && !han.test(line) && !/^[ivx, ]+$|^B5 \(JIS\)$/i.test(line)
+
+/** The Chinese name the phrase catalogue has for `name`. */
+const phrase = (name) => NAMES.find((row) => row[1] === name)?.[2]
 
 /** Opens a new document made by `write`, as a person picks a file, the caret at its end. */
 async function start(e, write = (run) => run('text.insert', { text: 'Field notes from the north' }), name = 'forms.docx') {
@@ -96,6 +101,25 @@ const list = [
     await e.page.keyboard.press('Escape')
     await e.setup('edit.undo')
     assert(await e.until(async () => ((await e.read('page.section'))?.verticalAlign ?? 'top') === 'top', 30), 'one undo step')
+  }],
+  ['names', async (e) => {
+    await start(e)
+    await tab(e, 'layout')
+    const breaks = (await menu(e, 'doc-breaks')).map((row) => row.text)
+    const kinds = ['Page Break', 'Column Break', 'Text Wrapping Break'].map(phrase)
+    assert(kinds.every((name) => han.test(name)), 'the catalogue names them')
+    assert.deepEqual(breaks.slice(0, 3), kinds, 'each row is a kind of break')
+    await e.page.keyboard.press('Escape')
+    await tab(e, 'home')
+    const levels = (await menu(e, 'doc-multilevel')).map((row) => row.text)
+    assert.deepEqual(levels.filter((name) => /level/i.test(name)), [], `the list levels in Chinese (${levels.join(' / ')})`)
+    await e.page.keyboard.press('Escape')
+    await tab(e, 'layout')
+    for (const id of ['doc-margins', 'doc-page-size']) {
+      const names = (await menu(e, id)).map((row) => row.text)
+      assert.deepEqual(names.filter(english), [], `${id} in Chinese (${names.join(' / ')})`)
+      await e.page.keyboard.press('Escape')
+    }
   }],
   ['field', async (e) => {
     await start(e)

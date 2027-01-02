@@ -475,6 +475,7 @@
 	Merged PRs	マージ済みの PR
 	Mirrored	見開きページ
 	Moderate	やや狭い
+	Narrow	狭い
 	Modify Style	スタイルの変更
 	Modify…	変更…
 	Move or Resize	移動またはサイズ変更
@@ -782,6 +783,7 @@
 	Text indent at:	文字列のインデント位置:
 	Text to display:	表示文字列:
 	Text Wrapping	文字列の折り返し
+	Text Wrapping Break	文字列の折り返しの区切り
 	Text:	テキスト:
 	Text\nBox	テキスト ボックス
 	Text\nDirection	文字列の方向
@@ -1294,3 +1296,29 @@
 	Flip Vertical	上下反転
 	Flip Horizontal	左右反転
 	Formatted	書式変更
+	Accept Suggestion	提案を承諾
+	Reject Suggestion	提案を却下
+	Reset Character Formatting	文字書式をリセット
+	Go to Comment	コメントへ移動
+	Move Comment	コメントの移動
+	Comment Threads	コメント一覧
+	Selection as Comment Anchor	選択範囲をコメントの位置にする
+	Locate Comment Anchors	コメントの位置を検索
+	Fields	フォーム フィールド
+	Fill In Fields	フィールドに入力
+	Reset Fields	フィールドをリセット
+	Field Properties	フィールドのプロパティ
+	Delete Field	フィールドの削除
+	Remove Field	フィールドを取り除く
+	Table Grid	表 (格子)
+	Normal Table	標準の表
+	Plain Table 1	標準の表 1
+	Grid Table 1 Light	グリッド (表) 1 淡色
+	Grid Table 4 – Blue	グリッド (表) 4 – 青
+	Grid Table 4 – Orange	グリッド (表) 4 – オレンジ
+	Grid Table 4 – Green	グリッド (表) 4 – 緑
+	Grid Table 4 – Purple	グリッド (表) 4 – 紫
+	List Table 3 – Blue	一覧 (表) 3 – 青
+	List Table 3 – Orange	一覧 (表) 3 – オレンジ
+	List Table 3 – Green	一覧 (表) 3 – 緑
+	List Table 3 – Purple	一覧 (表) 3 – 紫

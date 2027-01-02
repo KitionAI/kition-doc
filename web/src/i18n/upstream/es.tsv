@@ -487,6 +487,7 @@
 	Merged PRs	PR fusionados
 	Mirrored	Reflejado
 	Moderate	Moderado
+	Narrow	Estrecho
 	Modify Style	Modificar estilo
 	Modify…	Modificar…
 	Move or Resize	Mover o cambiar tamaño
@@ -803,6 +804,7 @@
 	Text Highlight Color	Color de resaltado de texto
 	Text indent at:	Sangría de texto en:
 	Text Wrapping	Ajuste de texto
+	Text Wrapping Break	Salto de ajuste de texto
 	Text from File	Texto desde archivo
 	Text to display:	Texto que mostrar:
 	Text:	Texto:
@@ -1310,3 +1312,29 @@
 	Flip Vertical	Voltear verticalmente
 	Flip Horizontal	Voltear horizontalmente
 	Formatted	Con formato
+	Accept Suggestion	Aceptar sugerencia
+	Reject Suggestion	Rechazar sugerencia
+	Reset Character Formatting	Restablecer formato de caracteres
+	Go to Comment	Ir al comentario
+	Move Comment	Mover comentario
+	Comment Threads	Hilos de comentarios
+	Selection as Comment Anchor	Selección como ancla del comentario
+	Locate Comment Anchors	Localizar anclas de comentarios
+	Fields	Campos de formulario
+	Fill In Fields	Rellenar campos
+	Reset Fields	Restablecer campos
+	Field Properties	Propiedades del campo
+	Delete Field	Eliminar campo
+	Remove Field	Quitar campo
+	Table Grid	Tabla con cuadrícula
+	Normal Table	Tabla normal
+	Plain Table 1	Tabla sin formato 1
+	Grid Table 1 Light	Tabla con cuadrícula 1 clara
+	Grid Table 4 – Blue	Tabla con cuadrícula 4 – azul
+	Grid Table 4 – Orange	Tabla con cuadrícula 4 – naranja
+	Grid Table 4 – Green	Tabla con cuadrícula 4 – verde
+	Grid Table 4 – Purple	Tabla con cuadrícula 4 – morado
+	List Table 3 – Blue	Tabla de lista 3 – azul
+	List Table 3 – Orange	Tabla de lista 3 – naranja
+	List Table 3 – Green	Tabla de lista 3 – verde
+	List Table 3 – Purple	Tabla de lista 3 – morado

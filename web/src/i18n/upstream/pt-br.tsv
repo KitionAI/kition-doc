@@ -476,6 +476,7 @@
 	Merged PRs	PRs mesclados
 	Mirrored	Espelhada
 	Moderate	Moderada
+	Narrow	Estreita
 	Modify Style	Modificar estilo
 	Modify…	Modificar…
 	Move or Resize	Mover ou redimensionar
@@ -783,6 +784,7 @@
 	Text indent at:	Recuo do texto em:
 	Text to display:	Texto a ser exibido:
 	Text Wrapping	Quebra de texto
+	Text Wrapping Break	Quebra automática de texto
 	Text:	Texto:
 	Text\nBox	Caixa de\ntexto
 	Text\nDirection	Direção do\ntexto
@@ -1306,3 +1308,29 @@
 	Flip Vertical	Inverter verticalmente
 	Flip Horizontal	Inverter horizontalmente
 	Formatted	Formatado
+	Accept Suggestion	Aceitar sugestão
+	Reject Suggestion	Rejeitar sugestão
+	Reset Character Formatting	Redefinir formatação de caracteres
+	Go to Comment	Ir para o comentário
+	Move Comment	Mover comentário
+	Comment Threads	Conversas de comentários
+	Selection as Comment Anchor	Seleção como âncora do comentário
+	Locate Comment Anchors	Localizar âncoras de comentários
+	Fields	Campos de formulário
+	Fill In Fields	Preencher campos
+	Reset Fields	Redefinir campos
+	Field Properties	Propriedades do campo
+	Delete Field	Excluir campo
+	Remove Field	Remover campo
+	Table Grid	Tabela com grade
+	Normal Table	Tabela normal
+	Plain Table 1	Tabela simples 1
+	Grid Table 1 Light	Tabela de grade 1 clara
+	Grid Table 4 – Blue	Tabela de grade 4 – azul
+	Grid Table 4 – Orange	Tabela de grade 4 – laranja
+	Grid Table 4 – Green	Tabela de grade 4 – verde
+	Grid Table 4 – Purple	Tabela de grade 4 – roxo
+	List Table 3 – Blue	Tabela de lista 3 – azul
+	List Table 3 – Orange	Tabela de lista 3 – laranja
+	List Table 3 – Green	Tabela de lista 3 – verde
+	List Table 3 – Purple	Tabela de lista 3 – roxo
