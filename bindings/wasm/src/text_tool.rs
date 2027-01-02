@@ -5,7 +5,7 @@
 //! `text.move`), as the keys are; selecting stays `pure` (no revision, no repaint of the pages).
 //!
 //! Pictures, shapes and ink take their presses first (`objects.rs`); tables' own gestures are in
-//! `table_tool.rs`.
+//! `table_tool.rs`, a press on an equation and the keys in one in `equation_tool.rs`.
 
 use kition_doc_engine::cmd::cells;
 use kition_doc_engine::cmd::draw::DrawMode;
@@ -73,6 +73,8 @@ pub(crate) enum Gesture {
     /// A press on the selected text (`press` is where): past [`DRAG_PX`] it carries the text,
     /// which lands at `to` (page, place) when let go.
     Text { from: (f64, f64), press: Pos, moved: bool, to: Option<(usize, Pos)> },
+    /// A press in the equation at `at` (its caret is in it, `equation_tool`).
+    Equation { at: Pos },
     /// The second press of a double click in the other flow (`stories`): into the header or
     /// footer, or back to the body, at page point (`x`, `y`) of `page` when let go.
     Cross { page: usize, x: f32, y: f32 },
@@ -95,6 +97,7 @@ impl Gesture {
         match self {
             Self::Select { start, end, .. } => vec![start, end],
             Self::Text { press, to, .. } => std::iter::once(press).chain(to.as_mut().map(|(_, p)| p)).collect(),
+            Self::Equation { at } => vec![at],
             Self::Cross { .. } => Vec::new(),
         }
     }
@@ -160,6 +163,12 @@ impl DocDocument {
                     return Ok(());
                 }
                 let unit = Unit::of(clicks, bar.is_some(), mods.command);
+                // On an equation the caret goes into it (a second click finds it there); three clicks
+                // select the paragraph as anywhere.
+                if bar.is_none() && clicks <= 2 && !mods.shift && !mods.command && self.press_equation(layout, page, x, y, story)? {
+                    return Ok(());
+                }
+                self.finish_equation()?;
                 if unit == Unit::All {
                     self.run_tool("edit.selectAll", &json!({}))?;
                 } else {
@@ -194,6 +203,18 @@ impl DocDocument {
                         }
                     }
                 }
+                Some(Gesture::Equation { at }) => {
+                    let Some(pos) = layout.hit(page, x, y, story) else { return Ok(()) };
+                    if layout.equation_hit(page, x, y, story).is_some_and(|(hit, _)| hit == at) {
+                        return Ok(());
+                    }
+                    let Some(anchor) = self.drag_out_of_equation(&at, &pos) else { return Ok(()) };
+                    self.finish_equation()?;
+                    self.session().page_hint = page;
+                    self.run_tool("caret.set", &json!({ "pos": self.pos_value(&anchor) }))?;
+                    self.run_tool("caret.set", &json!({ "pos": self.pos_value(&pos), "extend": true }))?;
+                    self.text_tool.gesture = Some(Gesture::Select { unit: Unit::Char, start: anchor.clone(), end: anchor });
+                }
                 Some(Gesture::Text { from, press, moved, .. }) => {
                     let moved = moved || (event.x - from.0).hypot(event.y - from.1) * zoom > DRAG_PX;
                     let to = if moved { layout.hit(page, x, y, story).map(|pos| (page, pos)) } else { None };
@@ -213,6 +234,10 @@ impl DocDocument {
                 }
                 Some(Gesture::Text { press, moved: false, .. }) => {
                     // Let go where it was pressed: the caret goes there (as a click off the selection).
+                    if self.press_equation(layout, page, x, y, story)? {
+                        self.text_tool.gesture = None;
+                        return Ok(());
+                    }
                     self.run_tool("caret.set", &json!({ "pos": self.pos_value(&press) }))?;
                 }
                 Some(Gesture::Text { moved: true, .. }) => {
@@ -230,7 +255,7 @@ impl DocDocument {
                     }
                 }
                 Some(Gesture::Cross { page, x, y }) => self.cross_flow(page, x, y)?,
-                None => {}
+                Some(Gesture::Equation { .. }) | None => {}
             },
             PointerAction::DoubleClick => {
                 let Some((px, py)) = self.text_tool.double_click_place(event.x, event.y) else { return Ok(()) };
@@ -241,6 +266,10 @@ impl DocDocument {
                     return self.cross_flow(page, x, y);
                 }
                 let Some(story) = self.press_story(layout, page, x, y) else { return Ok(()) };
+                if self.press_equation(layout, page, x, y, story)? {
+                    self.text_tool.gesture = None;
+                    return Ok(());
+                }
                 if let Some(pos) = layout.hit(page, x, y, story) {
                     self.session().page_hint = page;
                     self.run_tool("caret.set", &json!({ "pos": self.pos_value(&pos), "unit": "word" }))?;
@@ -315,7 +344,7 @@ impl DocDocument {
                 return if copy { "copy" } else { "default" }.into();
             }
             Some(Gesture::Text { .. }) => return "default".into(),
-            Some(Gesture::Cross { .. }) => return "text".into(),
+            Some(Gesture::Cross { .. } | Gesture::Equation { .. }) => return "text".into(),
             Some(Gesture::Select { unit: Unit::Line | Unit::All, .. }) => return BAR_CURSOR.into(),
             Some(Gesture::Select { .. }) => return "text".into(),
             None => {}

@@ -292,6 +292,17 @@ fn paste_clip(s: &mut Session, f: Fragment) -> CmdResult {
     r
 }
 
+/// The text of the clipboard: the given `text` (the system clipboard's), else the last copy's.
+pub(super) fn clip_text(s: &Session, v: &Value) -> Option<String> {
+    p::str(v, "text").map(str::to_string).or_else(|| s.clipboard.as_ref().map(|f| f.plain_text()))
+}
+
+/// The text of the collected item `index` names.
+pub(super) fn clip_item_text(s: &Session, v: &Value) -> Result<String, CmdError> {
+    let i = clip_index(s, v)?;
+    Ok(s.clip_history.items.get(i).map(|item| item.text.clone()).unwrap_or_default())
+}
+
 fn paste_clip_item(s: &mut Session, v: &Value) -> CmdResult {
     let i = clip_index(s, v)?;
     let f = s
@@ -314,10 +325,7 @@ fn paste_all_clips(s: &mut Session, _: &Value) -> CmdResult {
 }
 
 fn paste_text(s: &mut Session, v: &Value) -> CmdResult {
-    let text = match p::str(v, "text") {
-        Some(t) => t.to_string(),
-        None => s.clipboard.as_ref().map(|f| f.plain_text()).unwrap_or_default(),
-    };
+    let text = clip_text(s, v).unwrap_or_default();
     if text.is_empty() {
         return Err(CmdError::Failed("the clipboard has no text to paste".into()));
     }

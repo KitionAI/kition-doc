@@ -706,6 +706,13 @@ impl DocLayout {
         None
     }
 
+    /// The caret at `pos` inside the equation at `at` (its U+FFFC).
+    pub fn equation_caret(&self, at: &Pos, pos: &kition_office_core::math::edit::MathPos, page_hint: usize) -> Option<Caret> {
+        let (page, x, base, ml) = self.equation_geom(at, page_hint)?;
+        let slot = ml.slot(&pos.path, pos.off)?;
+        Some(Caret { page, x: x + slot.x, top: base - slot.y - slot.a, height: (slot.a + slot.d).max(4.0), width: 0.0 })
+    }
+
     /// The equation under (x, y) on `page` and the caret position inside it nearest the point.
     pub fn equation_hit(&self, page: usize, x: f32, y: f32, story: StoryRef) -> Option<(Pos, kition_office_core::math::edit::MathPos)> {
         let p = self.pages.get(page)?;

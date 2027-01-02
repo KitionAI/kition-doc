@@ -34,10 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// Clipboard text from the params (system clipboard), else Kition Doc's own copy.
 fn clip_text(s: &Session, v: &Value) -> Option<String> {
-    match p::str(v, "text") {
-        Some(t) => Some(t.replace("\r\n", "\n")),
-        None => s.clipboard.as_ref().map(|f| f.plain_text()),
-    }
+    super::edit::clip_text(s, v).map(|t| t.replace("\r\n", "\n"))
 }
 
 fn looks_like_rtf(t: &str) -> bool {
@@ -77,7 +74,7 @@ fn formats_json(ids: &[&str]) -> Value {
     json!(ids.iter().map(|id| json!({"id": id, "label": FORMATS.iter().find(|(f, _)| f == id).map(|(_, l)| *l).unwrap_or(*id)})).collect::<Vec<_>>())
 }
 
-fn paste_special(s: &mut Session, v: &Value) -> CmdResult {
+pub(super) fn paste_special(s: &mut Session, v: &Value) -> CmdResult {
     for k in ["text", "html", "rtf"] {
         if p::str(v, k).is_some_and(|t| t.len() > MAX_PASTE_BYTES) {
             return Err(CmdError::Params(format!("`{k}` is larger than {} MB", MAX_PASTE_BYTES >> 20)));

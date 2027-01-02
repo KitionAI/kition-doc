@@ -1417,7 +1417,11 @@ impl Session {
     pub fn clamp_selection(&mut self) {
         self.sel.anchor = self.doc.clamp(&self.sel.anchor);
         self.sel.focus = self.doc.clamp(&self.sel.focus);
-        // The equation being edited must still be there (undo, edits elsewhere).
+        // The equation being edited must still be there, and the caret in it (undo, edits elsewhere, a
+        // command that put the caret or a selection somewhere else).
+        if self.math.as_ref().is_some_and(|m| self.sel != Selection::caret(m.at.clone())) {
+            self.math = None;
+        }
         if let Some(m) = &self.math {
             let eq = self.doc.para_at(&m.at).and_then(|p| match p.object_at(m.at.off) {
                 Some(kition_doc_doc::InlineObject::Equation { math, .. }) => Some(kition_office_core::math::edit::clamp(&math.nodes, &m.pos)),
@@ -1624,8 +1628,11 @@ impl Session {
             self.previous_command = self.last_command.replace((id.to_string(), params.clone()));
             self.last_command_by_agent = self.origin.as_ref().is_some_and(|origin| origin.kind == kdm_model::kition_kit::kdm::OriginKind::Agent);
         }
-        // Typing, caret movement and selection outside the equation commands leave the equation.
+        // Typing, caret movement and selection outside the equation commands leave the equation; what a
+        // person pastes while in it goes into it.
+        let into_equation = if self.math.is_some() && self.by_person() { crate::cmd::equation::in_equation(id) } else { None };
         if self.math.is_some()
+            && into_equation.is_none()
             && (matches!(family, "text" | "caret" | "select") || id.starts_with("edit.paste"))
             && let Some(m) = self.math.take()
         {
@@ -1669,7 +1676,7 @@ impl Session {
         let sel_before = self.sel.clone();
         let return_before = self.body_return.clone();
         let place_left = (sel_before.focus.story == StoryRef::Body).then(|| crate::cmd::page::place_left(self));
-        let run = spec.run;
+        let run = into_equation.unwrap_or(spec.run);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if stretches.is_empty() {
                 crate::cmd::cells::dispatch(self, id, mutates, run, params)

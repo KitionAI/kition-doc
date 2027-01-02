@@ -138,6 +138,7 @@ impl DocDocument {
         let session = self.session.borrow();
         let caret = match self.shown_preedit() {
             Some(preedit) => preedit.layout.caret_on(&preedit.start, session.page_hint),
+            None if session.math.is_some() => Self::caret_of(&session, layout),
             None => layout.caret_on(&session.sel.ordered().0, session.page_hint),
         };
         caret

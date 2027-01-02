@@ -38,7 +38,7 @@ use kition_doc_doc::{Block, Document, Path, Pos, StoryRef};
 
 use crate::opened::Opened;
 use crate::session::Undo;
-use crate::{CmdError, Session};
+use crate::{CmdError, MathEdit, Selection, Session};
 
 /// The origin of the local person's commands (used when nothing else was set with
 /// [`Session::execute_as`]/[`Session::set_origin`]).
@@ -1155,6 +1155,15 @@ impl Session {
         };
         let anchor = follow(&self.sel.anchor, &a);
         let focus = follow(&self.sel.focus, &f);
+        // The equation being edited stays the one being edited: it is found by the place right after
+        // it, which goes with it when text is put in on either side. Nothing is left between its two
+        // sides when it was deleted.
+        let equation = self.math.as_ref().filter(|m| self.sel == Selection::caret(m.at.clone())).and_then(|m| {
+            let size = kition_doc_doc::para::OBJ.len_utf8();
+            let after = follow(&Pos { off: m.at.off + size, ..m.at.clone() }, &Anchor { off: f.off + size, ..f });
+            let off = after.off.checked_sub(size).filter(|off| *off >= focus.off)?;
+            Some(Pos { off, ..after })
+        });
         self.doc = doc;
         // Two KDM states that each made a drawing object or picture gave both the same number (and
         // an equation's number is its place): the view renumbers as a document opened from the
@@ -1163,6 +1172,12 @@ impl Session {
         self.doc.assign_object_ids();
         self.sel.anchor = anchor;
         self.sel.focus = focus;
+        if let Some(math) = self.math.take()
+            && let Some(at) = equation
+        {
+            self.sel = Selection::caret(at.clone());
+            self.math = Some(MathEdit { at, ..math });
+        }
         self.also_selected.clear();
         self.column = None;
         self.find.results.clear();

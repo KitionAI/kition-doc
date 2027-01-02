@@ -98,7 +98,29 @@ pub fn layout_equation_in(
 ) -> MathLayout {
     let color = palette.or(&rc.color, Rgb::BLACK);
     let text = Base { size: rc.draw_size(), color: kition_kdm::color::Rgb(color.0, color.1, color.2), font: rc.font.clone() };
-    layout::layout_equation(&DocFonts, math, linear, &text, display, avail, props, counter)
+    let mut laid = layout::layout_equation(&DocFonts, math, linear, &text, display, avail, props, counter);
+    box_empty_equation(&mut laid);
+    laid
+}
+
+/// An empty equation shows where to type: a dotted box, as an empty slot of a structure has, on
+/// screen only. The shared layout's prompt there is English words; a document is read in many
+/// languages, and its layout cannot depend on the reader's. The box takes the prompt's room.
+fn box_empty_equation(laid: &mut MathLayout) {
+    let prompt = |item: &MItem| matches!(item, MItem::ScreenOnly(inner) if matches!(**inner, MItem::Glyphs { .. }));
+    if laid.items.is_empty() || !laid.items.iter().all(prompt) {
+        return;
+    }
+    let pad = laid.em * 0.05;
+    let (x0, x1, y0, y1) = (pad, laid.width - pad, -laid.em * 0.16, laid.em * 0.8);
+    let line = |(x0, y0): (f32, f32), (x1, y1): (f32, f32)| {
+        let (width, color) = ((laid.em * 0.05).max(0.5), kition_kdm::color::Rgb(0x60, 0x60, 0x60));
+        MItem::ScreenOnly(Box::new(MItem::Line { x0, y0, x1, y1, width, color, dotted: true }))
+    };
+    laid.items = vec![line((x0, y0), (x1, y0)), line((x1, y0), (x1, y1)), line((x1, y1), (x0, y1)), line((x0, y1), (x0, y0))];
+    for slot in &mut laid.slots {
+        slot.x += pad * 3.0;
+    }
 }
 
 /// The equation's text size: the largest size it sets glyphs in (scripts and limits are smaller).

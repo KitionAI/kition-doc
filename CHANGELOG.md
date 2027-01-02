@@ -41,6 +41,10 @@
   - An endnote longer than the room on its page goes on in the next column and page, with a line above it in each.
   - The empty paragraph after a table that ends a cell takes no room, and a floating table at the right side has its
     text end where the lines of the page do.
+- An equation is typed: after Insert › Equation the keys go into it, a space builds `x^2` up, Backspace, Delete, the
+  arrows, Home and End work in it, Right at its end leaves it, and Undo takes the typing back step by step. Typing put
+  plain text in its place. A click goes into an equation that is there, and what an input method chose or the clipboard's
+  text is typed into it. An empty equation shows a box on the screen, never in a saved, printed or exported file.
 
 ## 0.2.2027010117
 

@@ -30,7 +30,9 @@ pub fn specs() -> Vec<CommandSpec> {
             .when(near_equation)
             .params(r#"{"pos"?: {"path": [[node, child]…], "off": n}}"#),
         CommandSpec::new("equation.exit", "Leave Equation", "Equation", exit).pure().when(editing).params(r#"{"before"?: bool}"#),
-        CommandSpec::new("equation.type", "Type in Equation", "Equation", type_text).when(editing).params(r#"{"text": string}"#),
+        CommandSpec::new("equation.type", "Type in Equation", "Equation", type_text)
+            .when(editing)
+            .params(r#"{"text": string (empty: only finish what was typed, as a space does)}"#),
         CommandSpec::new("equation.insertStructure", "Insert Structure", "Equation › Structures", insert_structure)
             .params(r#"{"id"?: string (see equation.gallery), "linear"?: string, "latex"?: string}"#),
         CommandSpec::new("equation.insertSymbol", "Insert Symbol", "Equation › Symbols", insert_symbol).params(r#"{"char": string}"#),
@@ -215,6 +217,7 @@ fn edit(s: &mut Session, v: &Value) -> CmdResult {
     let m = edit_state_at(s, &s.sel.focus, v).ok_or_else(|| CmdError::Disabled("no equation at the caret".into()))?;
     s.sel = Selection::caret(m.at.clone());
     s.math = Some(m);
+    s.close_typing();
     result(s)
 }
 
@@ -223,6 +226,7 @@ fn exit(s: &mut Session, v: &Value) -> CmdResult {
         let before = p::bool(v, "before").unwrap_or(false);
         let off = if before { m.at.off } else { m.at.off + OBJ.len_utf8() };
         s.sel = Selection::caret(Pos { off, ..m.at });
+        s.close_typing();
     }
     sel_result(s)
 }
@@ -238,6 +242,10 @@ fn type_text(s: &mut Session, v: &Value) -> CmdResult {
     let style = TypeStyle { nor: s.math_normal_text };
     let mut pos = m.pos.clone();
     with_eq(s, &m.at, |math, _| {
+        if text.is_empty() {
+            pos = finish_typed(math, &pos, latex).unwrap_or(pos.clone());
+            return;
+        }
         if math.linear {
             // Linear form is plain text: no build-up.
             pos = me::insert_text(&mut math.nodes, &pos, &text, TypeStyle::default());
@@ -246,17 +254,12 @@ fn type_text(s: &mut Session, v: &Value) -> CmdResult {
         }
         for c in text.chars().take(10_000) {
             let rel = matches!(kition_office_core::math::math_class(c), kition_office_core::math::MClass::Rel);
-            if !style.nor && (c == ' ' || c == '\t' || rel) {
-                let mut changed = false;
-                if let Some(p) = me::autocorrect(&mut math.nodes, &pos) {
-                    pos = p;
-                    changed = true;
-                }
-                if let Some(p) = me::build_up(&mut math.nodes, &pos, latex) {
-                    pos = p;
-                    changed = true;
-                }
-                if c == ' ' && changed {
+            if !style.nor
+                && (c == ' ' || c == '\t' || rel)
+                && let Some(p) = finish_typed(math, &pos, latex)
+            {
+                pos = p;
+                if c == ' ' {
                     continue;
                 }
             }
@@ -326,6 +329,44 @@ fn insert_symbol(s: &mut Session, v: &Value) -> CmdResult {
     result(s)
 }
 
+/// What command `id` does while a person has the caret in an equation, for the commands whose
+/// content goes where the caret is: what is pasted, or picked among the symbols, is typed into the
+/// equation. `None`: the command runs as it does in text (an agent's always does).
+pub(crate) fn in_equation(id: &str) -> Option<fn(&mut Session, &Value) -> CmdResult> {
+    match id {
+        "edit.paste" | "edit.pasteText" | "edit.pasteMerge" => Some(|s, v| paste(s, super::edit::clip_text(s, v))),
+        "edit.pasteSpecial" => Some(|s, v| {
+            if p::str(v, "as").is_none() {
+                // It only asks for its dialog.
+                return super::paste::paste_special(s, v);
+            }
+            // HTML or RTF given without its text is not the last copy's text.
+            let given = ["html", "rtf"].iter().any(|k| p::str(v, k).is_some()) && p::str(v, "text").is_none();
+            paste(s, if given { None } else { super::edit::clip_text(s, v) })
+        }),
+        "edit.pasteClipboardItem" => Some(|s, v| {
+            let text = super::edit::clip_item_text(s, v)?;
+            paste(s, Some(text))
+        }),
+        "edit.pasteAllClipboard" => Some(|s, _| {
+            let all: Vec<String> = s.clip_history.items().iter().rev().map(|item| item.text.clone()).collect();
+            paste(s, Some(all.join(" ")))
+        }),
+        "symbol.insert" => Some(insert_symbol),
+        _ => None,
+    }
+}
+
+/// Types what the clipboard holds as text into the equation: its lines follow each other, and an
+/// equation in it comes in linear format. A clipboard without text (a picture) pastes nothing.
+fn paste(s: &mut Session, text: Option<String>) -> CmdResult {
+    let text: String = text.unwrap_or_default().trim().chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| *c != OBJ).collect();
+    if text.is_empty() {
+        return Err(CmdError::Failed("only text can be pasted into an equation, and the clipboard has none".into()));
+    }
+    type_text(s, &json!({ "text": text }))
+}
+
 fn nodes_of(s: &Session, at: &Pos) -> Option<Arg> {
     match s.doc.para_at(at)?.object_at(at.off)? {
         InlineObject::Equation { math, linear, .. } => {
@@ -335,30 +376,35 @@ fn nodes_of(s: &Session, at: &Pos) -> Option<Arg> {
     }
 }
 
+/// Finishes what was typed before `at`: a name AutoCorrect knows (`\\alpha`), then what stands
+/// linear there is built up (`x^2`, `a/b`). Answers the caret after it when there was something.
+fn finish_typed(math: &mut Math, at: &MathPos, latex: bool) -> Option<MathPos> {
+    if math.linear {
+        return None;
+    }
+    let corrected = me::autocorrect(&mut math.nodes, at);
+    let built = me::build_up(&mut math.nodes, corrected.as_ref().unwrap_or(at), latex);
+    built.or(corrected)
+}
+
+/// What was typed before the caret, finished before it goes elsewhere ([`finish_typed`]). That is
+/// an edit, a part of the typing before it (`equation.type` with nothing to type); nothing waiting,
+/// nothing changes.
+pub fn finish(s: &mut Session) -> Result<(), CmdError> {
+    let Some(m) = s.math.clone().filter(|_| !s.math_normal_text) else { return Ok(()) };
+    let linear = matches!(s.doc.para_at(&m.at).and_then(|p| p.object_at(m.at.off)), Some(InlineObject::Equation { math, .. }) if math.linear);
+    let Some(nodes) = nodes_of(s, &m.at).filter(|_| !linear) else { return Ok(()) };
+    let waits = finish_typed(&mut Math { nodes, ..Default::default() }, &m.pos, s.math_latex).is_some();
+    if waits && !s.read_mode_refuses("equation.type") && !s.comment_only() {
+        s.run("equation.type", &json!({"text": ""}))?;
+    }
+    Ok(())
+}
+
 fn move_caret(s: &mut Session, v: &Value) -> CmdResult {
-    let m = current(s)?;
-    // Leaving a slot finishes what was typed there (AutoCorrect names, build-up).
-    let latex = s.math_latex;
-    let mut pos = m.pos.clone();
-    let mut changed = false;
-    if !s.math_normal_text {
-        with_eq(s, &m.at, |math, _| {
-            if math.linear {
-                return;
-            }
-            if let Some(p) = me::autocorrect(&mut math.nodes, &pos) {
-                pos = p;
-                changed = true;
-            }
-            if let Some(p) = me::build_up(&mut math.nodes, &pos, latex) {
-                pos = p;
-                changed = true;
-            }
-        })?;
-    }
-    if changed && let Some(mm) = s.math.as_mut() {
-        mm.pos = pos;
-    }
+    finish(s)?;
+    // The typing after the move is a step of its own, as it is after the text's caret moves.
+    s.close_typing();
     let m = current(s)?;
     let nodes = nodes_of(s, &m.at).ok_or_else(|| CmdError::Failed("no equation there".into()))?;
     if v.get("dir").is_some() {
@@ -413,23 +459,12 @@ fn delete(s: &mut Session, back: bool) -> CmdResult {
 }
 
 fn build_on_enter(math: &mut Math, at: &MathPos, latex: bool) -> (MathPos, bool) {
-    let mut pos = at.clone();
-    let mut changed = false;
-    if !math.linear {
-        if let Some(p) = me::autocorrect(&mut math.nodes, &pos) {
-            pos = p;
-            changed = true;
-        }
-        if let Some(p) = me::build_up(&mut math.nodes, &pos, latex) {
-            pos = p;
-            changed = true;
-        }
-        if me::number_equation(&mut math.nodes) {
-            pos = MathPos::new(Vec::new(), me::units(&math.nodes));
-            changed = true;
-        }
+    let finished = finish_typed(math, at, latex);
+    if !math.linear && me::number_equation(&mut math.nodes) {
+        return (MathPos::new(Vec::new(), me::units(&math.nodes)), true);
     }
-    (pos, changed)
+    let changed = finished.is_some();
+    (finished.unwrap_or_else(|| at.clone()), changed)
 }
 
 /// The paragraph position Enter splits if the current equation has nothing to build.

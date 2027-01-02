@@ -1,0 +1,31 @@
+format: 1
+id: regressions/issue-typing-goes-into-the-equation
+feature: doc.equations.edit
+intent: >-
+  After Insert › Equation a person types the equation: `x^2` and a space build up, Backspace, Delete, the
+  arrows, Home and End work in it, Right at its end leaves it and the typing goes on as text after it, and
+  Undo takes the typing back step by step. The editor typed in the paragraph instead, which put plain text
+  in place of the equation. A click goes into an equation that is there, what an input method chose and
+  what is pasted is typed into it, and a clipboard without text leaves it as it is. Saved and opened again,
+  as .docx and .kdoc, the equation is there; the box an empty one shows is on the screen only.
+layer: gate
+source:
+  kind: issue
+  from: an equation that plain text replaced as it was typed (2027-01-01)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, filter: tests_equation }
+  - exec:
+      cmd: [node, web/tests/hand/equation.mjs, chromium]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 180
+since: "2027-01-01"

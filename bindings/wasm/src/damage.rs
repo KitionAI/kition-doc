@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use kition_doc_engine::layout::para::{Line, ParaLayout};
+use kition_doc_engine::layout::para::{ClKind, Line, ParaLayout};
 use kition_doc_engine::layout::{DocLayout, Page, Placed};
 use kition_kit::tools::ToolDamage;
 
@@ -64,8 +64,8 @@ fn groups(items: &[Placed]) -> bool {
     items.iter().any(|item| matches!(item, Placed::Warp { .. } | Placed::Flat { .. } | Placed::Spun { .. } | Placed::Clip { .. }))
 }
 
-/// What draws `line` of `para` (its place, clusters, glyphs, their faces, the squiggles on it, and
-/// on a paragraph's first line its label and drop cap), described: two lines alike draw alike.
+/// What draws `line` of `para` (its place, clusters, glyphs, their faces, the squiggles on it, its
+/// equations, and on a paragraph's first line its label and drop cap), described: two lines alike draw alike.
 fn drawn_line(para: &ParaLayout, index: usize, line: &Line) -> String {
     let clusters = para.clusters.get(line.c0..line.c1).unwrap_or(&[]);
     let (g0, g1) = (clusters.first().map_or(0, |c| c.g0 as usize), clusters.last().map_or(0, |c| c.g1 as usize));
@@ -75,8 +75,10 @@ fn drawn_line(para: &ParaLayout, index: usize, line: &Line) -> String {
     faces.dedup();
     let styles: Vec<_> = faces.iter().map(|face| para.styles.get(usize::from(*face))).collect();
     let issues: Vec<_> = para.issues.iter().filter(|(start, end, _)| *start < line.stop && *end > line.start).collect();
+    let objects = || clusters.iter().filter_map(|c| if let ClKind::Object(at) = c.kind { Some(at) } else { None });
+    let maths: Vec<_> = objects().filter_map(|at| para.maths.iter().find(|(object, _)| *object == at)).map(|(_, math)| &math.items).collect();
     let first = if index == 0 { format!("{:?}{:?}", para.label, para.drop_cap) } else { String::new() };
-    format!("{line:?}{clusters:?}{glyphs:?}{styles:?}{issues:?}{first}")
+    format!("{line:?}{clusters:?}{glyphs:?}{styles:?}{issues:?}{maths:?}{first}")
 }
 
 /// The rows from the first of a paragraph's placed lines that is drawn differently to the end of

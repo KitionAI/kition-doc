@@ -24,6 +24,7 @@ pub mod context;
 mod context_menu;
 mod damage;
 mod describe;
+mod equation_tool;
 mod family;
 pub mod files;
 mod left_out;
@@ -379,6 +380,8 @@ impl DocDocument {
             marks: self.editing && marks,
             // The edges of cells without a border show while editing (never in print).
             gridlines: self.editing && gridlines,
+            // Where an empty equation, or an empty slot of one, waits for typing.
+            placeholders: self.editing,
             ..Default::default()
         };
         kition_doc_render::RenderOptions { display, ..Default::default() }
@@ -548,7 +551,7 @@ impl DocDocument {
                 let (Some((x0, y0)), Some((x1, y1))) = (at(page, rect.x, rect.y), at(page, rect.x + rect.w, rect.y + rect.h)) else { continue };
                 out.push(ToolOverlay::Highlight { quad: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], color: SELECTION });
             }
-        } else if let Some(caret) = layout.caret_on(&session.sel.focus, session.page_hint).filter(|_| session.sel.is_collapsed())
+        } else if let Some(caret) = Self::caret_of(&session, &layout).filter(|_| session.sel.is_collapsed())
             && let (Some((ax, ay)), Some((bx, by))) = (at(caret.page, caret.x, caret.top), at(caret.page, caret.x, caret.top + caret.height))
         {
             out.push(ToolOverlay::Line { ax, ay, bx, by, color: CARET, dashed: false });
@@ -1081,7 +1084,7 @@ impl KitDocument for DocDocument {
         // The person's paste just made, for the paste options button: session state.
         let pasted = self.pasted_info(&layout, &areas);
         let session = self.session.borrow();
-        let caret = layout.caret_on(&session.sel.focus, session.page_hint);
+        let caret = Self::caret_of(&session, &layout);
         let page = caret.as_ref().map_or(session.page_hint, |caret| caret.page);
         // Where the caret is on the canvas (the selection's moving end), so the editor can keep it
         // in view: session state, never in the file.
@@ -1506,10 +1509,13 @@ impl DocDocument {
         // In Read Mode typing changes nothing, and says nothing either (the bar under the ribbon says why).
         let reading = self.session.borrow().read_mode_refuses("text.insert");
         if !reading && !text.is_empty() && text.chars().all(|c| !c.is_control()) {
-            // Typed on a selected picture, the text goes in before it and the picture stays (an
-            // agent's `text.insert` replaces the selection as before).
-            self.caret_before_selected_picture();
-            self.session().run("text.insert", &json!({ "text": text })).map_err(|error| error.to_string())?;
+            // In an equation the text goes into it.
+            if !self.type_in_equation(text)? {
+                // Typed on a selected picture, the text goes in before it and the picture stays (an
+                // agent's `text.insert` replaces the selection as before).
+                self.caret_before_selected_picture();
+                self.session().run("text.insert", &json!({ "text": text })).map_err(|error| error.to_string())?;
+            }
         }
         if committed {
             self.session().close_typing();
@@ -1587,6 +1593,10 @@ impl DocDocument {
             return Ok(self.respond());
         }
         let Some(name) = Self::key_name(key) else { return Ok(self.respond()) };
+        // In an equation the editing keys and the arrows are its own.
+        if self.equation_key(&name, mods)? {
+            return Ok(self.respond());
+        }
         let plain = !mods.command && !mods.control && !mods.alt && !mods.shift;
         // Backspace at the start of the paragraph after a table changes nothing (the
         // command, an agent's, still steps into the last cell).
@@ -2097,3 +2107,5 @@ pub use describe::NO_OUTPUT;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_equation;

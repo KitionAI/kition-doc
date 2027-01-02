@@ -147,14 +147,6 @@ impl DocDocument {
                 }
                 !followed
             });
-            if let Some(uid) = saved.pointer("/identities/math/object").and_then(Value::as_u64) {
-                let at = session.doc.numbered().into_iter().find(|(_, o)| o.tool_uid().map(u64::from) == Some(uid)).map(|(pos, _)| pos);
-                if let (Some(math), Some(at)) = (&mut session.math, at) {
-                    math.at = at;
-                } else {
-                    session.math = None;
-                }
-            }
             let mut gesture_gone = false;
             for (pos, anchor) in gesture.as_mut().into_iter().flat_map(|g| g.positions()).zip(positions) {
                 if let Some(next) = session.resolve_position(&anchor) {
