@@ -540,6 +540,26 @@ fn keys_and_pastes_that_put_nothing_in_change_nothing() {
     assert!(equations(&doc)[0].matches("x+").count() == 5_000);
 }
 
+/// Another editor's equation put in right before the one a person types in, or right after it, is not
+/// the one they go on in, though each is one character of the paragraph.
+#[test]
+fn an_equation_put_in_beside_it_does_not_take_the_typing() {
+    for (before, want) in [(true, ["z", "a+b"]), (false, ["a+b", "z"])] {
+        let mut doc = document();
+        typed(&mut doc, "See ");
+        doc.execute("equation.insert", json!({})).unwrap();
+        typed(&mut doc, "a+");
+        let (bytes, blobs, snapshot) = (doc.save(Some("Equation.docx")).unwrap(), doc.blobs().unwrap(), doc.snapshot().unwrap());
+        let mut other = DocDocument::open_with_kdm_state("Equation.docx", &bytes, &snapshot, &blobs).unwrap();
+        let since = other.version().unwrap();
+        other.execute("caret.set", json!({ "pos": { "story": "body", "path": [0], "off": if before { 4 } else { 5 } } })).unwrap();
+        other.execute("equation.insert", json!({ "linear": "z", "edit": false })).unwrap();
+        doc.import_changes(&other.export_changes(&since).unwrap()).unwrap();
+        typed(&mut doc, "b");
+        assert_eq!((text(&doc).as_str(), equations(&doc)), ("See ##", want.map(str::to_owned).to_vec()), "before: {before}");
+    }
+}
+
 /// The notices a response asks the editor to show.
 fn notices(response: &ToolResponse) -> Vec<Value> {
     let asked = response.requests.iter();

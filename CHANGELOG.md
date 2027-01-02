@@ -50,6 +50,7 @@
 - In a protected document the caret goes into an equation and out of it, and typing there is refused once, in words. Each
   arrow and click showed an error and the caret stayed inside. Where only tracked changes are allowed, an equation that is
   put in is tracked and can be typed, and one that was there is closed to typing. A tracked equation stays one in a .docx.
+- An equation another person puts in right beside the one you type in no longer takes your typing.
 - A web address becomes a link once it is finished, with a space, Enter, Tab or a break, and the link is the whole
   address. A full stop, colon or question mark inside it linked what was typed so far, and the rest stood behind the link.
 - The ribbon's buttons ask for what they need: Vertical Alignment, Line Numbers, Watermark, Page Color, Citation Style

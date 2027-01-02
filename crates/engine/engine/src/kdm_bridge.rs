@@ -34,7 +34,8 @@ use std::collections::{BTreeSet, HashMap};
 use kdm_model::DocSession;
 use kdm_model::kition_kit::kdm::{ObjectId, Origin, OriginKind, UndoScope, Version};
 use kdm_model::kition_kit::session::{Damage, MemoryBlobs};
-use kition_doc_doc::{Block, Document, Path, Pos, StoryRef};
+use kition_doc_doc::para::OBJ;
+use kition_doc_doc::{Block, Document, InlineObject, Paragraph, Path, Pos, StoryRef};
 
 use crate::opened::Opened;
 use crate::session::Undo;
@@ -1155,13 +1156,15 @@ impl Session {
         };
         let anchor = follow(&self.sel.anchor, &a);
         let focus = follow(&self.sel.focus, &f);
-        // The equation being edited stays the one being edited: it is found by the place right after
-        // it, which goes with it when text is put in on either side. Nothing is left between its two
-        // sides when it was deleted.
+        // The equation being edited stays the one being edited: the one in its paragraph with what it
+        // holds, where another was put in beside it. One that somebody changed meanwhile is found by the
+        // place right after it, which goes with it when text is put in on either side; nothing is left
+        // between its two sides when it was deleted.
         let equation = self.math.as_ref().filter(|m| self.sel == Selection::caret(m.at.clone())).and_then(|m| {
-            let size = kition_doc_doc::para::OBJ.len_utf8();
+            let size = OBJ.len_utf8();
             let after = follow(&Pos { off: m.at.off + size, ..m.at.clone() }, &Anchor { off: f.off + size, ..f });
-            let off = after.off.checked_sub(size).filter(|off| *off >= focus.off)?;
+            let same = self.doc.para_at(&m.at).zip(doc.para_at(&after)).and_then(|(old, new)| same_equation(old, m.at.off, new));
+            let off = same.or_else(|| after.off.checked_sub(size).filter(|off| *off >= focus.off))?;
             Some(Pos { off, ..after })
         });
         self.doc = doc;
@@ -1245,6 +1248,21 @@ fn shift_offset(old: &str, new: &str, off: usize) -> usize {
         }
     }
     new.char_indices().nth(moved).map_or(new.len(), |(at, _)| at)
+}
+
+/// Where the equation at `off` of `old` is in `new`, the paragraph after somebody else's changes: in the
+/// text every equation is the same one character, so this one is told from the others by what it holds.
+fn same_equation(old: &Paragraph, off: usize, new: &Paragraph) -> Option<usize> {
+    /// Stands for an equation like this one; as long as the character it stands for.
+    const THIS: char = '\u{E000}';
+    let Some(InlineObject::Equation { linear, math, .. }) = old.object_at(off) else { return None };
+    let alike = |object: &InlineObject| matches!(object, InlineObject::Equation { linear: l, math: m, .. } if l == linear && m.nodes == math.nodes);
+    let told = |para: &Paragraph| -> String {
+        let mut objects = para.objects.iter();
+        para.text.chars().map(|c| if c == OBJ && objects.next().is_some_and(alike) { THIS } else { c }).collect()
+    };
+    let after = shift_offset(&told(old), &told(new), off + OBJ.len_utf8());
+    after.checked_sub(OBJ.len_utf8()).filter(|at| new.object_at(*at).is_some_and(alike))
 }
 
 /// `pos` (made on `old`) on `new` after an undo or redo through the KDM state: the top-level block
