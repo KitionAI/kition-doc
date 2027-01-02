@@ -27,7 +27,7 @@ impl DocDocument {
 
     /// Where the caret is drawn: inside the equation being edited, else in the text.
     pub(crate) fn caret_of(session: &Session, layout: &DocLayout) -> Option<Caret> {
-        let inside = session.math.as_ref().and_then(|MathEdit { at, pos }| layout.equation_caret(at, pos, session.page_hint));
+        let inside = session.math.as_ref().and_then(|MathEdit { at, pos, .. }| layout.equation_caret(at, pos, session.page_hint));
         inside.or_else(|| layout.caret_on(&session.sel.focus, session.page_hint))
     }
 

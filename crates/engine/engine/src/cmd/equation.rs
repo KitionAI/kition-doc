@@ -9,6 +9,7 @@ use kition_office_core::math::latex::{parse_latex, to_latex};
 use kition_office_core::math::{Arg, MNode, Math, MathJc, parse_linear, to_linear};
 use serde_json::{Value, json};
 
+use super::equation_typing::{Typed, Typing};
 use super::{delete_selection, sel_result, split_para};
 use crate::{CmdError, CmdResult, CommandSpec, MathEdit, Selection, Session, p};
 
@@ -32,6 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("equation.exit", "Leave Equation", "Equation", exit).pure().when(editing).params(r#"{"before"?: bool}"#),
         CommandSpec::new("equation.type", "Type in Equation", "Equation", type_text)
             .when(editing)
+            .moves_only_when(|s, v| p::str(v, "text") == Some("") && !waits(s))
             .params(r#"{"text": string (empty: only finish what was typed, as a space does)}"#),
         CommandSpec::new("equation.insertStructure", "Insert Structure", "Equation › Structures", insert_structure)
             .params(r#"{"id"?: string (see equation.gallery), "linear"?: string, "latex"?: string}"#),
@@ -40,8 +42,12 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure()
             .when(editing)
             .params(r#"{"direction": "left|right|up|down|home|end|next|previous"}"#),
-        CommandSpec::new("equation.backspace", "Delete Back in Equation", "Equation", |s, _| delete(s, true)).when(editing),
-        CommandSpec::new("equation.delete", "Delete in Equation", "Equation", |s, _| delete(s, false)).when(editing),
+        CommandSpec::new("equation.backspace", "Delete Back in Equation", "Equation", |s, _| delete(s, true))
+            .when(editing)
+            .moves_only_when(|s, _| deletes_nothing(s, true)),
+        CommandSpec::new("equation.delete", "Delete in Equation", "Equation", |s, _| delete(s, false))
+            .when(editing)
+            .moves_only_when(|s, _| deletes_nothing(s, false)),
         CommandSpec::new("equation.enter", "Enter in Equation", "Equation", enter).when(editing),
         CommandSpec::new("equation.convert", "Convert", "Equation › Conversions", convert)
             .when(near_equation_or_all)
@@ -102,21 +108,51 @@ fn equation_at_caret(s: &Session) -> Option<Pos> {
     None
 }
 
-/// Run `f` on the equation at `at`; keeps its linear text in step and drops the source OMML
-/// (it no longer matches).
+/// Run `f` on the equation at `at`. What it changed is written: its linear text goes with it, and the
+/// source OMML goes, which it no longer matches. Where nothing changed, the equation stays as it is.
 fn with_eq<R>(s: &mut Session, at: &Pos, f: impl FnOnce(&mut Math, &mut bool) -> R) -> Result<R, CmdError> {
-    let para = s.doc.para_mut(at.story, &at.path)?;
-    let Some(InlineObject::Equation { linear, display, math, .. }) = para.object_at_mut(at.off) else {
-        return Err(CmdError::Failed("no equation there".into()));
+    let (mut math, was_display) = match s.doc.para_at(at).and_then(|para| para.object_at(at.off)) {
+        Some(InlineObject::Equation { math, display, .. }) => (Math { nodes: nodes_of(s, at).unwrap_or_default(), ..math.clone() }, *display),
+        _ => return Err(CmdError::Failed("no equation there".into())),
     };
-    if math.nodes.is_empty() && !linear.is_empty() && !math.linear {
-        math.nodes = parse_linear(linear);
+    let (before, mut now_display) = (math.clone(), was_display);
+    let r = f(&mut math, &mut now_display);
+    if (&math, now_display) == (&before, was_display) {
+        return Ok(r);
     }
-    let r = f(math, display);
-    *linear = if math.linear { plain(&math.nodes) } else { to_linear(&math.nodes) };
-    math.omml.clear();
+    let para = s.doc.para_mut(at.story, &at.path)?;
+    if let Some(InlineObject::Equation { linear, display, math: stored, .. }) = para.object_at_mut(at.off) {
+        *linear = if math.linear { plain(&math.nodes) } else { to_linear(&math.nodes) };
+        math.omml.clear();
+        (*stored, *display) = (math, now_display);
+    }
     para.touch();
     Ok(r)
+}
+
+/// Run `f` on the equation the caret is in, with the caret and what was typed since it went in.
+fn typing<R>(s: &mut Session, f: impl FnOnce(&mut Typing) -> R) -> Result<R, CmdError> {
+    let m = current(s)?;
+    let latex = s.math_latex;
+    let (r, (pos, typed)) = with_eq(s, &m.at, |math, _| {
+        let mut typing = Typing::of(math, &m, latex);
+        let r = f(&mut typing);
+        (r, typing.end())
+    })?;
+    s.math = Some(MathEdit { pos, typed, ..m });
+    Ok(r)
+}
+
+/// Whether `f` would change the equation the caret is in.
+fn would_change(s: &Session, f: impl FnOnce(&mut Typing)) -> bool {
+    let Some(m) = &s.math else { return false };
+    let Some(InlineObject::Equation { math, .. }) = s.doc.para_at(&m.at).and_then(|para| para.object_at(m.at.off)) else { return false };
+    let mut math = Math { nodes: nodes_of(s, &m.at).unwrap_or_default(), ..math.clone() };
+    let before = math.nodes.clone();
+    let mut typing = Typing::of(&mut math, m, s.math_latex);
+    f(&mut typing);
+    typing.end();
+    math.nodes != before
 }
 
 /// All the text of an equation's runs (its linear form while shown linear).
@@ -185,7 +221,7 @@ fn insert_nodes_as_equation(s: &mut Session, nodes: Arg, v: &Value) -> CmdResult
     let end = s.doc.insert_object(&at, obj, &props)?;
     if p::bool(v, "edit").unwrap_or(true) {
         s.sel = Selection::caret(at.clone());
-        s.math = Some(MathEdit { at, pos: caret });
+        s.math = Some(MathEdit { at, pos: caret, typed: Typed::default() });
     } else {
         s.sel = Selection::caret(end);
     }
@@ -210,7 +246,8 @@ pub fn edit_state_at(s: &Session, focus: &Pos, v: &Value) -> Option<MathEdit> {
     };
     let pos =
         v.get("pos").and_then(|p| serde_json::from_value::<MathPos>(p.clone()).ok()).unwrap_or_else(|| MathPos::new(Vec::new(), me::units(&nodes)));
-    Some(MathEdit { pos: me::clamp(&nodes, &pos), at })
+    let typed = s.math.as_ref().filter(|m| m.at == at).map(|m| m.typed.clone()).unwrap_or_default();
+    Some(MathEdit { pos: me::clamp(&nodes, &pos), at, typed })
 }
 
 fn edit(s: &mut Session, v: &Value) -> CmdResult {
@@ -235,50 +272,26 @@ fn current(s: &Session) -> Result<MathEdit, CmdError> {
     s.math.clone().ok_or_else(|| CmdError::Disabled("not editing an equation".into()))
 }
 
+/// The most characters one call types into an equation.
+const MOST_TYPED: usize = 10_000;
+
 fn type_text(s: &mut Session, v: &Value) -> CmdResult {
-    let text = p::req_str(v, "text")?.to_string();
-    let m = current(s)?;
-    let latex = s.math_latex;
+    let text = p::req_str(v, "text")?;
+    let count = text.chars().count();
+    if count > MOST_TYPED {
+        return Err(CmdError::Failed(format!(
+            "an equation takes at most {MOST_TYPED} characters at a time, and this is {count}; nothing was put in"
+        )));
+    }
     let style = TypeStyle { nor: s.math_normal_text };
-    let mut pos = m.pos.clone();
-    with_eq(s, &m.at, |math, _| {
+    typing(s, |typing| {
         if text.is_empty() {
-            pos = finish_typed(math, &pos, latex).unwrap_or(pos.clone());
-            return;
-        }
-        if math.linear {
-            // Linear form is plain text: no build-up.
-            pos = me::insert_text(&mut math.nodes, &pos, &text, TypeStyle::default());
-            set_literal(&mut math.nodes);
-            return;
-        }
-        for c in text.chars().take(10_000) {
-            let rel = matches!(kition_office_core::math::math_class(c), kition_office_core::math::MClass::Rel);
-            if !style.nor
-                && (c == ' ' || c == '\t' || rel)
-                && let Some(p) = finish_typed(math, &pos, latex)
-            {
-                pos = p;
-                if c == ' ' {
-                    continue;
-                }
-            }
-            pos = me::insert_text(&mut math.nodes, &pos, &c.to_string(), style);
+            typing.finish();
+        } else {
+            typing.type_text(text, style);
         }
     })?;
-    if let Some(m) = s.math.as_mut() {
-        m.pos = pos;
-    }
     result(s)
-}
-
-/// Runs of a linear-form equation are literal text.
-fn set_literal(nodes: &mut Arg) {
-    for n in nodes.iter_mut() {
-        if let MNode::Run(r) = n {
-            r.lit = true;
-        }
-    }
 }
 
 fn insert_structure(s: &mut Session, v: &Value) -> CmdResult {
@@ -288,22 +301,11 @@ fn insert_structure(s: &mut Session, v: &Value) -> CmdResult {
                 .into(),
         )
     })?;
-    let Some(m) = s.math.clone() else {
+    if s.math.is_none() {
         // Outside an equation: a new equation holding the structure.
         return insert_nodes_as_equation(s, nodes, &json!({}));
-    };
-    let mut pos = m.pos.clone();
-    with_eq(s, &m.at, |math, _| {
-        if math.linear {
-            pos = me::insert_text(&mut math.nodes, &pos, &to_linear(&nodes), TypeStyle::default());
-            set_literal(&mut math.nodes);
-        } else {
-            pos = me::insert_nodes(&mut math.nodes, &pos, nodes);
-        }
-    })?;
-    if let Some(m) = s.math.as_mut() {
-        m.pos = pos;
     }
+    typing(s, |typing| typing.insert_nodes(nodes))?;
     result(s)
 }
 
@@ -312,20 +314,11 @@ fn insert_symbol(s: &mut Session, v: &Value) -> CmdResult {
     if c.is_empty() {
         return Err(CmdError::Params("equation.insertSymbol: `char` is the symbol to insert, such as \"α\" or \"≤\"; got an empty string".into()));
     }
-    let Some(m) = s.math.clone() else {
+    if s.math.is_none() {
         return insert_nodes_as_equation(s, parse_linear(&c), &json!({}));
-    };
-    let mut pos = m.pos.clone();
-    let style = TypeStyle { nor: s.math_normal_text };
-    with_eq(s, &m.at, |math, _| {
-        pos = me::insert_text(&mut math.nodes, &pos, &c, style);
-        if math.linear {
-            set_literal(&mut math.nodes);
-        }
-    })?;
-    if let Some(m) = s.math.as_mut() {
-        m.pos = pos;
     }
+    let style = TypeStyle { nor: s.math_normal_text };
+    typing(s, |typing| typing.insert_text(&c, style))?;
     result(s)
 }
 
@@ -376,29 +369,21 @@ fn nodes_of(s: &Session, at: &Pos) -> Option<Arg> {
     }
 }
 
-/// Finishes what was typed before `at`: a name AutoCorrect knows (`\\alpha`), then what stands
-/// linear there is built up (`x^2`, `a/b`). Answers the caret after it when there was something.
-fn finish_typed(math: &mut Math, at: &MathPos, latex: bool) -> Option<MathPos> {
-    if math.linear {
-        return None;
-    }
-    let corrected = me::autocorrect(&mut math.nodes, at);
-    let built = me::build_up(&mut math.nodes, corrected.as_ref().unwrap_or(at), latex);
-    built.or(corrected)
-}
-
-/// What was typed before the caret, finished before it goes elsewhere ([`finish_typed`]). That is
+/// What was typed before the caret, finished before it goes elsewhere ([`Typing::finish`]). That is
 /// an edit, a part of the typing before it (`equation.type` with nothing to type); nothing waiting,
 /// nothing changes.
 pub fn finish(s: &mut Session) -> Result<(), CmdError> {
-    let Some(m) = s.math.clone().filter(|_| !s.math_normal_text) else { return Ok(()) };
-    let linear = matches!(s.doc.para_at(&m.at).and_then(|p| p.object_at(m.at.off)), Some(InlineObject::Equation { math, .. }) if math.linear);
-    let Some(nodes) = nodes_of(s, &m.at).filter(|_| !linear) else { return Ok(()) };
-    let waits = finish_typed(&mut Math { nodes, ..Default::default() }, &m.pos, s.math_latex).is_some();
-    if waits && !s.read_mode_refuses("equation.type") && !s.comment_only() {
+    if waits(s) && !s.read_mode_refuses("equation.type") && !s.comment_only() {
         s.run("equation.type", &json!({"text": ""}))?;
     }
     Ok(())
+}
+
+/// Whether something typed in the equation is still to be built up.
+fn waits(s: &Session) -> bool {
+    would_change(s, |typing| {
+        typing.finish();
+    })
 }
 
 fn move_caret(s: &mut Session, v: &Value) -> CmdResult {
@@ -448,47 +433,30 @@ fn delete(s: &mut Session, back: bool) -> CmdResult {
         s.sel = Selection::caret(at);
         return sel_result(s);
     }
-    let mut pos = m.pos.clone();
-    with_eq(s, &m.at, |math, _| {
-        pos = if back { me::delete_back(&mut math.nodes, &pos) } else { me::delete_forward(&mut math.nodes, &pos) };
-    })?;
-    if let Some(m) = s.math.as_mut() {
-        m.pos = pos;
-    }
+    typing(s, |typing| typing.delete(back))?;
     result(s)
 }
 
-fn build_on_enter(math: &mut Math, at: &MathPos, latex: bool) -> (MathPos, bool) {
-    let finished = finish_typed(math, at, latex);
-    if !math.linear && me::number_equation(&mut math.nodes) {
-        return (MathPos::new(Vec::new(), me::units(&math.nodes)), true);
-    }
-    let changed = finished.is_some();
-    (finished.unwrap_or_else(|| at.clone()), changed)
+/// Whether Backspace (or Delete) only moves the caret: into the structure it comes to, or nowhere.
+fn deletes_nothing(s: &Session, back: bool) -> bool {
+    let empty = s.math.as_ref().and_then(|m| nodes_of(s, &m.at)).is_none_or(|nodes| nodes.is_empty());
+    !empty && !would_change(s, |typing| typing.delete(back))
 }
 
 /// The paragraph position Enter splits if the current equation has nothing to build.
 pub fn enter_split_position(s: &Session, predicted: Option<&MathEdit>) -> Option<Pos> {
     let m = predicted.or(s.math.as_ref())?;
-    let (mut math, linear) = match s.doc.para_at(&m.at)?.object_at(m.at.off)? {
-        InlineObject::Equation { math, linear, .. } => (math.clone(), linear),
+    let mut math = match s.doc.para_at(&m.at)?.object_at(m.at.off)? {
+        InlineObject::Equation { math, .. } => Math { nodes: nodes_of(s, &m.at)?, ..math.clone() },
         _ => return None,
     };
-    if math.nodes.is_empty() && !linear.is_empty() && !math.linear {
-        math.nodes = parse_linear(linear);
-    }
-    let (_, changed) = build_on_enter(&mut math, &m.pos, s.math_latex);
-    (!changed).then(|| Pos { off: m.at.off.saturating_add(OBJ.len_utf8()), ..m.at.clone() })
+    let builds = Typing::of(&mut math, m, s.math_latex).enter();
+    (!builds).then(|| Pos { off: m.at.off.saturating_add(OBJ.len_utf8()), ..m.at.clone() })
 }
 
 fn enter(s: &mut Session, _: &Value) -> CmdResult {
     let m = current(s)?;
-    let latex = s.math_latex;
-    let (pos, changed) = with_eq(s, &m.at, |math, _| build_on_enter(math, &m.pos, latex))?;
-    if changed {
-        if let Some(m) = s.math.as_mut() {
-            m.pos = pos;
-        }
+    if typing(s, |typing| typing.enter())? {
         return result(s);
     }
     // Nothing to build: Enter ends the equation and starts a new paragraph.

@@ -12,6 +12,7 @@ pub mod drawing;
 mod drawing_lists;
 pub mod edit;
 pub mod equation;
+pub mod equation_typing;
 pub mod family;
 pub mod file;
 pub mod fmt_revisions;

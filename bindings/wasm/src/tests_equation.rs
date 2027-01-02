@@ -161,6 +161,8 @@ fn undo_takes_back_the_typing_then_the_equation() {
     typed(&mut doc, "See ");
     doc.execute("equation.insert", json!({})).unwrap();
     typed(&mut doc, "x^2 ");
+    // The first goes into the power, which is no edit; the second takes the 2 away.
+    key(&mut doc, "Backspace");
     key(&mut doc, "Backspace");
     let undo = |doc: &mut DocDocument| {
         doc.key("z", ToolMods { command: true, ..ToolMods::default() }, 1.0).unwrap();
@@ -369,4 +371,171 @@ fn an_equation_typed_by_hand_survives_save_and_reopen() {
         let reopened = DocDocument::open(name, &bytes).unwrap();
         assert_eq!((text(&reopened).as_str(), equations(&reopened)), ("So #.", vec!["a/b=c".to_owned()]), "{name}");
     }
+}
+
+/// A document whose paragraph holds `omml` between two words, as another program wrote it.
+fn written_elsewhere(omml: &str) -> Vec<u8> {
+    use std::io::{Read, Write};
+    let mut plain = zip::ZipArchive::new(std::io::Cursor::new(document().save(Some("Equation.docx")).unwrap())).unwrap();
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for at in 0..plain.len() {
+        let mut part = plain.by_index(at).unwrap();
+        let (name, mut data) = (part.name().to_owned(), Vec::new());
+        part.read_to_end(&mut data).unwrap();
+        if name == "word/document.xml" {
+            data = format!(
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body><w:p><w:r><w:t xml:space="preserve">See </w:t></w:r><m:oMath>{omml}</m:oMath><w:r><w:t xml:space="preserve"> here</w:t></w:r></w:p><w:sectPr/></w:body></w:document>"#
+            )
+            .into_bytes();
+        }
+        out.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        out.write_all(&data).unwrap();
+    }
+    out.finish().unwrap().into_inner()
+}
+
+/// Text with a slash and with brackets, a bold letter, a sum with its limits above and below, and a line
+/// break put in by hand.
+const UNITS: &str = r#"<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>v=3 km/h</m:t></m:r>"#;
+const BRACKETS: &str = r#"<m:r><m:t>f(x)=</m:t></m:r><m:r><m:t>x/2</m:t></m:r>"#;
+const BOLD: &str = r#"<m:r><m:rPr><m:sty m:val="b"/></m:rPr><m:t>v</m:t></m:r><m:r><m:t>=(a+b)/c</m:t></m:r>"#;
+const SUM: &str = r#"<m:nary><m:naryPr><m:chr m:val="∑"/><m:limLoc m:val="undOvr"/><m:grow m:val="1"/></m:naryPr><m:sub><m:r><m:t>k=1</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:r><m:t>k</m:t></m:r></m:e></m:nary>"#;
+const BREAK: &str = r#"<m:r><m:t>a+b</m:t></m:r><m:r><m:rPr><m:brk/></m:rPr><m:t>+c/d</m:t></m:r>"#;
+
+/// The first equation: its structure, and the markup it was read from.
+fn first_equation(doc: &DocDocument) -> kition_office_core::math::Math {
+    let session = doc.session.borrow();
+    let objects = session.doc.numbered();
+    let found = objects
+        .iter()
+        .find_map(|(_, object)| if let kition_doc_engine::doc::InlineObject::Equation { math, .. } = object { Some(math.clone()) } else { None });
+    found.unwrap()
+}
+
+/// Going into an equation, through it and out of it, by keys and by clicks, is no edit.
+#[test]
+fn looking_at_an_equation_changes_nothing() {
+    for omml in [UNITS, BRACKETS, BOLD, SUM, BREAK] {
+        let mut doc = DocDocument::open("Equation.docx", &written_elsewhere(omml)).unwrap();
+        doc.set_editing(true);
+        let seen = |doc: &mut DocDocument| {
+            let steps = doc.session.borrow().kdm_undo_steps().len();
+            (first_equation(doc), doc.revision(), doc.version().unwrap(), steps, doc.inspect().unwrap()["canUndo"].clone())
+        };
+        let (saved, before) = (doc.save(Some("Equation.docx")).unwrap(), seen(&mut doc));
+        assert!(before.0.omml.contains(omml), "{omml}");
+        for name in ["ArrowRight", "ArrowLeft"] {
+            doc.execute(if name == "ArrowRight" { "caret.docStart" } else { "caret.docEnd" }, json!({})).unwrap();
+            let mut inside = 0;
+            for _ in 0..40 {
+                key(&mut doc, name);
+                assert!(seen(&mut doc) == before, "{omml}: {name}");
+                inside += usize::from(doc.inspect().unwrap()["equation"] == json!(true));
+            }
+            assert!(inside > 2, "{omml}: {name} went through the equation");
+        }
+        // In, to its ends and its parts, and out of it by a click on the text.
+        doc.execute("caret.set", json!({ "pos": { "story": "body", "path": [0], "off": 4 } })).unwrap();
+        key(&mut doc, "ArrowRight");
+        let start = caret(&doc);
+        for name in ["End", "ArrowUp", "ArrowDown", "Tab", "End"] {
+            if doc.inspect().unwrap()["equation"] == json!(true) {
+                key(&mut doc, name);
+                assert!(seen(&mut doc) == before, "{omml}: {name}");
+            }
+        }
+        for dx in [60.0, 1.0, 12.0, 24.0, 1.0, -12.0] {
+            click(&mut doc, (start.0 + dx, start.1 + start.2 / 2.0));
+            assert!(seen(&mut doc) == before, "{omml}: a click {dx} on");
+        }
+        assert_eq!(doc.inspect().unwrap()["equation"], json!(false));
+        assert_eq!(doc.save(Some("Equation.docx")).unwrap(), saved, "{omml}: the same file");
+    }
+}
+
+/// What is typed is built up where it is typed; the rest of the equation keeps what it is.
+#[test]
+fn typing_in_an_equation_leaves_the_rest_of_it_alone() {
+    let typed_at_the_end = |omml: &str, text: &str| {
+        let mut doc = DocDocument::open("Equation.docx", &written_elsewhere(omml)).unwrap();
+        doc.set_editing(true);
+        let before = serde_json::to_value(first_equation(&doc).nodes).unwrap();
+        doc.execute("caret.set", json!({ "pos": { "story": "body", "path": [0], "off": 5 } })).unwrap();
+        key(&mut doc, "ArrowLeft");
+        typed(&mut doc, text);
+        // Leaving finishes it as a space does.
+        doc.key("ArrowRight", ToolMods { alt: true, ..ToolMods::default() }, 1.0).unwrap();
+        (before, serde_json::to_value(first_equation(&doc).nodes).unwrap())
+    };
+    let fraction = |above: &str, below: &str| json!({ "kind": "frac", "form": "bar", "numerator": [{ "kind": "run", "text": above }], "denominator": [{ "kind": "run", "text": below }] });
+    // A fraction after them, and a superscript on the last letter.
+    let (mut before, after) = typed_at_the_end(BRACKETS, "+1/2");
+    before[0]["text"] = json!("f(x)=x/2+");
+    assert_eq!((after.as_array().unwrap().len(), &after[0], &after[1]), (2, &before[0], &fraction("1", "2")));
+    let (_, after) = typed_at_the_end(UNITS, "^2");
+    assert_eq!(after[0], json!({ "kind": "run", "text": "v=3 km/", "sty": "plain" }));
+    let letter = |text: &str| json!([{ "kind": "run", "text": text, "sty": "plain" }]);
+    assert_eq!((&after[1]["form"], &after[1]["base"], &after[1]["sup"]), (&json!("sup"), &letter("h"), &letter("2")));
+    // A fraction takes the operand before it, in the form it has.
+    let (before, after) = typed_at_the_end(SUM, "/2");
+    assert_eq!(
+        (&after[0]["kind"], &after[0]["numerator"], &after[0]["denominator"]),
+        (&json!("frac"), &before, &json!([{ "kind": "run", "text": "2" }]))
+    );
+    let (before, after) = typed_at_the_end(SUM, "+(a+b)/2");
+    assert_eq!((&after[0], &after[2]), (&before[0], &fraction("a+b", "2")));
+    let (before, after) = typed_at_the_end(BOLD, "+√(2)");
+    assert_eq!((&after[0], &after[1]["text"], &after[2]["kind"]), (&before[0], &json!("=(a+b)/c+"), &json!("rad")));
+    let (mut before, after) = typed_at_the_end(BREAK, "^2");
+    before[1]["text"] = json!("+c/");
+    assert_eq!((&after[0], &after[1], &after[2]["base"][0]["text"]), (&before[0], &before[1], &json!("d")));
+}
+
+/// A structure put in between two parts of what is typed does not part them, and a function's name applies
+/// to what is typed after it.
+#[test]
+fn typed_parts_around_a_structure_build_up_together() {
+    let mut doc = document();
+    doc.execute("equation.insert", json!({})).unwrap();
+    typed(&mut doc, "(a+");
+    doc.execute("equation.insertStructure", json!({ "id": "frac.stacked" })).unwrap();
+    typed(&mut doc, "1");
+    key(&mut doc, "Tab");
+    typed(&mut doc, "2");
+    key(&mut doc, "ArrowRight");
+    typed(&mut doc, ")/3 ");
+    assert_eq!(structures(&doc), 1, "one fraction: {:?}", first_equation(&doc).nodes);
+    assert_eq!(equations(&doc), ["(a+1/2)/3"]);
+    typed(&mut doc, "+x_1 ^2 +sin x ");
+    let nodes = serde_json::to_value(first_equation(&doc).nodes).unwrap();
+    assert_eq!((&nodes[2]["form"], &nodes[2]["base"][0]["text"]), (&json!("subSup"), &json!("x")), "{nodes}");
+    assert_eq!(
+        (&nodes[4]["kind"], &nodes[4]["name"][0]["text"], &nodes[4]["e"][0]),
+        (&json!("func"), &json!("sin"), &json!({ "kind": "run", "text": "x" })),
+        "{nodes}"
+    );
+}
+
+/// A Backspace or Delete that takes nothing away is no edit, and a text too long for an equation is
+/// refused whole.
+#[test]
+fn keys_and_pastes_that_put_nothing_in_change_nothing() {
+    let mut doc = DocDocument::open("Equation.docx", &written_elsewhere(SUM)).unwrap();
+    doc.set_editing(true);
+    doc.execute("caret.set", json!({ "pos": { "story": "body", "path": [0], "off": 4 } })).unwrap();
+    key(&mut doc, "ArrowRight");
+    let seen = |doc: &mut DocDocument| (first_equation(doc), doc.revision(), doc.version().unwrap(), doc.session.borrow().kdm_undo_steps().len());
+    let before = seen(&mut doc);
+    key(&mut doc, "Backspace");
+    assert!(seen(&mut doc) == before, "Backspace at its start");
+    key(&mut doc, "End");
+    key(&mut doc, "Delete");
+    assert!(seen(&mut doc) == before, "Delete at its end");
+    key(&mut doc, "Backspace");
+    assert!(seen(&mut doc) == before, "Backspace goes into the sum");
+    let refused = doc.execute("edit.paste", json!({ "text": "x+".repeat(5_001) })).unwrap_err();
+    assert!(refused.contains("at most 10000 characters"), "{refused}");
+    assert!(seen(&mut doc) == before, "nothing of it is put in");
+    doc.execute("edit.paste", json!({ "text": "x+".repeat(5_000) })).unwrap();
+    assert!(equations(&doc)[0].matches("x+").count() == 5_000);
 }

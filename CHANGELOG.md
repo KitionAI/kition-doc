@@ -45,6 +45,8 @@
   arrows, Home and End work in it, Right at its end leaves it, and Undo takes the typing back step by step. Typing put
   plain text in its place. A click goes into an equation that is there, and what an input method chose or the clipboard's
   text is typed into it. An empty equation shows a box on the screen, never in a saved, printed or exported file.
+- Looking at an equation changes nothing, and typing in one leaves the rest of it alone: only what is typed is built up.
+  The text `km/h`, plain brackets, a bold letter, a sum's limits above and below and a line break put in by hand stay.
 - A web address becomes a link once it is finished, with a space, Enter, Tab or a break, and the link is the whole
   address. A full stop, colon or question mark inside it linked what was typed so far, and the rest stood behind the link.
 - The ribbon's buttons ask for what they need: Vertical Alignment, Line Numbers, Watermark, Page Color, Citation Style

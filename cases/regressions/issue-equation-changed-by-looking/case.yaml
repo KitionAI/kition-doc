@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-equation-changed-by-looking
+feature: doc.equations.edit
+intent: >-
+  An equation that is there stays as it is while a person only looks at it: going in, through its parts and out of
+  it, by the arrows, Home, End and Tab and by clicks, leaves the document's revision, the undo steps, the saved file
+  and the markup the equation was read from as they were. Each of those keys built up whatever stood before the
+  caret, so the text `km/h` became a fraction, plain brackets became growing ones, a bold letter lost its weight and
+  a sum its limits above and below. What a person types is built up where it is typed, with the operand it takes
+  from its left, and the rest of the equation keeps its form. A Backspace or Delete that takes nothing away leaves
+  no undo step, and a pasted text too long for an equation is refused whole.
+layer: gate
+source:
+  kind: issue
+  from: a review of the editor's changes of 2027-01-01
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, filter: tests_equation }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2027-01-01"

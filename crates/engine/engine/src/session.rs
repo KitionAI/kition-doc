@@ -395,6 +395,9 @@ pub struct MathEdit {
     pub at: Pos,
     /// The caret inside it.
     pub pos: kition_office_core::math::edit::MathPos,
+    /// What was typed in it since the caret went in: that, and no more, is built up.
+    #[serde(default, skip_serializing_if = "crate::cmd::equation_typing::Typed::is_empty")]
+    pub typed: crate::cmd::equation_typing::Typed,
 }
 
 /// Editing preferences that persist between runs (the front end saves and restores them).

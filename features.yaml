@@ -1013,10 +1013,10 @@ features:
     priority: P1
     status: partial
     commands: [equation.edit, equation.exit, equation.type, equation.insertStructure, equation.insertSymbol, equation.move, equation.backspace, equation.delete, equation.enter, equation.convert, equation.inputFormat, equation.normalText, equation.display, equation.justify, equation.number, equation.set, equation.gallery, equation.structureActions, equation.structure]
-    paths: [crates/engine/engine/src/cmd/equation.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/session.rs]
+    paths: [crates/engine/engine/src/cmd/equation.rs, crates/engine/engine/src/cmd/equation_typing.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/session.rs]
     target: "Word"
     gap: "Part of an equation cannot be selected: a drag or Shift with an arrow takes the whole equation. What an input method is composing shows nothing inside an equation until the commit. Undone after the caret left it, the typing comes back out of the equation with the caret before it."
-    cases: [doc.equations.edit/save-reopen, regressions/issue-typing-goes-into-the-equation, regressions/issue-linear-equation-reopened, regressions/issue-equation-marks, regressions/issue-equation-signs, regressions/issue-convert-every-equation, regressions/issue-equation-colour-saved, regressions/issue-equation-of-normal-text, regressions/issue-equation-structure-size]
+    cases: [doc.equations.edit/save-reopen, regressions/issue-typing-goes-into-the-equation, regressions/issue-equation-changed-by-looking, regressions/issue-linear-equation-reopened, regressions/issue-equation-marks, regressions/issue-equation-signs, regressions/issue-convert-every-equation, regressions/issue-equation-colour-saved, regressions/issue-equation-of-normal-text, regressions/issue-equation-structure-size]
     since: "2026-11-17"
   - id: doc.layout.page-setup
     title: "Margins, orientation, size, columns, breaks, hyphenation, vertical alignment and section properties"
