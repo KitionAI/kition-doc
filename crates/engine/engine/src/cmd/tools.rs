@@ -496,13 +496,27 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
 
 /// Is `word` a web address?
 fn is_address(word: &str) -> bool {
-    let lower = word.to_ascii_lowercase();
-    (lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("www.")) && word.len() > 8
+    let lower = address_link(word).0.to_ascii_lowercase();
+    ["http://", "https://", "www."].iter().any(|start| lower.len() > start.len() && lower.starts_with(start)) && word.len() > 8
 }
 
-/// What of the web address `word` is the link (the punctuation after it is not), and where it leads.
+/// What of the web address `word` is the link, and where it leads. The punctuation after it is not its
+/// own, Chinese punctuation with all that follows (a Chinese sentence goes on with no space); a closing
+/// bracket is, when the address opened it.
 fn address_link(word: &str) -> (&str, String) {
-    let url = word.trim_end_matches(|c: char| ".,;:!?)]\"'”’".contains(c));
+    let cjk = |c: char| matches!(c, '\u{3000}'..='\u{303F}' | '\u{FF01}'..='\u{FF0F}' | '\u{FF1A}'..='\u{FF20}' | '\u{FF3B}'..='\u{FF40}' | '\u{FF5B}'..='\u{FF65}');
+    let mut url = word.split(cjk).next().unwrap_or(word);
+    while let Some(last) = url.chars().next_back() {
+        let after = match last {
+            ')' => url.matches(')').count() > url.matches('(').count(),
+            ']' => url.matches(']').count() > url.matches('[').count(),
+            c => ".,;:!?\"'”’".contains(c),
+        };
+        if !after {
+            break;
+        }
+        url = &url[..url.len() - last.len_utf8()];
+    }
     let href = if word.to_ascii_lowercase().starts_with("www.") { format!("http://{url}") } else { url.to_string() };
     (url, href)
 }
@@ -530,9 +544,11 @@ fn link_address(s: &mut Session, f: &Pos, start: usize, caret: usize, word: &str
 }
 
 /// The web address a person's caret stands right after: where it begins, and its text. None when it
-/// is a link to another address somebody gave it.
+/// is a link to another address somebody gave it, or where the document's protection keeps the text as
+/// it is (Tab only goes to the next cell there).
 fn address_before(s: &Session) -> Option<(usize, String)> {
-    if !s.autocorrect_on || !s.by_person() || !s.sel.is_collapsed() {
+    let kept = matches!(s.doc.settings.protection.as_deref(), Some("readOnly" | "comments" | "forms"));
+    if !s.autocorrect_on || !s.by_person() || !s.sel.is_collapsed() || kept {
         return None;
     }
     let f = &s.sel.focus;

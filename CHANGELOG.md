@@ -86,6 +86,8 @@
 - A mail merge's list chosen as a file is read whatever encoding its letters are in, GBK and UTF-16 among them, and
   only when OK is pressed.
 - Field takes any field code you write, beside the kinds it lists, and Quick Parts › Delete a Saved Part deletes one.
+- The link of a web address ends before the full-width punctuation after it, and a closing bracket belongs to it when
+  the address opened that bracket. Tab behind an address goes to the next cell in a protected document too.
 
 ## 0.2.2027010117
 

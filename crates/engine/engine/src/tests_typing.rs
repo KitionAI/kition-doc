@@ -242,6 +242,51 @@ fn an_address_is_linked_whole_when_it_is_finished() {
     assert_eq!(typed("teh, wait....").doc.plain_text(StoryRef::Body), "The, wait….");
 }
 
+/// The link ends where the address does (regressions/issue-address-ends): Chinese punctuation ends it with
+/// what follows, which a Chinese sentence writes with no space; a closing bracket is the address's when
+/// the address opened it.
+#[test]
+fn a_link_ends_where_its_address_does() {
+    let address = "https://example.org/a";
+    for after in [
+        "\u{FF0C}",
+        "\u{3002}",
+        "\u{FF0C}thanks\u{3002}",
+        "\u{FF09}\u{3002}",
+        "\u{300B}\u{FF1A}next",
+        "\u{FF1F}\u{FF01}",
+        "\u{201D}\u{FF0C}x",
+        "),",
+        "].",
+    ] {
+        for end in [" ", "\n"] {
+            let s = typed(&format!("See {address}{after}{end}"));
+            assert_eq!(links(&s, 0), [(address.to_string(), address.to_string())], "{address}{after}");
+        }
+    }
+    for own in ["https://example.org/a_(b)", "https://example.org/(a)/[b]", "https://example.org/\u{8BF7}"] {
+        for after in ["", ".", "),", "\u{FF0C}"] {
+            let s = typed(&format!("See {own}{after} "));
+            assert_eq!(links(&s, 0), [(own.to_string(), own.to_string())], "{own}{after}");
+        }
+    }
+    assert_eq!(links(&typed("https://\u{FF0C}next "), 0), [], "no address");
+}
+
+/// Where the document's protection keeps the text as it is, Tab after an address only goes to the next cell.
+#[test]
+fn tab_in_a_protected_cell_goes_on() {
+    for mode in ["readOnly", "comments", "forms"] {
+        let mut s = s();
+        run(&mut s, "table.insert", json!({"rows": 1, "columns": 2}));
+        typ(&mut s, "www.example.com");
+        run(&mut s, "file.restrictEditing", json!({ "mode": mode }));
+        run(&mut s, "text.tab", json!({}));
+        assert_eq!(s.sel.focus.path.0, [0, 0, 1, 0], "{mode}");
+        assert_eq!(links(&s, 0), [], "{mode}");
+    }
+}
+
 /// Tab after an address in a table's cell finishes it and goes on; the next cell's text is no link,
 /// and where there is nothing to finish Tab is no step to undo.
 #[test]

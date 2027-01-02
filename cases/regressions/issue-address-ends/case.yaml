@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-address-ends
+feature: doc.text.typing
+intent: >-
+  The link of a typed address ends where the address does: before Chinese or full-width punctuation that follows
+  it without a space, and before a closing bracket that is not its own, while one that closes a bracket inside
+  the address belongs to it. Tab goes on to the next cell in a protected table behind an address too.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: an address linked with the full-width full stop after it (2027-01-01)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_link_ends_where_its_address_does }
+  - cargo-test: { package: kition-doc-engine, filter: tab_in_a_protected_cell_goes_on }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2027-01-01"
