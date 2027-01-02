@@ -836,8 +836,8 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `toc.insert` (writes): Inserts a table of contents at the caret built from headings down to a level, with a title.
   - `levels` integer, heading levels to include, 1 to 9 (default 3)
   - `title` string
-- `toc.update` (writes): Rebuilds the table of contents from the current headings and page numbers. No parameters.
-- `toc.remove` (writes): Removes the table of contents. No parameters.
+- `toc.update` (writes): Rebuilds the table of contents from the current headings and page numbers. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do. No parameters.
+- `toc.remove` (writes): Removes the table of contents; one another program made whose end is not known stays, and `left` and `note` say so. No parameters.
 - `toc.addText` (writes): Sets the table-of-contents level of the paragraphs at the selection (0 keeps them out).
   - `level` integer, 0 (left out) or 1 to 9
 
@@ -859,11 +859,11 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `text` string
 - `tableOfFigures.insert` (writes): Inserts a table of figures (or tables, or equations) built from captions at the caret.
   - `label` string, the captions' label: Figure, Table, Equation…; default Figure
-- `tableOfFigures.update` (writes): Rebuilds the table of figures from the current captions. No parameters.
+- `tableOfFigures.update` (writes): Rebuilds the table of figures from the current captions, and the other lists made from fields. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do. No parameters.
 
 ### References
 
-- `field.updateAll` (writes): Updates the fields in the selection (or the whole document): page numbers, dates, cross-references, tables of contents. No parameters.
+- `field.updateAll` (writes): Updates the fields in the selection (or the whole document): page numbers, dates, cross-references, citations, tables of contents, lists. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do. No parameters.
 
 ### Mailings > Start Mail Merge
 
@@ -916,14 +916,14 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### References > Citations & Bibliography
 
-- `citation.sources` (writes): Adds a bibliography source, changes the one that has its `tag` (the citations and lists of it follow) or removes one, and answers the source list.
+- `citation.sources` (writes): Adds a bibliography source, changes the one that has its `tag` (its citations and the bibliography follow, no other list) or removes one, and answers the source list. What another program made and Kition cannot write whole stays: `left` and `note` on the changed source say so.
   - `add` object, a bibliography source
   - `remove` string, tag of the source to remove
 - `citation.insert` (writes): Inserts a citation of a source (by tag, adding the source when given) at the caret, with pages; after the selected text, which stays.
   - `pages` string
   - `source` object, a bibliography source
   - `tag` string
-- `citation.style` (writes): Sets the citation and bibliography style: `apa`, `mla`, `chicago` or `ieee`.
+- `citation.style` (writes): Sets the citation and bibliography style: `apa`, `mla`, `chicago` or `ieee`. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do.
   - `style` string, one of `apa` | `mla` | `chicago` | `ieee`
 - `bibliography.insert` (writes): Inserts a bibliography of the cited sources at the caret with a title.
   - `title` string
@@ -933,7 +933,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `index.markEntry` (writes): Marks the selection (or a given entry text) as an index entry.
   - `entry` string
 - `index.insert` (writes): Inserts an index of the marked entries at the caret. No parameters.
-- `index.update` (writes): Rebuilds the index from the marked entries. No parameters.
+- `index.update` (writes): Rebuilds the index from the marked entries, and the other lists made from fields. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do. No parameters.
 
 ### References > Table of Authorities
 

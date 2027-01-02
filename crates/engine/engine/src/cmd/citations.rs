@@ -1,14 +1,16 @@
 //! References: citations and bibliography (APA, MLA, Chicago, IEEE), source manager, index,
 //! table of figures, cross-references, table of authorities, footnote options.
 
-use kition_doc_doc::para::InlineObject;
-use kition_doc_doc::props::{CharProps, TabAlign, TabLeader, TabStop};
+use kition_doc_doc::para::{InlineObject, OBJ};
+use kition_doc_doc::props::CharProps;
 use kition_doc_doc::section::NumFormat;
-use kition_doc_doc::{Block, Document, Paragraph, PartKind, Path, Pos, Source, StoryRef};
+use kition_doc_doc::{Block, Document, ListField, Paragraph, PartKind, Path, Pos, Source, StoryRef};
 use serde_json::{Value, json};
 
 use super::{delete_selection, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
+
+mod lists;
 
 /// The citation styles, by the word the commands take and answer (shown in capitals by the editor).
 pub const STYLES: [&str; 4] = ["apa", "mla", "chicago", "ieee"];
@@ -21,8 +23,9 @@ pub fn style(s: &Session) -> &str {
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("citation.sources", "Manage Sources", "References › Citations & Bibliography", sources)
-            // Asked for the list, it is no edit: no undo step, the document unchanged. So the two below.
-            .moves_only_when(|_, v| v.get("add").is_none() && p::str(v, "remove").is_none())
+            // Asked for the list, it is no edit: no undo step, the document unchanged. So the two below. Nor
+            // is a source given as the list has it.
+            .moves_only_when(|s, v| v.get("add").is_none_or(|add| given(add).is_ok_and(|src| same(&s.doc.sources, &src).is_some())) && p::str(v, "remove").is_none())
             .params(r#"{"add"?: Source, "remove"?: tag} → list"#),
         CommandSpec::new("citation.insert", "Insert Citation", "References › Citations & Bibliography", citation).params(r#"{"tag"?: string, "source"?: Source (added if new), "pages"?: string}"#),
         CommandSpec::new("citation.style", "Style", "References › Citations & Bibliography", |s, v| {
@@ -32,8 +35,9 @@ pub fn specs() -> Vec<CommandSpec> {
                 .find(|x| **x == st)
                 .ok_or_else(|| CmdError::Params(format!("citation.style: `style` is one of {}; got `{st}`", STYLES.join(", "))))?;
             s.doc.settings.citation_style = Some((*st).to_string());
-            update_citations(s)?;
-            Ok(json!({"style": st}))
+            let left = cite_anew(s)?;
+            s.touch();
+            Ok(told(json!({"style": st}), &left))
         })
         .params(r#"{"style": "apa|mla|chicago|ieee"}"#),
         CommandSpec::new("bibliography.insert", "Bibliography", "References › Citations & Bibliography", |s, v| {
@@ -52,8 +56,8 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"label"?: string (the captions' label: Figure, Table, Equation…; default Figure)}"#),
         CommandSpec::new("tableOfFigures.update", "Update Table", "References › Captions", |s, _| {
-            update_generated(s)?;
-            sel_result(s)
+            let left = update_generated(s)?;
+            Ok(told(sel_result(s)?, &left))
         }),
         CommandSpec::new("index.markEntry", "Mark Entry", "References › Index", |s, v| {
             let entry = match p::str(v, "entry") {
@@ -73,8 +77,8 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         }),
         CommandSpec::new("index.update", "Update Index", "References › Index", |s, _| {
-            update_generated(s)?;
-            sel_result(s)
+            let left = update_generated(s)?;
+            Ok(told(sel_result(s)?, &left))
         }),
         CommandSpec::new("tableOfAuthorities.markCitation", "Mark Citation", "References › Table of Authorities", |s, v| {
             let entry = p::str(v, "entry").map(str::to_string).unwrap_or_else(|| s.selected_text().trim().to_string());
@@ -226,32 +230,44 @@ pub fn entry(src: &Source, style: &str, n: usize) -> String {
     }
 }
 
-/// Puts the source `value` says in the document's list and answers its tag. With a tag the list has, it
-/// takes that one's place, and what cites it follows; without one it is another source, under a tag no
-/// other has, unless the list has this very source.
-fn add_source(s: &mut Session, value: &Value) -> Result<String, CmdError> {
+/// The source `value` says, with a kind.
+fn given(value: &Value) -> Result<Source, CmdError> {
     let mut src: Source = serde_json::from_value(value.clone()).map_err(|e| CmdError::Params(e.to_string()))?;
     if src.kind.is_empty() {
         src.kind = src.likely_kind().into();
     } else if !Source::KINDS.contains(&src.kind.as_str()) {
         return Err(CmdError::Params(format!("a source's `kind` is one of {}; got `{}`", Source::KINDS.join(", "), src.kind)));
     }
+    Ok(src)
+}
+
+/// The source of the list that is just as `src` says; its tag may be left out.
+fn same<'a>(sources: &'a [Source], src: &Source) -> Option<&'a Source> {
+    sources.iter().find(|x| *x == src || (src.tag.is_empty() && Source { tag: String::new(), ..(*x).clone() } == *src))
+}
+
+/// Puts the source `value` says in the document's list and answers its tag, and what in the text does
+/// not follow. With a tag the list has, it takes that one's place, and what cites it follows; without one
+/// it is another source, under a tag no other has, unless the list has this very source.
+fn add_source(s: &mut Session, value: &Value) -> Result<(String, Left), CmdError> {
+    let mut src = given(value)?;
+    if let Some(there) = same(&s.doc.sources, &src) {
+        return Ok((there.tag.clone(), Left::new()));
+    }
     if src.tag.is_empty() {
-        if let Some(there) = s.doc.sources.iter().find(|x| Source { tag: String::new(), ..(*x).clone() } == src) {
-            return Ok(there.tag.clone());
-        }
         src.tag = free_tag(&s.doc.sources, &src);
     }
     let tag = src.tag.clone();
+    let mut left = Left::new();
     match s.doc.sources.iter_mut().find(|x| x.tag == tag) {
         Some(there) => {
             *there = src;
-            update_citations(s)?;
+            left = follow(s, &tag)?;
         }
         None => s.doc.sources.push(src),
     }
     s.touch();
-    Ok(tag)
+    Ok((tag, left))
 }
 
 /// A tag for a new source: its first author's last name and its year, and a letter after them when
@@ -265,17 +281,23 @@ fn free_tag(sources: &[Source], src: &Source) -> String {
 }
 
 fn sources(s: &mut Session, v: &Value) -> CmdResult {
-    if let Some(source) = v.get("add") {
-        add_source(s, source)?;
-    }
+    let added = v.get("add").map(|source| add_source(s, source)).transpose()?;
     if let Some(t) = p::str(v, "remove") {
         s.doc.sources.retain(|x| x.tag != t);
     }
-    Ok(serde_json::to_value(&s.doc.sources).unwrap_or(Value::Null))
+    let list = s.doc.sources.iter().map(|source| {
+        let answer = json!(source);
+        // What does not follow a change is said of the source that changed.
+        match &added {
+            Some((tag, left)) if *tag == source.tag => told(answer, left),
+            _ => answer,
+        }
+    });
+    Ok(list.collect())
 }
 
 fn citation(s: &mut Session, v: &Value) -> CmdResult {
-    let added = v.get("source").map(|source| add_source(s, source)).transpose()?;
+    let (added, left) = v.get("source").map(|source| add_source(s, source)).transpose()?.unzip();
     let tag = match p::str(v, "tag").map(str::to_string).or(added) {
         Some(tag) => tag,
         None => return Err(CmdError::Params("citation.insert: give `tag`, a source's tag as citation.sources lists it, or `source`, a new source such as {\"author\": \"Chen, Mei\", \"title\": \"Shared Spaces\", \"year\": \"2021\"}".into())),
@@ -297,7 +319,7 @@ fn citation(s: &mut Session, v: &Value) -> CmdResult {
         &props,
     )?;
     s.sel = Selection::caret(end);
-    Ok(json!({"tag": tag}))
+    Ok(told(json!({"tag": tag}), &left.unwrap_or_default()))
 }
 
 /// The source's tag and the pages a citation's code names. `None` for a code that says what
@@ -332,28 +354,89 @@ fn citing(doc: &Document) -> Vec<(StoryRef, Path)> {
     stories.flat_map(|story| doc.para_paths(story).into_iter().map(move |path| (story, path))).collect()
 }
 
-/// Refresh CITATION results and generated lists; a locked field keeps the result it has.
-pub fn update_citations(s: &mut Session) -> Result<(), CmdError> {
-    if kition_doc_docx::unknown_citation_style(&s.doc) {
-        return rebuild_lists(s, false);
+/// What a run leaves as another program made it, in the words of its answer: `citationStyle` (the
+/// citations and the bibliography, in a style Kition does not have), `citations` (those that name several
+/// sources), `tableOfContents` and the other lists ([`lists::word`]).
+pub type Left = Vec<&'static str>;
+
+const STYLE: &str = "citationStyle";
+const CITATIONS: &str = "citations";
+/// The table of contents ([`super::references`]).
+pub const CONTENTS: &str = "tableOfContents";
+
+/// `answer` with what the run left as it was (`left`), and in words what to do about it (`note`).
+pub fn told(mut answer: Value, left: &Left) -> Value {
+    let mut note = Vec::new();
+    if left.contains(&STYLE) {
+        note.push("The citations and the bibliography show what they did: the document names a citation style that Kition does not have. Choose one with citation.style, and they follow the sources.".to_string());
     }
+    let made: Vec<&str> = left.iter().copied().filter(|word| *word != STYLE).collect();
+    if !made.is_empty() {
+        note.push(format!(
+            "Left as another program made it, as Kition cannot tell where it ends or does not write all it has: {}. Delete it and insert it again for one that Kition updates.",
+            made.join(", ")
+        ));
+    }
+    if !note.is_empty() {
+        answer["left"] = json!(left);
+        answer["note"] = json!(note.join(" "));
+    }
+    answer
+}
+
+/// How a numbered citation style counts the sources.
+#[derive(Clone, Copy, PartialEq)]
+enum Numbers {
+    /// By their places in the document's list.
+    Listed,
+    /// As the citations in the text show them, whatever gave them their numbers.
+    Shown,
+}
+
+/// The number of each source of the list. One whose citations show none gets the first that is free.
+fn numbered(s: &Session, numbers: Numbers) -> Vec<usize> {
+    let mut own = vec![None; s.doc.sources.len()];
+    if numbers == Numbers::Shown {
+        let paragraphs = citing(&s.doc).into_iter().filter_map(|(story, path)| s.doc.para(story, &path));
+        for object in paragraphs.flat_map(|p| &p.objects) {
+            let InlineObject::Field { instr, result, .. } = object else { continue };
+            let number = result.trim().strip_prefix('[').and_then(|n| n.strip_suffix(']')).and_then(|n| n.parse().ok());
+            let source = cited(instr).and_then(|(tag, _)| s.doc.sources.iter().position(|x| x.tag == tag));
+            if let (Some(number), Some(source)) = (number, source)
+                && !own.contains(&Some(number))
+                && let Some(own @ None) = own.get_mut(source)
+            {
+                *own = Some(number);
+            }
+        }
+    }
+    let taken: Vec<usize> = own.iter().copied().flatten().collect();
+    let mut free = (1..).filter(|n| !taken.contains(n));
+    own.into_iter().filter_map(|n| n.or_else(|| free.next())).collect()
+}
+
+/// Writes the citations again, those of one source (`of`) or all, and answers whether one stays as it is
+/// that names more than Kition writes. A locked field keeps the result it has.
+fn rewrite(s: &mut Session, of: Option<&str>) -> Result<bool, CmdError> {
     let style = style(s).to_string();
+    let mut stays = false;
     for (story, path) in citing(&s.doc) {
         let Some(p) = s.doc.para(story, &path) else { continue };
-        let updates: Vec<(usize, String)> = p
-            .objects
-            .iter()
-            .enumerate()
-            .filter_map(|(k, o)| match o {
-                InlineObject::Field { instr, locked: false, .. } => {
-                    let (tag, pages) = cited(instr)?;
-                    let n = s.doc.sources.iter().position(|x| x.tag == tag)? + 1;
-                    let src = s.doc.sources.get(n - 1)?;
-                    Some((k, cite(src, &style, n, &pages)))
-                }
-                _ => None,
-            })
-            .collect();
+        let mut updates: Vec<(usize, String)> = Vec::new();
+        for (k, o) in p.objects.iter().enumerate() {
+            let InlineObject::Field { instr, result, locked: false, .. } = o else { continue };
+            let Some((tag, pages)) = cited(instr) else {
+                let mut words = instr.split_whitespace();
+                stays |= words.next() == Some("CITATION") && of.is_none_or(|tag| words.any(|word| word == tag));
+                continue;
+            };
+            if of.is_some_and(|of| of != tag) {
+                continue;
+            }
+            let Some(at) = s.doc.sources.iter().position(|x| x.tag == tag) else { continue };
+            let shown = s.doc.sources.get(at).map(|src| cite(src, &style, at + 1, &pages));
+            updates.extend(shown.filter(|shown| shown != result).map(|shown| (k, shown)));
+        }
         if updates.is_empty() {
             continue;
         }
@@ -365,7 +448,54 @@ pub fn update_citations(s: &mut Session) -> Result<(), CmdError> {
         }
         para.touch();
     }
-    update_generated(s)
+    Ok(stays)
+}
+
+/// Writes the citations and the bibliography anew, and answers what stays as it is.
+fn cite_anew(s: &mut Session) -> Result<Left, CmdError> {
+    if kition_doc_docx::unknown_citation_style(&s.doc) {
+        return Ok(if shows_sources(s, None) { vec![STYLE] } else { Left::new() });
+    }
+    let mut left = Left::new();
+    if rewrite(s, None)? {
+        left.push(CITATIONS);
+    }
+    left.extend(lists::rebuild(s, |list| list == ListField::Bibliography, Numbers::Listed)?);
+    Ok(left)
+}
+
+/// Writes the citations and every list made from a field anew, as asked, and answers what stays as it is.
+pub fn update_citations(s: &mut Session) -> Result<Left, CmdError> {
+    let mut left = cite_anew(s)?;
+    left.extend(lists::rebuild(s, |list| list != ListField::Bibliography, Numbers::Listed)?);
+    s.touch();
+    Ok(left)
+}
+
+/// The source `tag` changed: its citations and the bibliography follow. All else stays: a numbered style
+/// gives each source the number it had, and no other list has anything of a source.
+fn follow(s: &mut Session, tag: &str) -> Result<Left, CmdError> {
+    if kition_doc_docx::unknown_citation_style(&s.doc) {
+        return Ok(if shows_sources(s, Some(tag)) { vec![STYLE] } else { Left::new() });
+    }
+    let mut left = Left::new();
+    if style(s) != "ieee" && rewrite(s, Some(tag))? {
+        left.push(CITATIONS);
+    }
+    left.extend(lists::rebuild(s, |list| list == ListField::Bibliography, Numbers::Shown)?);
+    Ok(left)
+}
+
+/// Whether the text has a citation (of the source `of`, if one is named) or a bibliography to keep up to
+/// date.
+fn shows_sources(s: &Session, of: Option<&str>) -> bool {
+    let cites = |instr: &str| {
+        let mut words = instr.split_whitespace();
+        words.next() == Some("CITATION") && of.is_none_or(|tag| words.any(|word| word == tag))
+    };
+    let paragraphs = citing(&s.doc).into_iter().filter_map(|(story, path)| s.doc.para(story, &path));
+    lists::any(&s.doc, ListField::Bibliography)
+        || paragraphs.flat_map(|p| &p.objects).any(|o| matches!(o, InlineObject::Field { instr, locked: false, .. } if cites(instr)))
 }
 
 /// Generated lists (BIBLIOGRAPHY, INDEX, table of figures, TOA): a heading paragraph holding
@@ -384,70 +514,27 @@ fn generated_list(s: &mut Session, instr: &str, title: &str) -> Result<(), CmdEr
     )?;
     let i = if s.doc.para_at(&at).is_some_and(|p| p.is_empty()) { at.path.last() } else { s.doc.split_paragraph(&at)?.path.last() };
     s.doc.insert_block(StoryRef::Body, &Path::top(i), Block::Para(head))?;
-    update_generated(s)
-}
-
-fn list_kind(p: &Paragraph) -> Option<String> {
-    p.objects.iter().find_map(|o| match o {
-        InlineObject::Field { instr, locked: false, .. } => {
-            let t = instr.trim_start();
-            (t.starts_with("BIBLIOGRAPHY") || t.starts_with("INDEX") || t.starts_with("TOA") || t.starts_with("TOC \\c")).then(|| t.to_string())
-        }
-        _ => None,
-    })
-}
-
-const ENTRY_STYLE: &str = "ListEntry";
-
-/// Rebuild every generated list.
-pub fn update_generated(s: &mut Session) -> Result<(), CmdError> {
-    rebuild_lists(s, !kition_doc_docx::unknown_citation_style(&s.doc))
-}
-
-fn rebuild_lists(s: &mut Session, bibliography: bool) -> Result<(), CmdError> {
-    if s.doc.styles.get(ENTRY_STYLE).is_none() {
-        s.doc.styles.upsert(kition_doc_doc::Style {
-            id: ENTRY_STYLE.into(),
-            name: "List Entry".into(),
-            kind: kition_doc_doc::StyleKind::Paragraph,
-            based_on: Some("Normal".into()),
-            para: kition_doc_doc::ParaProps { space_after: Some(4.0), ..Default::default() },
-            hidden: true,
-            ..Default::default()
-        });
-    }
-    let mut i = 0;
-    while i < s.doc.body.len() {
-        let kind = s.doc.body.get(i).and_then(|b| b.as_para()).and_then(list_kind);
-        let Some(kind) = kind else {
-            i += 1;
-            continue;
-        };
-        if !bibliography && kind.starts_with("BIBLIOGRAPHY") {
-            i += 1;
-            continue;
-        }
-        // Remove old entries.
-        while s.doc.body.get(i + 1).and_then(|b| b.as_para()).is_some_and(|p| p.props.style.as_deref() == Some(ENTRY_STYLE)) {
-            s.doc.remove_block(StoryRef::Body, &Path::top(i + 1))?;
-        }
-        let lines = entries_for(s, &kind);
-        let width = super::page::sect(s).text_width();
-        for (k, (text, hanging)) in lines.into_iter().enumerate() {
-            let mut para = Paragraph::with_text(&text, CharProps::default()).styled(ENTRY_STYLE);
-            if hanging {
-                para.props.indent_left = Some(36.0);
-                para.props.indent_first = Some(-36.0);
-            }
-            if text.contains('\t') {
-                para.props.tabs = Some(vec![TabStop { pos: width - 0.5, align: TabAlign::Right, leader: TabLeader::Dot }]);
-            }
-            s.doc.insert_block(StoryRef::Body, &Path::top(i + 1 + k), Block::Para(para))?;
-        }
-        i += 1;
-    }
+    lists::fill(s, &Pos::body(i, end))?;
     s.touch();
     Ok(())
+}
+
+/// Writes every list made from a field anew, as asked, and answers those that stay as they are. The
+/// bibliography of a citation style Kition does not have is not one of them: nobody asked for it.
+pub fn update_generated(s: &mut Session) -> Result<Left, CmdError> {
+    let bibliography = !kition_doc_docx::unknown_citation_style(&s.doc);
+    let left = lists::rebuild(s, |list| bibliography || list != ListField::Bibliography, Numbers::Listed)?;
+    s.touch();
+    Ok(left)
+}
+
+/// A line of a list made from a field.
+struct Line {
+    text: String,
+    /// Whether all but its first line on the page is indented.
+    hanging: bool,
+    /// A letter above the index entries that begin with it.
+    letter: bool,
 }
 
 fn page_of(s: &mut Session, pos: &Pos) -> u32 {
@@ -455,9 +542,21 @@ fn page_of(s: &mut Session, pos: &Pos) -> u32 {
     l.caret(pos).and_then(|c| l.pages.get(c.page)).map(|p| p.number).unwrap_or(1)
 }
 
-/// Entry lines (text, hanging indent) for a generated list.
-fn entries_for(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
-    if kind.starts_with("BIBLIOGRAPHY") {
+/// Whether `range` of `p` has something that is on the page.
+pub fn shows(p: &Paragraph, range: std::ops::Range<usize>) -> bool {
+    let shown = |at: usize, c: char| c != OBJ || p.object_at(at).is_some_and(|o| !o.is_marker());
+    p.text.get(range.clone()).is_some_and(|text| text.char_indices().any(|(i, c)| shown(range.start + i, c)))
+}
+
+/// Whether `p` is a caption; a file may have its style by another id.
+fn is_caption(doc: &Document, p: &Paragraph) -> bool {
+    p.props.style.as_deref().is_some_and(|id| id == "Caption" || doc.styles.get(id).is_some_and(|style| style.name.eq_ignore_ascii_case("caption")))
+}
+
+/// The lines of the list `kind` with the field code `code`; `theirs`: of one another program made, whose
+/// bibliography has every source of the document and not only those cited.
+fn entries_for(s: &mut Session, kind: ListField, code: &str, theirs: bool, numbers: Numbers) -> Vec<Line> {
+    if kind == ListField::Bibliography {
         let style = style(s).to_string();
         let cited: Vec<String> = citing(&s.doc)
             .iter()
@@ -470,20 +569,22 @@ fn entries_for(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
                 _ => None,
             })
             .collect();
-        let mut srcs: Vec<(usize, Source)> =
-            s.doc.sources.iter().cloned().enumerate().filter(|(_, x)| cited.is_empty() || cited.contains(&x.tag)).collect();
-        if style != "ieee" {
-            srcs.sort_by_key(|(_, x)| authors(&x.author).first().map(|a| a.0.to_lowercase()).unwrap_or_else(|| x.title.to_lowercase()));
+        let listed = s.doc.sources.iter().cloned().zip(numbered(s, numbers));
+        let mut srcs: Vec<(Source, usize)> = listed.filter(|(x, _)| theirs || cited.is_empty() || cited.contains(&x.tag)).collect();
+        if style == "ieee" {
+            srcs.sort_by_key(|(_, n)| *n);
+        } else {
+            srcs.sort_by_key(|(x, _)| authors(&x.author).first().map(|a| a.0.to_lowercase()).unwrap_or_else(|| x.title.to_lowercase()));
         }
-        return srcs.into_iter().map(|(i, x)| (entry(&x, &style, i + 1), style != "ieee")).collect();
+        return srcs.into_iter().map(|(x, n)| Line { text: entry(&x, &style, n), hanging: style != "ieee", letter: false }).collect();
     }
     // Collect marks with positions.
     let mut marks: Vec<(String, Pos)> = Vec::new();
-    let caption_label = kind.split('"').nth(1).unwrap_or("Figure").to_string();
+    let caption_label = code.split('"').nth(1).unwrap_or("Figure").to_string();
     for path in s.doc.para_paths(StoryRef::Body) {
         let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
-        if kind.starts_with("TOC \\c") {
-            if p.props.style.as_deref() == Some("Caption") && p.plain_text().starts_with(&caption_label) {
+        if kind == ListField::Figures {
+            if is_caption(&s.doc, p) && p.plain_text().starts_with(&caption_label) {
                 marks.push((p.plain_text(), Pos { story: StoryRef::Body, path: path.clone(), off: 0 }));
             }
             continue;
@@ -491,7 +592,7 @@ fn entries_for(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
         for off in p.object_offsets() {
             if let Some(InlineObject::Field { instr, .. }) = p.object_at(off) {
                 let t = instr.trim_start();
-                let want = if kind.starts_with("INDEX") { "XE" } else { "TA" };
+                let want = if kind == ListField::Index { "XE" } else { "TA" };
                 if t.starts_with(want) {
                     let e = t.split('"').nth(1).unwrap_or("").to_string();
                     marks.push((e, Pos { story: StoryRef::Body, path: path.clone(), off }));
@@ -505,15 +606,15 @@ fn entries_for(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
         let mut v = Vec::new();
         for path in s.doc.para_paths(StoryRef::Body) {
             let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
-            if kind.starts_with("TOC \\c") {
-                if p.props.style.as_deref() == Some("Caption") && p.plain_text().starts_with(&caption_label) {
+            if kind == ListField::Figures {
+                if is_caption(&s.doc, p) && p.plain_text().starts_with(&caption_label) {
                     v.push(Pos { story: StoryRef::Body, path: path.clone(), off: 0 });
                 }
                 continue;
             }
             for off in p.object_offsets() {
                 if let Some(InlineObject::Field { instr, .. }) = p.object_at(off) {
-                    let want = if kind.starts_with("INDEX") { "XE" } else { "TA" };
+                    let want = if kind == ListField::Index { "XE" } else { "TA" };
                     if instr.trim_start().starts_with(want) {
                         v.push(Pos { story: StoryRef::Body, path: path.clone(), off });
                     }
@@ -528,8 +629,8 @@ fn entries_for(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
             x.1 = pg;
         }
     }
-    if kind.starts_with("TOC \\c") {
-        return with_pages.into_iter().map(|(t, p)| (format!("{t}\t{p}"), false)).collect();
+    if kind == ListField::Figures {
+        return with_pages.into_iter().map(|(t, p)| Line { text: format!("{t}\t{p}"), hanging: false, letter: false }).collect();
     }
     // Index / TOA: group by entry, sort, list pages.
     let mut grouped: std::collections::BTreeMap<String, Vec<u32>> = Default::default();
@@ -543,14 +644,15 @@ fn entries_for(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
     let mut letter = None;
     for (e, pages) in grouped {
         let first = e.chars().next().map(|c| c.to_ascii_uppercase());
-        if kind.starts_with("INDEX") && first != letter {
+        if kind == ListField::Index && first != letter {
             letter = first;
             if let Some(l) = first {
-                out.push((l.to_string(), false));
+                out.push(Line { text: l.to_string(), hanging: false, letter: true });
             }
         }
         let list = pages.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ");
-        out.push(if kind.starts_with("INDEX") { (format!("{e}, {list}"), true) } else { (format!("{e}\t{list}"), false) });
+        let hanging = kind == ListField::Index;
+        out.push(Line { text: if hanging { format!("{e}, {list}") } else { format!("{e}\t{list}") }, hanging, letter: false });
     }
     out
 }

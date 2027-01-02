@@ -67,7 +67,8 @@
   are in Chinese: some showed the names of parameters and English choices.
 - A new source stays beside the others: with the author and year another one has, or with none, it gets a tag of its
   own. It took the other's place, and the citations of both showed it. A source that is changed keeps its place in the
-  list, and its citations and the bibliography follow.
+  list, and its own citations and the bibliography follow: no other citation, no index and no table. One sent back as it
+  was changes nothing.
 - A cross-reference goes to the heading you choose, of two with the same words too: the first one that began with them
   was taken. “Above” and “below” are written in the language of the text, and Update Field writes them again. It put
   the heading's text in their place.
@@ -90,6 +91,11 @@
   the address opened that bracket. Tab behind an address goes to the next cell in a protected document too.
 - An update no longer takes a table of figures for the table of contents and writes the headings into it, and a saved
   .docx that has both keeps the contents' entries inside their field.
+- A bibliography, an index, a table of figures or of contents that another program made is there once after an update,
+  a changed source or a new citation style, in its place and its look: the new entries came beside the old ones. One
+  whose end is not known, or that has more than Kition writes, stays as it is, and the editor says which and what to
+  do. A saved .docx keeps the field around such a list. What you wrote in an index by hand stays until you ask for an
+  update.
 
 ## 0.2.2027010117
 

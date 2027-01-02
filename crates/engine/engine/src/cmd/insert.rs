@@ -771,10 +771,10 @@ fn field(s: &mut Session, v: &Value) -> CmdResult {
     let result = p::str(v, "result").unwrap_or("").to_string();
     let props = s.typing_props();
     let at = delete_selection(s)?;
-    let end =
-        s.doc.insert_object(&at, InlineObject::Field { instr, result, locked: false, code_runs: Vec::new(), code_fields: Vec::new() }, &props)?;
+    let field = InlineObject::Field { instr: instr.clone(), result, locked: false, code_runs: Vec::new(), code_fields: Vec::new() };
+    let end = s.doc.insert_object(&at, field, &props)?;
     s.sel = Selection::caret(end);
-    let _ = super::references::update_fields(s);
+    let _ = super::references::field_added(s, &instr);
     sel_result(s)
 }
 

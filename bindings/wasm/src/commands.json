@@ -1186,7 +1186,7 @@
   }
  },
  "citation.sources": {
-  "description": "Adds a bibliography source, changes the one that has its `tag` (the citations and lists of it follow) or removes one, and answers the source list.",
+  "description": "Adds a bibliography source, changes the one that has its `tag` (its citations and the bibliography follow, no other list) or removes one, and answers the source list. What another program made and Kition cannot write whole stays: `left` and `note` on the changed source say so.",
   "params": {
    "add": {
     "additionalProperties": true,
@@ -1242,7 +1242,7 @@
   }
  },
  "citation.style": {
-  "description": "Sets the citation and bibliography style: `apa`, `mla`, `chicago` or `ieee`."
+  "description": "Sets the citation and bibliography style: `apa`, `mla`, `chicago` or `ieee`. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do."
  },
  "comment.accept": {
   "description": "Accepts a comment thread's suggested change: the thread's anchored text becomes the suggested text as a tracked change (a deletion and an insertion) whose author is who suggested it, whether or not changes are being tracked, and the thread is resolved. Refused when the anchored text changed since the suggestion was made, and for a commenter.",
@@ -2654,7 +2654,7 @@
   "description": "Inserts a document property (`title`, `author`, `subject`…) as a field at the caret."
  },
  "field.updateAll": {
-  "description": "Updates the fields in the selection (or the whole document): page numbers, dates, cross-references, tables of contents."
+  "description": "Updates the fields in the selection (or the whole document): page numbers, dates, cross-references, citations, tables of contents, lists. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do."
  },
  "file.accessibility": {
   "description": "Answers accessibility issues in the document (missing alt text, heading order, table headers…) with where they are.",
@@ -5005,7 +5005,7 @@
   "description": "Marks the selection (or a given entry text) as an index entry."
  },
  "index.update": {
-  "description": "Rebuilds the index from the marked entries."
+  "description": "Rebuilds the index from the marked entries, and the other lists made from fields. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do."
  },
  "ink.erase": {
   "description": "Deletes the ink stroke at a point on a page."
@@ -9517,7 +9517,7 @@
   "description": "Inserts a table of figures (or tables, or equations) built from captions at the caret."
  },
  "tableOfFigures.update": {
-  "description": "Rebuilds the table of figures from the current captions."
+  "description": "Rebuilds the table of figures from the current captions, and the other lists made from fields. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do."
  },
  "text.backTab": {
   "description": "Shift+Tab at the caret: promotes a list item one level, or moves to the previous table cell."
@@ -9840,10 +9840,10 @@
   }
  },
  "toc.remove": {
-  "description": "Removes the table of contents."
+  "description": "Removes the table of contents; one another program made whose end is not known stays, and `left` and `note` say so."
  },
  "toc.update": {
-  "description": "Rebuilds the table of contents from the current headings and page numbers."
+  "description": "Rebuilds the table of contents from the current headings and page numbers. What another program made and Kition cannot write whole stays: `left` names it, and `note` says what to do."
  },
  "view.comments": {
   "description": "Shows or hides the comments panel.",

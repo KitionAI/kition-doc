@@ -4,17 +4,72 @@
 // A cross-reference goes to the heading that was chosen, of two with the same words too; two sources of one author and
 // year stay two; Labels are made for each recipient; a list is read from a file whatever its letters are written in; a
 // suggestion is decided with the caret in it; an edited comment keeps whom it mentions; any field code can be written; a
-// saved part can be deleted; Change Picture puts the file's picture in the place of the other.
+// saved part can be deleted; Change Picture puts the file's picture in the place of the other. The bibliography another
+// program made follows a changed source, and the index it made from more than Kition writes stays, which a notice says.
 // Cases: regressions/issue-forms-show-what-is-so, issue-cross-reference-target, issue-sources-replaced,
 // issue-labels-for-recipients, issue-recipients-file-encoding, issue-edit-comment-mentions,
-// issue-suggestion-at-the-caret, issue-codes-and-parts-by-hand, issue-change-picture-by-hand.
+// issue-suggestion-at-the-caret, issue-codes-and-parts-by-hand, issue-change-picture-by-hand,
+// issue-lists-of-other-programs.
 import assert from 'node:assert/strict'
+import { crc32 } from 'node:zlib'
 import { makeDocument, open, segments } from './harness.mjs'
 
 const at = (path, off = 0) => ({ story: 'body', path, off })
 /** A 1 by 1 picture, and one of 8 by 8 red pixels. */
 const PICTURE = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 const OTHER = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mM4ISeHFTEMLQkAkL9BAc9woTwAAAAASUVORK5CYII='
+
+/** A file's parts as an archive, none of them packed. */
+function archive(parts) {
+  const number = (size, value) => Buffer.from([0, 8, 16, 24].slice(0, size).map((bits) => (value >>> bits) & 255))
+  const [files, entries] = [[], []]
+  let at = 0
+  for (const [name, text] of Object.entries(parts)) {
+    const data = Buffer.from(text)
+    const about = Buffer.concat([number(2, 20), Buffer.alloc(8), number(4, crc32(data)), number(4, data.length), number(4, data.length), number(2, name.length), number(2, 0)])
+    files.push(Buffer.from('PK\x03\x04'), about, Buffer.from(name), data)
+    entries.push(Buffer.from('PK\x01\x02'), number(2, 20), about, Buffer.alloc(10), number(4, at), Buffer.from(name))
+    at += 30 + name.length + data.length
+  }
+  const list = Buffer.concat(entries)
+  const count = number(2, Object.keys(parts).length)
+  return Buffer.concat([...files, list, Buffer.from('PK\x05\x06'), Buffer.alloc(4), count, count, number(4, list.length), number(4, at), Buffer.alloc(2)])
+}
+
+/** A .docx as another program writes one: two cited sources, and a bibliography and an index whose entries have that program's styles. */
+function theirs() {
+  const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  const relations = (...list) => `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map(([kind, target], index) => `<Relationship Id="rId${index + 1}" Type="${office}/${kind}" Target="${target}"/>`).join('')}</Relationships>`
+  const text = (words) => `<w:r><w:t xml:space="preserve">${words}</w:t></w:r>`
+  const begin = (code) => `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${code} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`
+  const end = '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+  const field = (code, result) => begin(code) + text(result) + end
+  const styles = ['Bibliography', 'Index1', 'Index2'].map((id) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${id.replace(/^Index/, 'index ')}"/></w:style>`)
+  const para = (style, inside) => `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}${inside}</w:p>`
+  const source = (tag, last, first, title, year) =>
+    `<b:Source><b:Tag>${tag}</b:Tag><b:SourceType>Book</b:SourceType><b:Author><b:Author><b:NameList><b:Person><b:Last>${last}</b:Last><b:First>${first}</b:First></b:Person></b:NameList></b:Author></b:Author><b:Title>${title}</b:Title><b:Year>${year}</b:Year><b:Publisher>Harbor Books</b:Publisher></b:Source>`
+  const body = [
+    para('', text('Ports grow ') + field('CITATION Riv19', '(Rivera, 2019)') + field('XE "Tides"', '')),
+    para('', text('and shrink ') + field('CITATION Che21', '(Chen, 2021)') + field('XE "Tides:low"', '')),
+    para('Bibliography', begin('BIBLIOGRAPHY') + text('Chen, M. (2021). Shared Spaces. Portland: Harbor Books.')),
+    para('Bibliography', text('Rivera, A. (2019). Harbors. Portland: Harbor Books.')),
+    para('', end),
+    para('Index1', begin('INDEX') + text('Tides, 8')),
+    para('Index2', text('low, 9')),
+    para('', end + text('The end.')),
+  ]
+  const b = 'http://schemas.openxmlformats.org/officeDocument/2006/bibliography'
+  const w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+  const part = (name, kind) => `<Override PartName="/word/${name}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml"/>`
+  return archive({
+    '[Content_Types].xml': `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${part('document', 'document.main')}${part('styles', 'styles')}</Types>`,
+    '_rels/.rels': relations(['officeDocument', 'word/document.xml']),
+    'word/document.xml': `<w:document ${w}><w:body>${body.join('')}</w:body></w:document>`,
+    'word/_rels/document.xml.rels': relations(['styles', 'styles.xml'], ['customXml', '../customXml/item1.xml']),
+    'word/styles.xml': `<w:styles ${w}>${styles.join('')}</w:styles>`,
+    'customXml/item1.xml': `<b:Sources StyleName="APA" xmlns:b="${b}">${source('Riv19', 'Rivera', 'Alex', 'Harbors', '2019')}${source('Che21', 'Chen', 'Mei', 'Shared Spaces', '2021')}</b:Sources>`,
+  })
+}
 
 /** Opens a new document made by `write`, as a person picks a file, the caret at its end. */
 async function start(e, write = (run) => run('text.insert', { text: 'Field notes from the north' }), name = 'asks.docx') {
@@ -49,6 +104,7 @@ const cancel = async (e) => {
 const revision = async (e) => (await e.details()).documentRevision
 const now = async (e) => (await e.details()).now
 const rows = (e) => e.kit.locator('[role=menu] [role^=menuitem]').locator('visible=true')
+const notices = (e) => e.frame().evaluate(() => [...document.querySelectorAll('[class*=toast]')].filter((item) => item.getBoundingClientRect().height > 0).map((item) => item.innerText.trim()).filter(Boolean))
 const objects = async (e, index = 0) => (await e.paragraph(index))?.paragraph?.objects ?? []
 /** The text of body paragraph `index`, its fields with what they show. */
 async function shown(e, index) {
@@ -191,6 +247,33 @@ const list = [
     await ok(e)
     assert(await e.until(async () => /2021[^]*2019/.test(await shown(e, 0)), 30), `the citation in the text follows (${await shown(e, 0)})`)
     assert.deepEqual(await titles(), ['Northern Rivers', 'Southern Rivers'], 'in its place')
+  }],
+  ['lists-of-another-program', async (e) => {
+    await e.page.keyboard.press('Escape')
+    await e.openFile('theirs.docx', theirs())
+    const text = async () => (await Promise.all((await e.paragraphs()).map((_, index) => shown(e, index)))).join('\n')
+    const before = await text()
+    assert(/Rivera, A\. \(2019\)\. Harbors\./.test(before) && before.includes('Tides, 8'), `setup: the lists are there (${before})`)
+    const was = await revision(e)
+    const source = async (title) => {
+      await asks(e, 'references', 'citation.sources')
+      await e.kit.getByTestId('doc-sources-source').selectOption({ index: 1 })
+      if (title) await e.kit.getByTestId('doc-sources-title').fill(title)
+      await ok(e)
+      await e.wait(300)
+    }
+    await source()
+    assert.deepEqual([await text(), await revision(e)], [before, was], 'OK on a source as it is changes nothing')
+    await source('Harbors and Ports')
+    assert(await e.until(async () => (await text()).includes('Rivera, A. (2019). Harbors and Ports.'), 30), `the bibliography follows (${await text()})`)
+    const now = await text()
+    for (const word of ['Shared Spaces', 'Harbors', 'Tides, 8']) assert.equal(now.split(word).length, 2, `${word} is there once: ${now}`)
+    // The index has an entry below another one: it stays, and the notice says so.
+    await tab(e, 'references')
+    await press(e, 'doc-cmd-index.update')
+    assert(await e.until(async () => (await notices(e)).some((notice) => /Not updated: the index\./.test(notice)), 50), `the person is told (${JSON.stringify(await notices(e))})`)
+    assert(!(await notices(e)).some((notice) => notice.includes('up to date')), 'and not that it is up to date')
+    assert.equal(await text(), now)
   }],
   ['labels', async (e) => {
     await start(e)

@@ -40,6 +40,7 @@ import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, SHAPE_OWN, describe, wor
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
 import { DocAssets, completeForCopy, waitsForAssets, type AssetStore, type LeftOut, type PageAssets } from './assets'
+import { leftBy, leftText } from './leftAsMade'
 import { copyWithout, matchesLeft, openedElsewhere, openedWithout, tellFlattened, wordWithout } from './leftOut'
 import { SCOPE_FORMATS, exportPath, scopeBaseName, scopeParams } from './exportFile'
 import { sharedPresence, textPosition } from './presenceMarks'
@@ -877,7 +878,11 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   }
   afterRun.current = (id, answer) => {
     const notice = NOTICES[id]
-    if (notice) void answer.then((done) => done != null && toast('success', t(notice)))
+    void answer.then((done) => {
+      const left = leftBy(id, done)
+      if (left.length) toast('warning', t('leftAsMade'), leftText(left, t, host.init.locale))
+      else if (notice && done != null) toast('success', t(notice))
+    })
     // What these find shows nothing on the page: the spelling when there is nothing (more) to change, and the merge's check.
     if (id === 'spelling.check') void answer.then((done) => done && (JSON.parse(done) as { done?: boolean }).done === true && toast('success', t('spellingDone')))
     if (id === 'mailMerge.checkErrors') {
