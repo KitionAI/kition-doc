@@ -301,6 +301,8 @@ fn root_reads(command: &str) -> &'static [&'static str] {
         "image.insert" => &["lastSection", "media"],
         "footer.edit" | "header.edit" | "footer.insert" | "header.insert" | "pageNumber.insert" => &["lastSection", "parts"],
         "citation.style" => &["lastSection", "settings.citationStyle", "sources", "styles"],
+        // A source given under a tag the list has: what cites it, and the lists of sources, are written again.
+        "citation.insert" | "citation.sources" => &["lastSection", "passthrough", "settings.citationStyle", "sources", "styles"],
         "bibliography.insert" | "tableOfFigures.insert" | "tableOfAuthorities.insert" | "index.insert" | "tableOfFigures.update" | "index.update" => {
             &["lastSection", "passthrough", "settings.citationStyle", "sources", "styles"]
         }
@@ -327,8 +329,6 @@ fn root_reads(command: &str) -> &'static [&'static str] {
         "drawing.delete" | "drawing.text" | "textBox.insert" | "text.insertFromFile" | "artText.insert" | "endnote.insert" | "footnote.insert" => {
             &["parts"]
         }
-        "citation.insert" => &["settings.citationStyle", "sources"],
-        "citation.sources" => &["sources"],
         "theme.paragraphSpacing"
         | "format.allCaps"
         | "format.bold"

@@ -915,7 +915,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### References > Citations & Bibliography
 
-- `citation.sources` (writes): Adds or removes a bibliography source and answers the source list.
+- `citation.sources` (writes): Adds a bibliography source, changes the one that has its `tag` (the citations and lists of it follow) or removes one, and answers the source list.
   - `add` object, a bibliography source
   - `remove` string, tag of the source to remove
 - `citation.insert` (writes): Inserts a citation of a source (by tag, adding the source when given) at the caret, with pages; after the selected text, which stays.

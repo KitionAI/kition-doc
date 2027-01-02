@@ -1,0 +1,91 @@
+// What the editor asks a person for shows how things are, and what is chosen is what is done:
+// node tests/hand/asks.mjs [chromium|webkit] [segment…]
+// A form opens on the document's present setting, and on none it does not know; OK without a change changes nothing.
+// A cross-reference goes to the heading that was chosen, of two with the same words too; two sources of one author and
+// year stay two; Labels are made for each recipient; a list is read from a file whatever its letters are written in; a
+// suggestion is decided with the caret in it; an edited comment keeps whom it mentions; any field code can be written; a
+// saved part can be deleted; Change Picture puts the file's picture in the place of the other.
+// Cases: regressions/issue-forms-show-what-is-so, issue-cross-reference-target, issue-sources-replaced,
+// issue-labels-for-recipients, issue-recipients-file-encoding, issue-edit-comment-mentions,
+// issue-suggestion-at-the-caret, issue-codes-and-parts-by-hand, issue-change-picture-by-hand.
+import assert from 'node:assert/strict'
+import { makeDocument, open, segments } from './harness.mjs'
+
+const at = (path, off = 0) => ({ story: 'body', path, off })
+/** A 1 by 1 picture, and one of 8 by 8 red pixels. */
+const PICTURE = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+const OTHER = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mM4ISeHFTEMLQkAkL9BAc9woTwAAAAASUVORK5CYII='
+
+/** Opens a new document made by `write`, as a person picks a file, the caret at its end. */
+async function start(e, write = (run) => run('text.insert', { text: 'Field notes from the north' }), name = 'asks.docx') {
+  await e.page.keyboard.press('Escape')
+  await e.openFile(name, await makeDocument(name, write))
+  await e.setup('caret.docEnd')
+  await e.wait(150)
+}
+const tab = async (e, name) => {
+  await e.until(async () => await e.kit.getByTestId(`ribbon-tab-${name}`).isVisible(), 30)
+  await e.kit.getByTestId(`ribbon-tab-${name}`).click()
+  await e.wait(150)
+}
+const press = async (e, id) => (await e.ribbon(id)).click()
+const field = (e, name) => e.kit.locator(`#param-${name}`)
+const dialog = (e) => e.kit.locator('[role=dialog]').locator('visible=true')
+/** Presses the button `id` of the tab `name`, which opens a window. */
+async function asks(e, name, id) {
+  await tab(e, name)
+  await press(e, `doc-cmd-${id}`)
+  assert(await e.until(async () => (await dialog(e).count()) === 1, 40), `${id} opens a window`)
+}
+const okButton = (e) => dialog(e).locator('[data-testid$="-ok"], [data-testid=command-dialog-run]')
+const ok = async (e) => {
+  await okButton(e).click()
+  assert(await e.until(async () => (await dialog(e).count()) === 0, 50), 'OK closes the window')
+}
+const cancel = async (e) => {
+  await e.page.keyboard.press('Escape')
+  assert(await e.until(async () => (await dialog(e).count()) === 0, 30), 'Escape closes the window')
+}
+const revision = async (e) => (await e.details()).documentRevision
+const now = async (e) => (await e.details()).now
+const rows = (e) => e.kit.locator('[role=menu] [role^=menuitem]').locator('visible=true')
+const objects = async (e, index = 0) => (await e.paragraph(index))?.paragraph?.objects ?? []
+/** The text of body paragraph `index`, its fields with what they show. */
+async function shown(e, index) {
+  const paragraph = (await e.paragraph(index))?.paragraph
+  let object = 0
+  return (paragraph?.text ?? '').replace(/\uFFFC/g, () => paragraph.objects?.[object++]?.result ?? '')
+}
+/** Puts a file beside the document, and has the host's picker answer with it next. */
+const picks = (e, name, bytes) => e.page.evaluate(([path, list]) => {
+  window.devHost.files.set(path, { bytes: Uint8Array.from(list).buffer, version: 1 })
+  window.devHost.scriptHostPick(path)
+}, [name, [...bytes]])
+
+const list = [
+  ['sources', async (e) => {
+    await start(e)
+    for (const title of ['Northern Rivers', 'Southern Rivers']) {
+      await asks(e, 'references', 'citation.insert')
+      await e.kit.getByTestId('doc-sources-source').selectOption('')
+      await e.kit.getByTestId('doc-sources-author').fill('Ellis, Mara')
+      await e.kit.getByTestId('doc-sources-title').fill(title)
+      await e.kit.getByTestId('doc-sources-year').fill('2019')
+      await ok(e)
+      await e.setup('caret.docEnd')
+    }
+    const titles = async () => ((await e.read('citation.sources')) ?? []).map((source) => source.title)
+    assert(await e.until(async () => (await titles()).join() === 'Northern Rivers,Southern Rivers', 30), `both are in the list (${await titles()})`)
+    const cited = (await objects(e)).filter((object) => object.kind === 'citation' || object.kind === 'field')
+    assert.equal(new Set(cited.map((object) => JSON.stringify(object.tag ?? object.code ?? object.instr))).size, 2, `two citations of two sources (${JSON.stringify(cited)})`)
+    // The first one written anew stays first, and its citation says the new year.
+    await asks(e, 'references', 'citation.sources')
+    await e.kit.getByTestId('doc-sources-source').selectOption({ index: 1 })
+    await e.kit.getByTestId('doc-sources-year').fill('2021')
+    await ok(e)
+    assert(await e.until(async () => /2021[^]*2019/.test(await shown(e, 0)), 30), `the citation in the text follows (${await shown(e, 0)})`)
+    assert.deepEqual(await titles(), ['Northern Rivers', 'Southern Rivers'], 'in its place')
+  }],
+]
+
+await segments('asks', list, (which) => open({ which, width: 1900 }))

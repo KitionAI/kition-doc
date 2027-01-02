@@ -65,6 +65,9 @@
   on a shape in line with the text are grey.
 - In Chinese the kinds of break are named as breaks, and the margins, the papers and every dialog of the ribbon's buttons
   are in Chinese: some showed the names of parameters and English choices.
+- A new source stays beside the others: with the author and year another one has, or with none, it gets a tag of its
+  own. It took the other's place, and the citations of both showed it. A source that is changed keeps its place in the
+  list, and its citations and the bibliography follow.
 
 ## 0.2.2027010117
 

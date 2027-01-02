@@ -1186,7 +1186,7 @@
   }
  },
  "citation.sources": {
-  "description": "Adds or removes a bibliography source and answers the source list.",
+  "description": "Adds a bibliography source, changes the one that has its `tag` (the citations and lists of it follow) or removes one, and answers the source list.",
   "params": {
    "add": {
     "additionalProperties": true,
@@ -1217,6 +1217,7 @@
       "type": "string"
      },
      "tag": {
+      "description": "the source to change, by its tag; without one the source is a new one and gets a tag of its own",
       "type": "string"
      },
      "title": {

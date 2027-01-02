@@ -3,6 +3,7 @@
 
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{CharProps, TabAlign, TabLeader, TabStop};
+use kition_doc_doc::section::NumFormat;
 use kition_doc_doc::{Block, Document, Paragraph, PartKind, Path, Pos, Source, StoryRef};
 use serde_json::{Value, json};
 
@@ -225,27 +226,47 @@ pub fn entry(src: &Source, style: &str, n: usize) -> String {
     }
 }
 
+/// Puts the source `value` says in the document's list and answers its tag. With a tag the list has, it
+/// takes that one's place, and what cites it follows; without one it is another source, under a tag no
+/// other has, unless the list has this very source.
+fn add_source(s: &mut Session, value: &Value) -> Result<String, CmdError> {
+    let mut src: Source = serde_json::from_value(value.clone()).map_err(|e| CmdError::Params(e.to_string()))?;
+    if src.kind.is_empty() {
+        src.kind = src.likely_kind().into();
+    } else if !Source::KINDS.contains(&src.kind.as_str()) {
+        return Err(CmdError::Params(format!("a source's `kind` is one of {}; got `{}`", Source::KINDS.join(", "), src.kind)));
+    }
+    if src.tag.is_empty() {
+        if let Some(there) = s.doc.sources.iter().find(|x| Source { tag: String::new(), ..(*x).clone() } == src) {
+            return Ok(there.tag.clone());
+        }
+        src.tag = free_tag(&s.doc.sources, &src);
+    }
+    let tag = src.tag.clone();
+    match s.doc.sources.iter_mut().find(|x| x.tag == tag) {
+        Some(there) => {
+            *there = src;
+            update_citations(s)?;
+        }
+        None => s.doc.sources.push(src),
+    }
+    s.touch();
+    Ok(tag)
+}
+
+/// A tag for a new source: its first author's last name and its year, and a letter after them when
+/// another source has that tag (`Chen2020`, `Chen2020a`, `Chen2020b`).
+fn free_tag(sources: &[Source], src: &Source) -> String {
+    let name = authors(&src.author).into_iter().next().map_or_else(|| "Source".into(), |(last, _)| last);
+    let base: String = name.chars().chain(src.year.chars()).filter(|c| c.is_alphanumeric()).collect();
+    let after = |n: u32| if n <= 26 { NumFormat::LowerLetter.format(n) } else { format!("z{n}") };
+    let mut tags = std::iter::once(base.clone()).chain((1..).map(|n| format!("{base}{}", after(n))));
+    tags.find(|tag| sources.iter().all(|x| x.tag != *tag)).unwrap_or(base)
+}
+
 fn sources(s: &mut Session, v: &Value) -> CmdResult {
-    if let Some(a) = v.get("add") {
-        let mut src: Source = serde_json::from_value(a.clone()).map_err(|e| CmdError::Params(e.to_string()))?;
-        if src.kind.is_empty() {
-            src.kind = src.likely_kind().into();
-        } else if !Source::KINDS.contains(&src.kind.as_str()) {
-            return Err(CmdError::Params(format!("a source's `kind` is one of {}; got `{}`", Source::KINDS.join(", "), src.kind)));
-        }
-        if src.tag.is_empty() {
-            let base: String = authors(&src.author)
-                .first()
-                .map(|x| x.0.clone())
-                .unwrap_or_else(|| "Source".into())
-                .chars()
-                .filter(|c| c.is_alphanumeric())
-                .collect();
-            src.tag = format!("{base}{}", src.year);
-        }
-        s.doc.sources.retain(|x| x.tag != src.tag);
-        s.doc.sources.push(src);
-        s.touch();
+    if let Some(source) = v.get("add") {
+        add_source(s, source)?;
     }
     if let Some(t) = p::str(v, "remove") {
         s.doc.sources.retain(|x| x.tag != t);
@@ -254,15 +275,10 @@ fn sources(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 fn citation(s: &mut Session, v: &Value) -> CmdResult {
-    if v.get("source").is_some() {
-        sources(s, &json!({"add": v.get("source")}))?;
-    }
-    let tag = match p::str(v, "tag") {
-        Some(t) => t.to_string(),
-        None => match v.get("source") {
-            Some(_) => s.doc.sources.last().map(|x| x.tag.clone()).unwrap_or_default(),
-            None => return Err(CmdError::Params("citation.insert: give `tag`, a source's tag as citation.sources lists it, or `source`, a new source such as {\"author\": \"Chen, Mei\", \"title\": \"Shared Spaces\", \"year\": \"2021\"}".into())),
-        },
+    let added = v.get("source").map(|source| add_source(s, source)).transpose()?;
+    let tag = match p::str(v, "tag").map(str::to_string).or(added) {
+        Some(tag) => tag,
+        None => return Err(CmdError::Params("citation.insert: give `tag`, a source's tag as citation.sources lists it, or `source`, a new source such as {\"author\": \"Chen, Mei\", \"title\": \"Shared Spaces\", \"year\": \"2021\"}".into())),
     };
     let src = s.doc.sources.iter().find(|x| x.tag == tag).cloned().ok_or_else(|| CmdError::Params(format!("no source `{tag}`")))?;
     let pages = p::str(v, "pages").unwrap_or("").to_string();
@@ -766,6 +782,57 @@ mod tests {
         let (name, _) = s.doc.bookmarks().into_iter().find(|(n, _)| n.starts_with("_Ref")).unwrap();
         assert_eq!(crate::cmd::references::bookmark_text(&s.doc, &name).as_deref(), Some("Figure 1"));
         assert!(fields(&s).contains(&(format!("REF {name} \\h"), "Figure 1".to_string())), "{:?}", fields(&s));
+    }
+
+    /// A source given without a tag is a new one: it takes none's place, whatever the other's author and
+    /// year, and the very same source is not there twice.
+    #[test]
+    fn a_new_source_takes_no_others_place() {
+        let mut s = Session::new(kition_doc_doc::Document::from_text("Text "));
+        s.run("caret.docEnd", &json!({})).unwrap();
+        let (kilns, presses) =
+            (json!({"author": "Chen, Mei", "title": "Kilns", "year": "2020"}), json!({"author": "Chen, Mei", "title": "Presses", "year": "2020"}));
+        assert_eq!(s.run("citation.insert", &json!({ "source": kilns })).unwrap()["tag"], "Chen2020");
+        assert_eq!(s.run("citation.insert", &json!({ "source": presses })).unwrap()["tag"], "Chen2020a");
+        assert_eq!(s.run("citation.insert", &json!({ "source": kilns })).unwrap()["tag"], "Chen2020");
+        for title in ["Looms", "Wheels", "Ovens"] {
+            s.run("citation.sources", &json!({ "add": { "title": title } })).unwrap();
+        }
+        let listed = |s: &Session| s.doc.sources.iter().map(|x| (x.tag.clone(), x.title.clone())).collect::<Vec<_>>();
+        let all = [("Chen2020", "Kilns"), ("Chen2020a", "Presses"), ("Source", "Looms"), ("Sourcea", "Wheels"), ("Sourceb", "Ovens")];
+        assert_eq!(listed(&s), all.map(|(tag, title)| (tag.to_string(), title.to_string())));
+        for n in 0..30 {
+            s.run("citation.sources", &json!({ "add": { "title": format!("Volume {n}") } })).unwrap();
+        }
+        let tags: std::collections::HashSet<String> = s.doc.sources.iter().map(|x| x.tag.clone()).collect();
+        assert_eq!((s.doc.sources.len(), tags.len()), (35, 35), "each has a tag of its own");
+    }
+
+    /// A source that is given again under its tag keeps its place in the list, and what cites it in the
+    /// text and the bibliography follow.
+    #[test]
+    fn a_changed_source_keeps_its_place_and_its_citations_follow() {
+        let mut s = Session::new(kition_doc_doc::Document::from_text("Text "));
+        s.run("caret.docEnd", &json!({})).unwrap();
+        s.run("citation.style", &json!({"style": "ieee"})).unwrap();
+        for (author, title) in [("Chen, Mei", "Kilns"), ("Rivera, Alex", "Harbors"), ("Okoro, Ada", "Tides")] {
+            s.run("citation.insert", &json!({"source": {"author": author, "title": title, "year": "2020"}})).unwrap();
+        }
+        s.run("text.newParagraph", &json!({})).unwrap();
+        s.run("bibliography.insert", &json!({})).unwrap();
+        let shown =
+            |s: &Session| fields(s).into_iter().filter(|(code, _)| code.starts_with("CITATION")).map(|(_, result)| result).collect::<Vec<_>>();
+        assert_eq!(shown(&s), ["[1]", "[2]", "[3]"]);
+        s.run("citation.sources", &json!({"add": {"tag": "Chen2020", "author": "Chen, Mei", "title": "Kilns and Ovens", "year": "2022"}})).unwrap();
+        assert_eq!(s.doc.sources.iter().map(|x| x.tag.as_str()).collect::<Vec<_>>(), ["Chen2020", "Rivera2020", "Okoro2020"]);
+        assert_eq!(shown(&s), ["[1]", "[2]", "[3]"]);
+        let text = s.doc.plain_text(StoryRef::Body);
+        assert!(text.contains("Kilns and Ovens") && text.contains("2022"), "the bibliography follows: {text}");
+        s.run("citation.style", &json!({"style": "apa"})).unwrap();
+        s.run("citation.sources", &json!({"add": {"tag": "Rivera2020", "author": "Rivera, Ana", "title": "Harbors", "year": "2021"}})).unwrap();
+        assert_eq!(shown(&s), ["(Chen, 2022)", "(Rivera, 2021)", "(Okoro, 2020)"]);
+        s.run("edit.undo", &json!({})).unwrap();
+        assert_eq!(shown(&s), ["(Chen, 2022)", "(Rivera, 2020)", "(Okoro, 2020)"], "one step");
     }
 
     /// What a dialog asks before anything is chosen (the sources, the places a reference can point at, the notes'
